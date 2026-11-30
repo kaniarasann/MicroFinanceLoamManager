@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/errors/app_failure.dart';
 import '../../../../core/money/inr_format.dart';
 import '../../../../core/money/money.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/code_point_limit_formatter.dart';
 import '../../../../domain/models/models.dart';
 import '../../../contracts/application/contract_providers.dart';
 import '../../application/payment_providers.dart';
@@ -95,7 +97,10 @@ class _CancelOnboardedDialogState extends ConsumerState<CancelOnboardedDialog> {
     final blocked = cancelOnboardedBlocker(snap);
     final rows = unreversedOnboardingPayments(snap);
     final total = Money.sum(rows.map((LedgerTransaction t) => t.amount));
-    final hasReason = _reason.text.trim().isNotEmpty;
+    final trimmed = _reason.text.trim();
+    // Code points, as the rules count them (see CodePointLimitFormatter).
+    final hasReason =
+        trimmed.isNotEmpty && trimmed.runes.length <= maxCancelReasonCodePoints;
     final finishing = isCancelUnfinished(snap);
     final head =
         '${rows.length} onboarding '
@@ -126,7 +131,9 @@ class _CancelOnboardedDialogState extends ConsumerState<CancelOnboardedDialog> {
               key: const ValueKey<String>('cancel_onboarded_reason'),
               controller: _reason,
               autofocus: true,
-              maxLength: 200,
+              inputFormatters: const <TextInputFormatter>[
+                CodePointLimitFormatter(maxCancelReasonCodePoints),
+              ],
               textCapitalization: TextCapitalization.sentences,
               onChanged: (String _) => setState(() {}),
               decoration: const InputDecoration(

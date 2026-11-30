@@ -78,6 +78,9 @@ _Contract _$ContractFromJson(Map<String, dynamic> json) => _Contract(
   rolloverSettled: const NullableMoneyPaiseConverter().fromJson(
     (json['rolloverSettledPaise'] as num?)?.toInt(),
   ),
+  cancelledBy: json['cancelledBy'] as String?,
+  cancelledByName: json['cancelledByName'] as String?,
+  cancelledReason: json['cancelledReason'] as String?,
   createdBy: json['createdBy'] as String,
   createdAt: DateTime.parse(json['createdAt'] as String),
   updatedAt: DateTime.parse(json['updatedAt'] as String),
@@ -129,6 +132,9 @@ Map<String, dynamic> _$ContractToJson(_Contract instance) => <String, dynamic>{
   'rolloverSettledPaise': const NullableMoneyPaiseConverter().toJson(
     instance.rolloverSettled,
   ),
+  'cancelledBy': instance.cancelledBy,
+  'cancelledByName': instance.cancelledByName,
+  'cancelledReason': instance.cancelledReason,
   'createdBy': instance.createdBy,
   'createdAt': instance.createdAt.toIso8601String(),
   'updatedAt': instance.updatedAt.toIso8601String(),

@@ -250,6 +250,26 @@ class PaymentActions {
         );
   }
 
+  /// Owner only: cancel a standard loan entered by mistake (no payments
+  /// yet). The contract becomes cancelled; nothing is deleted.
+  Future<PaymentWriteResult> cancelLoan({
+    required ContractView view,
+    required String reason,
+  }) async {
+    final actor = await readLedgerActor(_ref);
+    return _ref
+        .read(paymentRepositoryProvider)
+        .cancelLoan(
+          CancelLoanCommand(
+            cid: requireActiveCid(_ref),
+            snapshot: view.snapshot,
+            reason: reason,
+            actor: actor,
+            role: _ref.read(currentRoleProvider),
+          ),
+        );
+  }
+
   /// Owner only: reverse every unreversed opening-balance payment of an
   /// onboarded contract (each dated on its original date).
   Future<PaymentWriteResult> reverseOpeningBalance({

@@ -428,6 +428,26 @@ Out of scope:
 4. Undo a wrong onboarding: **deferred**. Corrections are made by reversals.
 5. Upfront ₹0 when unknown: **allowed**, with a helper note.
 
+### Addendum 2026-11-29: Cancel a loan entered by mistake
+
+**User request:** "Delete a loan entered by mistake." It is implemented as **Cancel**: nothing is ever hard-deleted, and the history stays.
+
+**User decisions (final):**
+1. **When it is allowed.** Only on an **active standard (new) loan** with **no money recorded against it**: no unreversed `payment`, `rolloverSettlement` or `waiver`.
+   - If any exists, the app says: "Reverse the recorded payments first, then cancel."
+   - Once every payment is reversed, Cancel is allowed again.
+   - **Owner only**, and a **reason is required**.
+   - Onboarded loans keep their Sprint 7c "Cancel onboarded loan", which reverses their onboarding payments.
+2. **Rolled-over loans cannot be cancelled.** This covers both sides: the old loan (status `rolledOver`) and the new one (`rolledOverFromContractId` set).
+3. **After cancelling**, the loan is hidden from:
+   - the dashboard, its KPIs, calendar and overdue tracker;
+   - the reminders;
+   - the borrower's Active and Closed tabs;
+   - the borrower list counts and badges.
+
+   A new **"Cancelled (N)"** tab on the borrower profile lists it. A cancelled loan opens the neutral cancelled-loan detail page, which shows who cancelled it and why.
+
+
 ---
 
 ## 2. Technical Design
@@ -1081,6 +1101,60 @@ function onboardingTx(d) {
 | 21 | UI:<br>- `OnboardingDraft` (application) with a live `preview(today)` via `planOnboarding` + `projectContract`;<br>- route `/contracts/onboard` declared before `/contracts/:id`;<br>- entry points: the "New loan · Existing loan" toggle on `CreateContractScreen`, and the "Existing loan" button on `borrower_profile_view.dart`, both owner only;<br>- `OnboardContractScreen` (Steps 1–4 + optional, sticky footer, collector `_leave`);<br>- `LoanScheduleFields` first-due min/max params;<br>- `PastPaymentSheet` via `AdaptiveSheetPage`, Fill from schedule;<br>- `schedule_preview.dart` rendering `ProjectedRow` statuses;<br>- expanded 7/5 two-pane;<br>- contract header "Onboarded" pill + Ref;<br>- ledger / receipts labels, receipt share hidden for onboarding txs;<br>- owner "Reverse opening balance" action.<br>Widget tests at compact and expanded widths (form, both modes, validation messages, preview equals detail after save, collector redirect, 1.3× text scale) | `kani-orchestrator:role-ui-team` | Task 20 |
 | 22 | Regression on onboarded loans (domain + provider tests). Given an onboarded loan:<br>- Total collected includes all past payments, including any older than 12 months;<br>- the chart buckets and calendar days show the cash on its own dates;<br>- the collection rate stays ≤ 100% with spread;<br>- received today and collected this month are unaffected unless a payment is dated in them;<br>- Total net disbursed includes the net;<br>- overdue tracker / Total overdue / extension rows are correct;<br>- an onboarding reversal moves cash on the original date only, and an opening-balance reversal restores the outstanding;<br>- the notification scheduler includes the overdue nudge and no past reminders.<br>Projection benchmark (≤ 16 ms, 366 rows × 1,100 payments) | `kani-orchestrator:role-ui-team` | Task 20 |
 
+### Addendum 2026-11-29: Cancel a loan entered by mistake (Technical Design)
+
+**Model.** `Contract` gains three nullable fields: `cancelledBy` (uid), `cancelledByName` and `cancelledReason`. They are written by both cancel flows.
+
+**Domain guard.** `cancelLoanBlocker(snapshot)` and `entriesBlockingCancelLoan` live in `payment_repository.dart`, next to `cancelOnboardedBlocker`. The guard checks, in order:
+1. onboarded loan: use the 7c flow;
+2. already cancelled;
+3. `rolledOver`, or `rolledOverFromContractId` set;
+4. any unreversed payment, settlement or waiver, or a cached `totalPaid` / `totalWaived` above 0: show "Reverse the recorded payments first, then cancel.";
+5. not active.
+
+**Write: `PaymentRepository.cancelLoan`.** It is **ONE `WriteBatch`**:
+- `status: 'cancelled'`, plus `closedAt`, `updatedAt`, `cancelledBy`, `cancelledByName` and `cancelledReason`;
+- `contractActive: false` on every installment and transaction.
+
+Batch size: the largest daily loan is 1 + 366 + 1 = 368 ops, within the 450 limit (tested). A loan with many reschedules or reversed pairs could go over. The ops are then chunked: the status stays in batch 1, and only the independent `contractActive` flips follow, sent through `commitInOrder`. No rule ties those flips to the status. The batch queues offline (`WriteOutcome.queued`).
+
+**No reversal of the disbursement.**
+- `_cashDelta` already counts a disbursement as 0 cash.
+- Net disbursed folds only active and history (closed or rolled-over) contracts, so a cancelled loan is already out.
+- The dashboard's `dashboardTransactions` drops inactive transactions of contracts that are not in history.
+
+A disbursement reversal would add an entry that every metric must then ignore, and it would not match the 7c cancel, which also leaves the disbursement alone. The audit trail is the contract's cancel fields.
+
+**Read side.**
+- `watchBorrowerHistoryContracts` uses `borrowerHistoryStatuses`: closed, rolledOver and cancelled. It is served by the existing `(status, borrowerId)` index.
+- The dashboard's `watchHistoryContracts` stays closed or rolled-over only.
+- `BorrowerSummary.cancelled` is a separate list. Active, closed, list stats and lifetime lent all exclude cancelled loans.
+- Notifications re-plan from `portfolioProvider`, which no longer sees the loan.
+
+**UI.**
+- The contract menu offers **"Cancel loan"** on every non-cancelled standard loan (owner only). A blocked loan opens the dialog with the reason it is blocked.
+- Onboarded loans keep **"Cancel onboarded loan"**.
+- Exactly one of the two items is ever shown. They stay separate because the flows differ: 7c reverses onboarding payments in several sequenced batches and handles the sync list.
+- On the borrower profile, **"Cancelled (N)"** appears only when N > 0. With four tabs, `SegmentedToggle(scrollable: true)` sizes the segments to their labels and uses the `AppInsets.segmentDense` padding. The track scrolls sideways instead of cutting labels when they do not fit (360 dp at 1.3×).
+
+**Rules (`contracts` update, `cancelRulesOk`).**
+- `cancelled` is terminal:
+  - the status never leaves `cancelled`;
+  - the cancel fields are frozen;
+  - `totalPaidPaise` and `totalWaivedPaise` may not grow, so no payment or waiver lands on a cancelled loan.
+- Totals may still fall, so an unfinished 7c cancel can be completed.
+- The collector branch also requires `resource.status != 'cancelled'`.
+- Moving a **standard** loan to `cancelled` requires all of:
+  - the loan was `active`;
+  - no `rolledOverFromContractId`;
+  - `totalPaidPaise == 0` and `totalWaivedPaise == 0`;
+  - `cancelledBy == auth.uid`;
+  - a reason of 1–200 characters after trimming.
+- The zero totals are a cheap server-side proxy for "no unreversed payment, settlement or waiver", because each reversal decrements the total. The per-transaction check stays client-side.
+- An onboarded loan still only needs status `active` or `closed`: its reversal batches land before the status batch, so a zero-total check there could fail on production ordering.
+- Collectors stay denied, as before.
+
+
 ---
 
 ## 3. Sprint Plan
@@ -1100,7 +1174,7 @@ function onboardingTx(d) {
 | 7b | 18 Onboarding domain (models, validators, opening-total spread) · 19 Onboarding rules + rules tests · 20 Onboarding write path (balanced chunks, reversal dating, opening-balance reversal) — added 2026-11-24 | `kani-orchestrator:role-ui-team`, `kani-orchestrator:role-database-admin` | 7 | passed | Verifiable through the automated suites alone (like Sprint 2). The domain tests show a backdated loan's validation windows and the opening-total spread, and a projection with correct paid, partial, overdue and extension rows. The emulator rules tests show an owner's onboarding batches (1 and 2 chunks, 450 ops) are allowed and collector, other-company and out-of-window writes are denied. The `fake_cloud_firestore` tests show Σ payments == Σ increments == totalPaid across 1–4 batches. |
 | 7c | 21 Onboard existing loan screen, entry points, preview, labels · 22 Regression on onboarded loans — added 2026-11-24 | `kani-orchestrator:role-ui-team` | 7b | passed | On a device, as owner, onboard a weekly loan disbursed 3 months ago with an opening total, and a daily loan with itemised past payments, both while offline. The "As of today" preview matches the saved contract. Unpaid past installments show overdue with days late and auto-extend. The past cash appears on its own dates in Total collected, the chart and the calendar, without changing Received today. A collector cannot see or open onboarding. Reversing an onboarding payment corrects its original date. |
 | 8 | 15 Settings & notifications · 16 Responsive pass | `kani-orchestrator:role-ui-team` | 7, 7c | passed | Settings works end to end (notification prefs, MPIN change, sign out, delete account). Digest, overdue and per-installment local notifications fire and deep-link correctly. Every screen adapts correctly on phone and tablet widths. |
-| 9 | 17 Release & Play readiness | `kani-orchestrator:role-ui-team` | 8 | pending | A signed release `.aab` builds with the launcher icon and splash, Google sign-in works in the release build, and the Play publishing checklist is ready for internal-testing upload. |
+| 9 | 17 Release & Play readiness | `kani-orchestrator:role-ui-team` | 8 | in-progress | A signed release `.aab` builds with the launcher icon and splash, Google sign-in works in the release build, and the Play publishing checklist is ready for internal-testing upload. |
 
 **Total sprints:** 9 (originally) + 7b and 7c (added 2026-11-24) = 11
 
@@ -3554,6 +3628,211 @@ Sprint Test Summary: 87 passed, 5 failed (skipped).
 - **User-verified:** Change MPIN, and the auto-lock fix (F1).
 - **Deferred by the user:** Delete account. It will be the last test, run on the tablet emulator with a spare account.
 - **Carried to Sprint 9:** the notification small icon still shows the Flutter logo, to be replaced along with the launcher icon.
+
+### Sprint 9
+**Sprint Goal:** A signed release `.aab` builds with the launcher icon and splash, Google sign-in works in the release build, and the Play publishing checklist is ready for internal-testing upload.
+
+**kani-orchestrator:role-ui-team — Task 17 Release & Play readiness:**
+
+Files created/modified:
+- `tool/generate_brand_assets.dart` (new) renders the brand-mark PNGs from the exact `BrandMark` / `_LedgerGlyphPainter` geometry (navy tile, three white bars, sage dot), 4× supersampled. Output goes to `assets/launcher/`, which is not a Flutter asset folder, so it isn't bundled:
+  - `icon.png`;
+  - `icon_foreground.png` / `icon_monochrome.png`;
+  - `splash_logo.png`: 96dp tile at 4×;
+  - `splash_android12.png`: 288dp canvas.
+- `pubspec.yaml`:
+  - `flutter_launcher_icons` config: legacy icon, adaptive (background `#1E3A5F` + glyph foreground), Android 13 themed monochrome;
+  - `flutter_native_splash` config: `#F8F9FA` + tile, with an `android_12` block;
+  - `image` dev dependency (for the generator);
+  - **`flutter_native_splash` moved from dev_dependencies to dependencies**. The first release build failed: as a dev-dependency plugin it is dropped from release builds, but `GeneratedPluginRegistrant` still references it.
+- `android/app/src/main/res/`, generated by the two tools:
+  - `mipmap-*/ic_launcher.png`, `mipmap-anydpi-v26/ic_launcher.xml`, `values/colors.xml`;
+  - `drawable-*/ic_launcher_foreground|monochrome.png`, `drawable*/splash.png|background.png|android12splash.png`, `drawable(-v21)/launch_background.xml`;
+  - `values(-night)(-v31)/styles.xml`. **Hand-fixed:** the generator set the v31 `LaunchTheme`/`NormalTheme` parents to `@android:style/Theme.Light|Black.NoTitleBar`; they're set back to AppCompat (local_auth needs an AppCompat theme).
+- `lib/features/notifications/data/local_notification_gateway.dart`:
+  - `NotificationChannels.smallIcon = 'ic_stat_ledger'` (public), used by all three channels **and** `AndroidInitializationSettings`;
+  - the channels add `color: AppColors.primary` (navy accent in the shade).
+- `test/features/notifications/notification_icon_test.dart` (new, 2):
+  - every kind uses `ic_stat_ledger` + navy;
+  - the drawable is a pure-white vector;
+  - `raw/keep.xml` keeps it.
+- `android/app/build.gradle.kts`:
+  - reads `android/key.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`; a missing key fails with a named error) into a `release` signingConfig;
+  - **if the file is absent: debug-signed release + a Gradle `WARNING`** saying it can't be uploaded to Play;
+  - `compileSdk`/`targetSdk = maxOf(flutter default, 36)`;
+  - versionCode/versionName from pubspec;
+  - `isMinifyEnabled` + `isShrinkResources` + `proguard-android-optimize.txt` + `proguard-rules.pro`.
+- `android/app/proguard-rules.pro` (new), conservative whole-package keeps:
+  - flutter_local_notifications + Gson (`Signature`, `TypeToken`, adapters, `@SerializedName`);
+  - flutter_secure_storage + Tink (with `dontwarn` for errorprone/javax annotations);
+  - local_auth + androidx.biometric;
+  - `dontwarn` Play Core.
+
+  Firebase, Google Sign-In and the install referrer ship their own consumer rules.
+- `android/key.properties.example` (new, to be committed, placeholders only; not gitignored, checked with `git check-ignore`).
+- `android/app/src/main/AndroidManifest.xml`: explicit `INTERNET`, `usesCleartextTraffic="false"`, `allowBackup="false"`.
+- `docs/play-publishing-checklist.md` (new) covers:
+  - the keystore (`keytool` command, `key.properties`, backup);
+  - build and verify;
+  - Play Console account;
+  - the store listing (bookkeeping positioning, no loan wording);
+  - privacy/terms/deletion pages (Firebase Hosting proposal, not deployed);
+  - Play App Signing;
+  - Firebase SHA steps;
+  - App content (ads, app access with a reviewer account, IARC, 18+, financial-features declaration, AD_ID);
+  - Data Safety answers;
+  - internal-testing steps and a smoke list;
+  - the per-release routine.
+
+Key decisions:
+- **Notification icon root cause.** The plugin was already initialised with `ic_stat_ledger` (Sprint 8). What showed as the "Flutter logo" was most likely the **launcher icon**, which was still Flutter's default. The system uses it in the notification header, the permission dialog and app info. The new launcher icon fixes that. In addition, the small icon is now one shared constant and is tinted navy. It still needs a device re-check.
+- **Target SDK 36.** Flutter 3.41.9 already defaults to compileSdk/targetSdk 36 (minSdk 24). Play requires API 35 since Aug 2025, and API 36 for new apps and updates from Aug 31 2026. The `maxOf(…, 36)` floor stops a downgrade.
+- **Adaptive foreground.** `flutter_launcher_icons` wraps the foreground in a 16% inset, so the glyph is drawn at 0.96 of the canvas. The furthest point, the sage dot, lands at ~0.29 of 108dp from the centre, inside the 66dp safe zone. The tile is not drawn because the navy comes from `adaptive_icon_background`.
+- **Splash continuity.** The pre-12 splash shows the same 96dp tile, radius 24, on `AppColors.background` as the in-app `SplashScreen`. On Android 12+, the tile sits inside the 192dp circle mask.
+- **The Theme gallery was already `kDebugMode`-gated** (route + app-bar action), so no change was needed.
+- **Auto-backup is off.** flutter_secure_storage data is keystore-bound and breaks on restore to another device; the ledger re-syncs from Firestore anyway.
+
+Known limitations:
+- R8 wasn't exercised on a device; the keep rules are deliberately broad. On the first install of a release build, check scheduled reminders (fire + reboot), MPIN/biometric unlock and Google sign-in. `mapping.txt` shows `com.dexterous…models.*` kept unobfuscated.
+- `flutter build appbundle` exits 1 with "Release app bundle failed to strip debug symbols", **but the `.aab` is written and correct**. Native libs are stripped, and `.so.sym` files are in `BUNDLE-METADATA/…/debugsymbols`. Flutter's post-build check needs the **Android SDK Command-line Tools** (`apkanalyzer`), which aren't installed (`Sdk/cmdline-tools` is missing). To clear it, install them: Android Studio → SDK Manager → SDK Tools → "Android SDK Command-line Tools (latest)".
+- The in-app Privacy text has no developer contact email or effective date. The public web version must add them (checklist §5).
+- Re-running `flutter_native_splash:create` resets the v31 style parents to non-AppCompat. Re-apply the fix if regenerated.
+
+**Verification:**
+- build_runner: not needed (no generated sources changed).
+- `flutter analyze`: **clean**.
+- `flutter test`: **1376/1376** (baseline 1374 + 2).
+- `flutter build appbundle --release`: `build/app/outputs/bundle/release/app-release.aab` (53 MB). **Debug-signed** (`CN=Android Debug`, no `key.properties`), R8 applied (`mapping.txt`), with the strip-check exit noted above.
+- Merged release manifest: targetSdk 36, minSdk 24, versionCode 1 / versionName 1.0.0, `usesCleartextTraffic=false`, `allowBackup=false`, **no `AD_ID`** permission.
+- `flutter build apk --release --target-platform android-x64`: **built** (25.5 MB, debug-signed). `aapt2 dump` confirms `drawable/ic_stat_ledger`, the adaptive and monochrome icon, and `android12splash` survived resource shrinking, and the v31 LaunchTheme parent is AppCompat.
+- Nothing was committed, deployed or installed. No keystore was created.
+
+**Needs the user:**
+1. **Upload keystore.** Create it with the `keytool` command in checklist §1 (outside the repo), fill `android/key.properties`, back it up, and rebuild. The log must not show the debug-key warning.
+2. **Firebase SHA.** Add the upload-key SHA-1/SHA-256 now, and the Play **app-signing** SHA-1/SHA-256 after the first upload. Then refresh `google-services.json`. Otherwise Google sign-in fails in release (`DEVELOPER_ERROR` 10).
+3. **Privacy policy + account-deletion URLs.** Host the pages (proposal: `microfinance-loan-mgr.web.app/privacy`, `/terms`, `/delete-account`) with a contact email.
+4. **Play Console account** ($25, identity verification), app creation, the store listing graphics, a reviewer test account + demo company + MPIN, then the internal-testing upload (§9).
+5. Optional: install the Android SDK Command-line Tools to silence the strip-symbols check.
+
+**Needs human verification on device** (release APK/AAB):
+- the launcher icon (round, squircle and Android 13 themed);
+- the splash on Android 12+ and on older versions;
+- the reminder icon is the ledger glyph, both in the status bar and in the shade;
+- Google sign-in (after SHA);
+- scheduled reminders after a reboot;
+- MPIN and fingerprint unlock;
+- the deferred Delete-account test.
+
+
+**Signing (2026-11-29):**
+- The user generated the upload keystore at `%USERPROFILE%\keys\nordic-ledger-upload.jks`, alias `upload`. It is outside the repo.
+- The orchestrator wrote the gitignored `android/key.properties` with placeholders, and the user typed the password.
+- Gradle `signingReport` confirms the release config. Upload key fingerprints:
+  - SHA-1 `7C:B4:A7:7A:45:F8:5C:A1:70:D6:04:A6:B8:18:45:F6:62:02:FA:86`;
+  - SHA-256 `4C:89:…:2C:DD:71:60`.
+- Both fingerprints were added to the Firebase Android app `com.nordicledger.app`, which now has 4 SHAs, and `google-services.json` was refreshed (it now has a release OAuth client).
+- `app-release.aab` (53 MB) and `app-release.apk` (x64) are signed by the upload key; verified with keytool and apksigner.
+- `flutter build appbundle` still exits 1 on "failed to strip debug symbols", because the Android SDK Command-line Tools are not installed; the AAB itself is valid.
+- Pending:
+  - the release-build device check;
+  - public privacy, terms and delete-account pages (contact email needed);
+  - a Play Console account;
+  - the Play app-signing key SHA after the first upload;
+  - the deferred Delete-account test on the tablet.
+
+**kani-orchestrator:role-ui-team, Task 17b Cancel loan (entered by mistake), 2026-11-29:**
+
+Files created or modified:
+- `lib/domain/models/contract.dart` (+ regenerated `.freezed` / `.g`): `cancelledBy`, `cancelledByName`, `cancelledReason`.
+- `lib/features/payments/data/payment_repository.dart`:
+  - `CancelLoanCommand`, `cancelLoanPaymentsMessage`, `entriesBlockingCancelLoan`, `cancelLoanBlocker`;
+  - `cancelLoan`: one batch, with a chunked fallback that keeps the status in batch 1;
+  - the 7c `cancelOnboardedLoan` also stamps the three cancel fields.
+- `lib/features/payments/application/payment_providers.dart`: `PaymentActions.cancelLoan`.
+- `lib/features/payments/presentation/widgets/cancel_loan_dialog.dart` (new): the "Cancel Loan #NN?" dialog with a required reason. A blocked loan shows the blocker message and an OK button.
+- `lib/features/contracts/presentation/screens/contract_detail_screen.dart`:
+  - the owner "Cancel loan" menu item on standard loans;
+  - the cancelled banner shows "cancelled by {name}: {reason}".
+- `lib/features/contracts/data/ledger_snapshot_repository.dart`: `borrowerHistoryStatuses`, which adds cancelled to the borrower query only.
+- `lib/domain/ledger/borrower_summary.dart`: `BorrowerSummary.cancelled`.
+- `lib/features/borrowers/presentation/widgets/borrower_profile_view.dart`: the `ProfileTab.cancelled` "Cancelled (N)" tab, shown only when N > 0.
+- `lib/features/borrowers/presentation/widgets/closed_contract_card.dart`: a cancelled variant (pill "Cancelled" + block icon, sanctioned, reason; key `cancelled_card_<id>`).
+- `lib/core/widgets/segmented_toggle.dart`: `scrollable` mode (label-proportional fill, else horizontal scroll).
+- `lib/core/theme/app_theme.dart`: the `AppInsets.segmentDense` token.
+- `firebase/firestore.rules`: `cancelRulesOk()` on the owner contract update, and the collector branch denied on cancelled loans.
+- Tests:
+  - `firebase/test/cancel_loan.test.js` (new, 20 cases);
+  - `firebase/test/tester_s7b.test.js` and `test/features/contracts/tester/s7b_onboard_repository_test.dart`: the mirrored contract key sets now include the three cancel fields;
+  - `test/features/payments/cancel_loan_test.dart` (11 repository / domain cases);
+  - `test/features/payments/cancel_loan_exclusion_test.dart` (KPIs, today, calendar, overdue, reminders, borrower list, profile);
+  - `test/features/contracts/cancel_loan_screen_test.dart` (9 widget cases at 400, 1024, and 360 at 1.3×);
+  - `test/features/borrowers/cancelled_tab_test.dart` (4 widget cases at 400, 1024, and 360 at 1.3×).
+
+Key decisions:
+- **Two menu items, never both:** "Cancel loan" on standard loans, "Cancel onboarded loan" on onboarded ones. The flows differ: 7c needs sequenced reversal batches and handles the sync list. A blocked standard loan still shows the item, so the dialog can say why.
+- **No disbursement reversal.** It is not cash in any metric, and cancelled loans are already out of net disbursed and history. This matches the 7c cancel.
+- **One batch.** A max daily loan (368 ops) fits; this is tested. The over-limit fallback only spills the independent `contractActive` flips, so it does not depend on production batch order.
+- **Server-side guard.** The rule requires zero `totalPaidPaise` / `totalWaivedPaise`. This is a cheap proxy for "every payment reversed". The per-transaction check stays client-enforced, like the other aggregates.
+- **Cancelled is terminal in the rules.** No payment, waiver or un-cancel is allowed afterwards. Rules for a collector who records a payment offline on a loan that is cancelled meanwhile:
+  - if the payment reaches the server first, the owner's cancel is denied;
+  - otherwise, the payment is denied.
+
+Verification:
+- `flutter analyze`: clean.
+- `flutter test`: **1402 passed** (baseline 1376, +26).
+- `cd firebase && npm test`, run on its own: **639 passed** (baseline 619, +20). The 7c cancel suites stay green.
+- `flutter build apk --release --target-platform android-x64`: built and release-signed, 25.5 MB.
+
+Known limitations:
+- Test fonts are wider than Inter, so the widget tests cannot prove that the four profile tabs fit at 400 dp without scrolling. By estimate they do with the dense padding, and they scroll at 360 / 1.3×. This needs a device check.
+- **Rules not deployed.** Run `firebase deploy --only firestore:rules` before this build is used against production. Until then, production will accept un-cancels and payments on cancelled loans, which the client already refuses.
+- Needs human verification on device:
+  - cancel a fresh loan online and offline;
+  - check that the Cancelled tab, the dashboard and the reminders update;
+  - check the blocked message on a loan with a payment.
+
+**kani-orchestrator:role-ui-team, Task 17b attempt 2 (Module Lead and Tester findings), 2026-11-29:**
+
+1. **Reason length (ML F1 / Tester Bug 1).** Rules count `size()` in code points, but Flutter's `maxLength` counts graphemes.
+   - New `lib/core/widgets/code_point_limit_formatter.dart` (`CodePointLimitFormatter`). It caps input by runes and never splits a surrogate pair.
+   - `maxCancelReasonCodePoints = 200` and `cancelReasonTooLongMessage` ("Keep the reason to 200 characters.") are new in `payment_repository.dart`.
+   - `cancelLoan` and the 7c `cancelOnboardedLoan` both reject a trimmed reason with more than 200 runes, before any write.
+   - Both cancel dialogs use the formatter in place of `maxLength`, and keep confirm disabled while the reason is over the limit.
+   - Reversal reasons and waiver notes have no server `size()` cap, so they have no mismatch. The other capped fields, company name ≤ 80 and `previousRef` ≤ 40, are validated with UTF-16 `length`. That is stricter than code points, so nothing gets queued and then denied.
+2. **Dialog width (Tester Bug 2).**
+   - `AppTheme.light.dialogTheme.constraints` is now `minWidth: AppSizes.dialogMinWidth` (new token, 280) and `maxWidth: AppSizes.dialogMaxWidth` (560).
+   - This applies to every `AlertDialog` / `Dialog`: cancel, cancel onboarded, reverse payment, reverse opening balance, sign-out and delete confirmations.
+3. **Ledger tab (ML F2).** `summarizeBorrower` drops transactions of cancelled contracts.
+   - They no longer appear in the borrower Ledger tab or in recent receipts.
+   - Collected is unchanged, because a cancelled loan's cash nets to 0.
+   - They stay on the loan's own detail page.
+4. **Rules hardening.** The standard branch of `cancelRulesOk` now also requires the BEFORE state to have `totalPaidPaise == 0` and `totalWaivedPaise == 0`.
+   - The onboarded (7c) branch and finish-cancelling are unchanged.
+   - An identical replay of a cancel batch takes the terminal-cancelled path and stays allowed (J1c).
+   - The Tester's J-obs test now asserts DENIED, plus a waiver variant.
+
+Tests:
+- Un-skipped the Tester's 2i, Bug T17b-1 (Tamil) and Bug T17b-2 (560 width).
+- Added:
+  - a repository case: 202-code-point Tamil and 201 × "x" rejected in both flows; 200 code points accepted;
+  - `test/core/widgets/code_point_limit_and_dialog_width_test.dart`: formatter cases, and a themed AlertDialog ≤ 560 wide at 400 and 1024;
+  - Ledger-tab exclusion in `cancelled_tab_test.dart` and `cancel_loan_exclusion_test.dart`;
+  - three rules cases in `cancel_loan.test.js`: zeroing the totals in the cancel batch is denied, a replay is allowed, and 101 × "கி" is denied while 100 is allowed.
+
+Verification:
+- `flutter analyze`: clean.
+- `flutter test`: **1432 passed, 0 skipped** (baseline 1423 + 3 skipped).
+- `cd firebase && npm test`, run on its own: **674 passed** (baseline 670).
+- `flutter build apk --release --target-platform android-x64`: built and release-signed, 25.5 MB.
+- The rules still need `firebase deploy --only firestore:rules` (a human step).
+
+
+**Backups (2026-11-30, user decision: option A):**
+- Daily Firestore backups with 14-week retention (schedule `d38a2e94…`).
+- Point-in-time recovery enabled (7 days).
+- Delete protection enabled.
+- The project was already on Blaze.
+- Restore steps are in `docs/play-publishing-checklist.md`.
 ---
 
 ## 5. Final Review & Full Regression

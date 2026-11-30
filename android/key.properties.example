@@ -1,0 +1,11 @@
+# Template for android/key.properties (the real file is gitignored).
+# Copy to android/key.properties and fill in your own values.
+# NEVER commit key.properties or the .jks file. Keep the keystore OUTSIDE
+# the repository. See docs/play-publishing-checklist.md, "Upload keystore".
+#
+# storeFile: absolute path; on Windows use forward slashes or doubled
+# backslashes, e.g. C:/Users/<you>/keys/nordic-ledger-upload.jks
+storeFile=C:/Users/YOUR_USER/keys/nordic-ledger-upload.jks
+storePassword=CHANGE_ME
+keyAlias=upload
+keyPassword=CHANGE_ME

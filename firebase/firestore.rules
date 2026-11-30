@@ -358,12 +358,49 @@ service cloud.firestore {
               && d.totalPaidPaise <= d.onboardedTotalPaise;
         }
 
+        // Sprint 9 Task 17b: cancellation.
+        // - `cancelled` is terminal: it never moves back, the cancel audit
+        //   fields are frozen, and no total grows (no payment or waiver lands
+        //   on a cancelled loan). Totals may still fall, so an interrupted
+        //   onboarded cancel can finish its reversals.
+        // - A standard loan may be cancelled only while active, not rolled
+        //   into, with nothing paid or waived (every payment reversed brings
+        //   the totals back to 0), stamped with the owner's uid and a reason.
+        //   Onboarded loans keep the Sprint 7c flow (their reversals and the
+        //   status are separate batches, so no zero-total check there).
+        function cancelRulesOk() {
+          let before = resource.data;
+          let after = request.resource.data;
+          return (before.status != 'cancelled'
+                  || (after.status == 'cancelled'
+                      && !affectedKeys().hasAny(['cancelledBy', 'cancelledByName', 'cancelledReason'])
+                      && after.totalPaidPaise <= before.totalPaidPaise
+                      && after.get('totalWaivedPaise', 0) <= before.get('totalWaivedPaise', 0)))
+              && (before.status == 'cancelled' || after.status != 'cancelled'
+                  || (before.get('origin', 'standard') == 'onboarded'
+                      && before.status in ['active', 'closed'])
+                  || (before.get('origin', 'standard') == 'standard'
+                      && before.status == 'active'
+                      && before.get('rolledOverFromContractId', null) == null
+                      // Before AND after (attempt 2): the cancel batch cannot
+                      // zero the totals itself.
+                      && before.totalPaidPaise == 0
+                      && before.get('totalWaivedPaise', 0) == 0
+                      && after.totalPaidPaise == 0
+                      && after.get('totalWaivedPaise', 0) == 0
+                      && after.get('cancelledBy', null) == request.auth.uid
+                      && after.get('cancelledReason', null) is string
+                      && after.cancelledReason.trim().size() > 0
+                      && after.cancelledReason.size() <= 200));
+        }
+
         allow read: if member(cid);
 
         allow create: if owner(cid) && validNewContract(request.resource.data);
 
         allow update: if
           (owner(cid)
+            && cancelRulesOk()
             // origin / onboardedOn / disbursedOn are immutable (Sprint 7b), and
             // so are the onboarding totals (Sprint 7c).
             && !affectedKeys().hasAny(['createdBy', 'createdAt', 'origin', 'onboardedOn', 'disbursedOn',
@@ -377,6 +414,8 @@ service cloud.firestore {
           ||
           // Collector: payment batch (running total, close on zero outstanding).
           (member(cid)
+            // Task 17b: nothing is collected on a cancelled loan.
+            && resource.data.status != 'cancelled'
             && onlyChanged(['totalPaidPaise', 'lastPaymentOn', 'updatedAt', 'status', 'closedAt'])
             && nonNeg(request.resource.data.totalPaidPaise)
             && request.resource.data.totalPaidPaise >= resource.data.totalPaidPaise

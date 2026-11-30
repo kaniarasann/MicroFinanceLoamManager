@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
@@ -8,9 +10,25 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Release signing: android/key.properties (gitignored; see
+// key.properties.example and docs/play-publishing-checklist.md). When the
+// file is missing (CI, other developers) the release build falls back to the
+// debug key so it still builds; such a bundle can't be uploaded to Play.
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+val hasReleaseKeystore = keystorePropertiesFile.exists()
+if (hasReleaseKeystore) {
+    keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
+}
+
+// Google Play: new apps and updates must target a recent API level (API 35
+// since Aug 2025, API 36 from Aug 2026). Never drop below 36 even if the
+// Flutter default lags behind.
+val playTargetSdk = 36
+
 android {
     namespace = "com.nordicledger.app"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = maxOf(flutter.compileSdkVersion, playTargetSdk)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -22,19 +40,45 @@ android {
 
     defaultConfig {
         applicationId = "com.nordicledger.app"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = maxOf(flutter.minSdkVersion, 23)
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = maxOf(flutter.targetSdkVersion, playTargetSdk)
+        // From pubspec.yaml `version: <versionName>+<versionCode>`.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                fun prop(name: String): String =
+                    keystoreProperties.getProperty(name)
+                        ?: throw GradleException("android/key.properties is missing '$name'.")
+                storeFile = file(prop("storeFile"))
+                storePassword = prop("storePassword")
+                keyAlias = prop("keyAlias")
+                keyPassword = prop("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn(
+                    "WARNING: android/key.properties not found. The release build is signed " +
+                        "with the DEBUG key and cannot be uploaded to Google Play. " +
+                        "See docs/play-publishing-checklist.md.",
+                )
+                signingConfigs.getByName("debug")
+            }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }

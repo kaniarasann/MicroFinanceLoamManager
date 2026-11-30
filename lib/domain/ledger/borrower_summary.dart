@@ -134,6 +134,7 @@ final class BorrowerSummary {
     required this.collected,
     required this.active,
     required this.closed,
+    required this.cancelled,
     required this.ledger,
     required this.recentReceipts,
     required this.stats,
@@ -155,6 +156,10 @@ final class BorrowerSummary {
 
   /// Closed and rolled-over contracts, newest loan first.
   final List<Contract> closed;
+
+  /// Cancelled contracts (entered by mistake), newest loan first. Not in
+  /// [active], [closed], the list stats or [lifetimeLent].
+  final List<Contract> cancelled;
 
   /// Money movements, newest first.
   final List<LedgerEntry> ledger;
@@ -189,9 +194,17 @@ BorrowerSummary summarizeBorrower({
     for (final p in active) p.contract.id: p.contract,
   };
   final txs =
-      <String, LedgerTransaction>{
-          for (final t in transactions) t.id: t,
-        }.values.where((LedgerTransaction t) => _isMoney(t.type)).toList()
+      <String, LedgerTransaction>{for (final t in transactions) t.id: t}.values
+          .where(
+            (LedgerTransaction t) =>
+                _isMoney(t.type) &&
+                // Task 17b attempt 2: a cancelled loan is hidden everywhere
+                // but the Cancelled tab (its own detail page still lists
+                // its entries). Its cash nets to zero (every payment is
+                // reversed before a cancel), so Collected is unchanged.
+                byId[t.contractId]?.status != ContractStatus.cancelled,
+          )
+          .toList()
         ..sort(compareTxChronological);
 
   final typeById = <String, TxType>{for (final t in txs) t.id: t.type};
@@ -263,6 +276,12 @@ BorrowerSummary summarizeBorrower({
     collected: Money(collected),
     active: List<ContractProjection>.unmodifiable(activeSorted),
     closed: List<Contract>.unmodifiable(closed),
+    cancelled: List<Contract>.unmodifiable(
+      byId.values
+          .where((Contract c) => c.status == ContractStatus.cancelled)
+          .toList()
+        ..sort((Contract a, Contract b) => b.loanNo.compareTo(a.loanNo)),
+    ),
     ledger: ledger,
     recentReceipts: ledger
         .where((LedgerEntry e) => e.tx.type == TxType.payment)

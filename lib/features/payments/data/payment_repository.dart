@@ -235,6 +235,79 @@ String? cancelOnboardedBlocker(ContractSnapshot snap) {
   return null;
 }
 
+/// Cancel a standard loan entered by mistake (owner only, Sprint 9 Task
+/// 17b). Nothing is deleted: the contract becomes `cancelled`.
+final class CancelLoanCommand {
+  const CancelLoanCommand({
+    required this.cid,
+    required this.snapshot,
+    required this.reason,
+    required this.actor,
+    required this.role,
+  });
+
+  final String cid;
+  final ContractSnapshot snapshot;
+  final String reason;
+  final LedgerActor actor;
+
+  /// The caller's role in the company; only an owner may cancel.
+  final Role? role;
+}
+
+/// Longest cancel reason, in Unicode code points: the rules' `size()`
+/// counts code points (not graphemes), so the client checks the same.
+const int maxCancelReasonCodePoints = 200;
+
+/// Copy for a cancel reason over [maxCancelReasonCodePoints].
+const String cancelReasonTooLongMessage = 'Keep the reason to 200 characters.';
+
+/// Copy shown when a loan still has money recorded against it.
+const String cancelLoanPaymentsMessage =
+    'Reverse the recorded payments first, then cancel.';
+
+/// Unreversed payments, rollover settlements and waivers of [snap]'s
+/// contract. "Cancel loan" is refused while any exist; once every one is
+/// reversed the loan can be cancelled.
+List<LedgerTransaction> entriesBlockingCancelLoan(ContractSnapshot snap) {
+  final reversed = snap.reversedIds;
+  return <LedgerTransaction>[
+    for (final t in snap.transactions)
+      if (t.contractId == snap.contract.id &&
+          (t.type == TxType.payment ||
+              t.type == TxType.rolloverSettlement ||
+              t.type == TxType.waiver) &&
+          !reversed.contains(t.id))
+        t,
+  ];
+}
+
+/// Why "Cancel loan" (standard loans) is not available, or null when it
+/// is. Onboarded loans use [cancelOnboardedBlocker] instead.
+String? cancelLoanBlocker(ContractSnapshot snap) {
+  final c = snap.contract;
+  if (c.isOnboarded) {
+    return 'Use "Cancel onboarded loan" for a loan entered with its '
+        'past payments.';
+  }
+  if (c.status == ContractStatus.cancelled) {
+    return 'This loan is already cancelled.';
+  }
+  if (c.status == ContractStatus.rolledOver ||
+      c.rolledOverFromContractId != null) {
+    return 'A rolled-over loan cannot be cancelled.';
+  }
+  if (entriesBlockingCancelLoan(snap).isNotEmpty ||
+      c.totalPaid.isPositive ||
+      c.totalWaived.isPositive) {
+    return cancelLoanPaymentsMessage;
+  }
+  if (c.status != ContractStatus.active) {
+    return 'Only an active loan can be cancelled.';
+  }
+  return null;
+}
+
 /// Reverse every unreversed opening-balance payment of an onboarded
 /// contract in one action (owner only).
 final class ReverseOpeningCommand {
@@ -1032,6 +1105,12 @@ class PaymentRepository {
         'Enter a reason for cancelling.',
       );
     }
+    if (reason.runes.length > maxCancelReasonCodePoints) {
+      throw const ValidationFailure(
+        reversalReasonField,
+        cancelReasonTooLongMessage,
+      );
+    }
     const offlineMessage =
         'Connect to the internet to cancel a loan that is still syncing.';
     if (cmd.queuePending) {
@@ -1136,6 +1215,10 @@ class PaymentRepository {
           'status': ContractStatus.cancelled.name,
           'closedAt': Timestamp.fromDate(now),
           'updatedAt': Timestamp.fromDate(now),
+          // Task 17b: same audit fields as "Cancel loan".
+          'cancelledBy': cmd.actor.uid,
+          'cancelledByName': cmd.actor.name,
+          'cancelledReason': reason,
         }),
     ];
     _flipActive(tail.add, cmd.cid, snap, active: false);
@@ -1158,6 +1241,81 @@ class PaymentRepository {
       closed: true,
       balanceAfter: Money.zero,
     );
+  }
+
+  /// Owner only (Sprint 9 Task 17b): cancels a standard loan entered by
+  /// mistake. Allowed only on an active loan with no unreversed payment,
+  /// rollover settlement or waiver, and never on a rolled-over loan or one
+  /// rolled into ([cancelLoanBlocker]). Nothing is deleted and no reversal
+  /// is written (there is nothing to net: the disbursement is not cash in
+  /// any metric, and net disbursed skips cancelled contracts).
+  ///
+  /// ONE batch: the contract's `status: cancelled` with `closedAt`,
+  /// `cancelledBy`, `cancelledByName`, `cancelledReason`, `updatedAt`, plus
+  /// `contractActive: false` on every installment and transaction (a
+  /// 366-row daily loan is 1 + 366 + 1 = 368 ops, under [batchLimit]).
+  /// Only a loan with many reschedules / reversed pairs can exceed it: the
+  /// status then stays in the first batch and the remaining flips (which
+  /// no rule ties to the status) follow in order ([commitInOrder]).
+  /// Queues offline. Throws [PermissionDeniedFailure] / [ValidationFailure].
+  Future<PaymentWriteResult> cancelLoan(CancelLoanCommand cmd) async {
+    if (cmd.role != Role.owner) throw const PermissionDeniedFailure();
+    final snap = cmd.snapshot;
+    final c = snap.contract;
+    final blocked = cancelLoanBlocker(snap);
+    if (blocked != null) {
+      throw ValidationFailure(LedgerFields.amount, blocked);
+    }
+    final reason = optionalText(cmd.reason);
+    if (reason == null) {
+      throw const ValidationFailure(
+        reversalReasonField,
+        'Enter a reason for cancelling.',
+      );
+    }
+    if (reason.runes.length > maxCancelReasonCodePoints) {
+      throw const ValidationFailure(
+        reversalReasonField,
+        cancelReasonTooLongMessage,
+      );
+    }
+    final now = _clock.nowIst().toUtc();
+    final ops = <BatchOp>[
+      (WriteBatch b) => b.update(
+        _db.doc(FirestorePaths.contract(cmd.cid, c.id)),
+        <String, Object?>{
+          'status': ContractStatus.cancelled.name,
+          'closedAt': Timestamp.fromDate(now),
+          'updatedAt': Timestamp.fromDate(now),
+          'cancelledBy': cmd.actor.uid,
+          'cancelledByName': cmd.actor.name,
+          'cancelledReason': reason,
+        },
+      ),
+    ];
+    _flipActive(ops.add, cmd.cid, snap, active: false);
+    final batches = <WriteBatch>[
+      for (final group in onboardingChunks(ops, maxItems: batchLimit))
+        _batchOf(group),
+    ];
+    final write = batches.length == 1
+        ? batches.single.commit()
+        : commitInOrder(batches);
+    final outcome = await awaitServerAck(write, commitGrace, 'cancel loan');
+    return PaymentWriteResult(
+      c.id,
+      outcome,
+      closed: true,
+      balanceAfter: Money.zero,
+    );
+  }
+
+  WriteBatch _batchOf(List<BatchOp> ops) {
+    final b = _db.batch();
+    for (final op in ops) {
+      op(b);
+    }
+    return b;
   }
 
   /// `contractActive: [active]` on every installment and transaction of

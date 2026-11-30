@@ -6,6 +6,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../../../core/theme/app_theme.dart';
 import '../../../domain/ledger/notification_plan.dart';
 
 /// One notification handed to the platform: the plan entry plus the go_router
@@ -48,7 +49,8 @@ abstract final class NotificationChannels {
     'Daily collection digest',
     channelDescription: "Morning summary of today's collections",
     category: AndroidNotificationCategory.reminder,
-    icon: _icon,
+    icon: smallIcon,
+    color: AppColors.primary,
   );
 
   static const AndroidNotificationDetails installment =
@@ -57,7 +59,8 @@ abstract final class NotificationChannels {
         'Installment reminders',
         channelDescription: 'A reminder for each installment due today',
         category: AndroidNotificationCategory.reminder,
-        icon: _icon,
+        icon: smallIcon,
+        color: AppColors.primary,
       );
 
   static const AndroidNotificationDetails overdue = AndroidNotificationDetails(
@@ -65,10 +68,13 @@ abstract final class NotificationChannels {
     'Overdue nudges',
     channelDescription: 'A daily nudge while installments are overdue',
     category: AndroidNotificationCategory.reminder,
-    icon: _icon,
+    icon: smallIcon,
+    color: AppColors.primary,
   );
 
-  static const String _icon = 'ic_stat_ledger';
+  /// Monochrome white status-bar glyph (res/drawable/ic_stat_ledger.xml),
+  /// tinted navy in the shade. Never the launcher icon.
+  static const String smallIcon = 'ic_stat_ledger';
 
   static AndroidNotificationDetails of(NotificationKind kind) => switch (kind) {
     NotificationKind.digest => digest,
@@ -114,7 +120,9 @@ final class FlutterLocalNotificationGateway
     return _init ??= _plugin
         .initialize(
           settings: const InitializationSettings(
-            android: AndroidInitializationSettings('ic_stat_ledger'),
+            android: AndroidInitializationSettings(
+              NotificationChannels.smallIcon,
+            ),
           ),
           onDidReceiveNotificationResponse: (NotificationResponse r) {
             final payload = r.payload;

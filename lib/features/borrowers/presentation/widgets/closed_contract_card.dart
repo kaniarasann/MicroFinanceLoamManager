@@ -8,8 +8,8 @@ import '../../../../core/widgets/status_pill.dart';
 import '../../../../domain/models/models.dart';
 import '../../../contracts/application/loan_label.dart';
 
-/// A closed or rolled-over contract. A rolled-over one links to its
-/// successor ("Rolled over → #NN").
+/// A closed, rolled-over or cancelled contract. A rolled-over one links to
+/// its successor ("Rolled over → #NN"); a cancelled one shows its reason.
 class ClosedContractCard extends StatelessWidget {
   const ClosedContractCard({
     required this.contract,
@@ -28,9 +28,13 @@ class ClosedContractCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = contract;
     final rolled = c.status == ContractStatus.rolledOver;
+    final cancelled = c.status == ContractStatus.cancelled;
+    final reason = c.cancelledReason;
     final next = successor;
     return AppCard(
-      key: ValueKey<String>('closed_card_${c.id}'),
+      key: ValueKey<String>(
+        cancelled ? 'cancelled_card_${c.id}' : 'closed_card_${c.id}',
+      ),
       onTap: onOpen,
       semanticLabel: loanLabel(c.loanNo),
       child: Column(
@@ -45,16 +49,26 @@ class ClosedContractCard extends StatelessWidget {
                 ),
               ),
               StatusPill(
-                label: rolled ? 'Rolled over' : 'Closed',
+                label: cancelled
+                    ? 'Cancelled'
+                    : rolled
+                    ? 'Rolled over'
+                    : 'Closed',
                 kind: rolled ? StatusKind.info : StatusKind.neutral,
-                icon: rolled ? Icons.autorenew : Icons.check,
+                icon: cancelled
+                    ? Icons.block
+                    : rolled
+                    ? Icons.autorenew
+                    : Icons.check,
               ),
             ],
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Sanctioned ${formatInr(c.sanctioned)} · '
-            'Paid ${formatInr(c.totalPaid)}',
+            cancelled
+                ? 'Sanctioned ${formatInr(c.sanctioned)}'
+                : 'Sanctioned ${formatInr(c.sanctioned)} · '
+                      'Paid ${formatInr(c.totalPaid)}',
             style: AppTextStyles.bodyMdTabular,
           ),
           Text(
@@ -62,6 +76,16 @@ class ClosedContractCard extends StatelessWidget {
             '${formatCivilDate(c.disbursedOn)}',
             style: AppTextStyles.bodySmTabular,
           ),
+          if (cancelled && reason != null)
+            Text(
+              'Reason: $reason',
+              key: ValueKey<String>('cancelled_reason_${c.id}'),
+              style: AppTextStyles.bodySm.copyWith(
+                color: AppColors.textSecondary,
+              ),
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
           if (rolled && c.rolledOverToContractId != null)
             TextButton(
               key: ValueKey<String>('rolled_link_${c.id}'),

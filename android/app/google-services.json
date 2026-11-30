@@ -22,6 +22,14 @@
           }
         },
         {
+          "client_id": "38863526262-fvoia9ir9p2tu6e69ammoj4vill6horu.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.nordicledger.app",
+            "certificate_hash": "7cb4a77a45f85ca170d604a6b81845f66202fa86"
+          }
+        },
+        {
           "client_id": "38863526262-b1oat85ptpn4fllou818qn7m29vjjm6t.apps.googleusercontent.com",
           "client_type": 3
         }

@@ -30,6 +30,14 @@ class LedgerSnapshotRepository {
   /// Statuses that count as history (closed tab).
   static const List<String> historyStatuses = <String>['closed', 'rolledOver'];
 
+  /// Statuses of a borrower's non-active loans: the Closed tab plus the
+  /// Cancelled tab (Task 17b). Same (status, borrowerId) index.
+  static const List<String> borrowerHistoryStatuses = <String>[
+    'closed',
+    'rolledOver',
+    'cancelled',
+  ];
+
   static List<T> _docs<T>(QuerySnapshot<T> s) => <T>[
     for (final d in s.docs) d.data(),
   ];
@@ -98,14 +106,14 @@ class LedgerSnapshotRepository {
 
   // ------------------------------------------------------ on demand
 
-  /// A borrower's closed and rolled-over contracts.
+  /// A borrower's closed, rolled-over and cancelled contracts.
   Stream<List<Contract>> watchBorrowerHistoryContracts(
     String cid,
     String borrowerId,
   ) => _refs
       .contracts(cid)
       .where('borrowerId', isEqualTo: borrowerId)
-      .where('status', whereIn: historyStatuses)
+      .where('status', whereIn: borrowerHistoryStatuses)
       .snapshots()
       .map(_docs);
 

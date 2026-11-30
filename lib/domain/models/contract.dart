@@ -114,6 +114,16 @@ abstract class Contract with _$Contract {
     @JsonKey(name: 'rolloverSettledPaise')
     Money? rolloverSettled,
 
+    // Cancellation (set only when status is cancelled; Sprint 9 Task 17b).
+    /// uid of the owner who cancelled the loan.
+    String? cancelledBy,
+
+    /// Display name of that owner, for the cancelled-loan detail page.
+    String? cancelledByName,
+
+    /// Why it was cancelled (required on cancel, e.g. "Entered by mistake").
+    String? cancelledReason,
+
     // Audit.
     required String createdBy,
     required DateTime createdAt,

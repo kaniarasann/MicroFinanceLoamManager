@@ -28,7 +28,7 @@ import 'ledger_entry_tile.dart';
 import 'standing_pill.dart';
 
 /// Profile tabs.
-enum ProfileTab { active, ledger, closed }
+enum ProfileTab { active, ledger, closed, cancelled }
 
 /// Snackbar copy for contact actions.
 abstract final class ContactCopy {
@@ -37,8 +37,8 @@ abstract final class ContactCopy {
 }
 
 /// Borrower profile: header, Active exposure / Lifetime lent / Collected,
-/// Call / WhatsApp / + New loan, Active / Ledger / Closed tabs and recent
-/// receipts. Used as a page on phones and as the detail pane on tablets.
+/// Call / WhatsApp / + New loan, Active / Ledger / Closed tabs (plus
+/// Cancelled once a loan was cancelled) and recent receipts. Used as a page on phones and as the detail pane on tablets.
 class BorrowerProfileView extends ConsumerStatefulWidget {
   const BorrowerProfileView({
     required this.borrowerId,
@@ -84,6 +84,12 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
       );
     }
     final summary = summaryAsync.value;
+    // The Cancelled tab exists only while the borrower has a cancelled
+    // loan; fall back to Active if it is selected without one.
+    final tab =
+        _tab == ProfileTab.cancelled && (summary?.cancelled.isEmpty ?? true)
+        ? ProfileTab.active
+        : _tab;
 
     return ListView(
       key: ValueKey<String>('borrower_profile_${borrower.id}'),
@@ -123,7 +129,9 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
           SegmentedToggle<ProfileTab>(
             key: const ValueKey<String>('profile_tabs'),
             expand: true,
-            selected: _tab,
+            // Four tabs scroll sideways on a narrow phone at 1.3x text.
+            scrollable: true,
+            selected: tab,
             onChanged: (ProfileTab t) => setState(() => _tab = t),
             segments: <ToggleSegment<ProfileTab>>[
               ToggleSegment<ProfileTab>(
@@ -138,11 +146,16 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
                 value: ProfileTab.closed,
                 label: 'Closed (${summary.closed.length})',
               ),
+              if (summary.cancelled.isNotEmpty)
+                ToggleSegment<ProfileTab>(
+                  value: ProfileTab.cancelled,
+                  label: 'Cancelled (${summary.cancelled.length})',
+                ),
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-          ..._tabContent(context, summary),
-          if (_tab != ProfileTab.ledger) ...<Widget>[
+          ..._tabContent(context, summary, tab),
+          if (tab != ProfileTab.ledger) ...<Widget>[
             const SectionHeader(title: 'Recent receipts'),
             _Receipts(entries: summary.recentReceipts),
           ],
@@ -151,8 +164,12 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
     );
   }
 
-  List<Widget> _tabContent(BuildContext context, BorrowerSummary summary) {
-    switch (_tab) {
+  List<Widget> _tabContent(
+    BuildContext context,
+    BorrowerSummary summary,
+    ProfileTab tab,
+  ) {
+    switch (tab) {
       case ProfileTab.active:
         if (summary.active.isEmpty) {
           return const <Widget>[_InlineEmpty(text: 'No active loans.')];
@@ -207,6 +224,17 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
                         AppRoutes.contract(c.rolledOverToContractId!),
                       ),
                     ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
+        ];
+      case ProfileTab.cancelled:
+        return <Widget>[
+          for (final c in summary.cancelled) ...<Widget>[
+            ClosedContractCard(
+              contract: c,
+              onOpen: () =>
+                  unawaited(context.push<void>(AppRoutes.contract(c.id))),
             ),
             const SizedBox(height: AppSpacing.md),
           ],

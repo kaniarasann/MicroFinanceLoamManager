@@ -17,6 +17,7 @@ import '../../../company/application/company_providers.dart';
 import '../../../payments/application/payment_providers.dart';
 import '../../../payments/data/payment_repository.dart';
 import '../../../payments/presentation/widgets/add_onboarding_payment_sheet.dart';
+import '../../../payments/presentation/widgets/cancel_loan_dialog.dart';
 import '../../../payments/presentation/widgets/cancel_onboarded_dialog.dart';
 import '../../../payments/presentation/widgets/payment_ledger_list.dart';
 import '../../../payments/presentation/widgets/reverse_opening_dialog.dart';
@@ -87,6 +88,15 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
         (view.contract.status == ContractStatus.active ||
             view.contract.status == ContractStatus.closed ||
             finishingCancel);
+    // Task 17b: standard loans get "Cancel loan"; onboarded ones keep
+    // "Cancel onboarded loan" above (exactly one of the two is offered).
+    // Shown on every non-cancelled standard loan so a blocked one explains
+    // why (payments recorded, rolled over).
+    final canCancelLoan =
+        view != null &&
+        isOwner &&
+        !view.contract.isOnboarded &&
+        view.contract.status != ContractStatus.cancelled;
     final queuePending =
         ref
             .watch(onboardingQueueProvider(widget.contractId))
@@ -97,20 +107,20 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
       appBar: AppBar(
         title: Text(view == null ? 'Loan' : 'Loan schedule'),
         actions: <Widget>[
-          if (canReverseOpening || canCancel)
+          if (canReverseOpening || canCancel || canCancelLoan)
             PopupMenuButton<String>(
               key: const ValueKey<String>('contract_menu'),
               tooltip: 'Loan options',
               icon: const Icon(Icons.more_vert),
-              onSelected: (String v) => unawaited(
-                v == 'cancel_onboarded'
-                    ? showCancelOnboardedDialog(
-                        context,
-                        view: view,
-                        queuePending: queuePending,
-                      )
-                    : showReverseOpeningDialog(context, view: view),
-              ),
+              onSelected: (String v) => unawaited(switch (v) {
+                'cancel_onboarded' => showCancelOnboardedDialog(
+                  context,
+                  view: view,
+                  queuePending: queuePending,
+                ),
+                'cancel_loan' => showCancelLoanDialog(context, view: view),
+                _ => showReverseOpeningDialog(context, view: view),
+              }),
               itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
                 if (canReverseOpening)
                   const PopupMenuItem<String>(
@@ -127,6 +137,12 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
                           ? 'Finish cancelling'
                           : 'Cancel onboarded loan',
                     ),
+                  ),
+                if (canCancelLoan)
+                  const PopupMenuItem<String>(
+                    key: ValueKey<String>('cancel_loan'),
+                    value: 'cancel_loan',
+                    child: Text('Cancel loan'),
                   ),
               ],
             ),
@@ -151,11 +167,12 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
       if (!cancelled) ..._banners(view.projection),
       if (cancelled) ...<Widget>[
         const SizedBox(height: AppSpacing.md),
-        const LedgerBanner(
-          key: ValueKey<String>('cancelled_note'),
+        LedgerBanner(
+          key: const ValueKey<String>('cancelled_note'),
           text:
-              'This loan is cancelled. Nothing is due or collected on it, '
-              'and it is left out of the dashboard.',
+              'This loan is cancelled'
+              '${_cancelledBy(view.contract)}. Nothing is due or collected '
+              'on it, and it is left out of the dashboard.',
           kind: StatusKind.neutral,
           icon: Icons.block,
         ),
@@ -273,6 +290,15 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
         ledger,
       ],
     );
+  }
+
+  /// " by Ravi: Entered by mistake" when the cancel recorded who and why
+  /// (Task 17b); empty on older cancelled docs.
+  static String _cancelledBy(Contract c) {
+    final name = c.cancelledByName;
+    final reason = c.cancelledReason;
+    return '${name == null ? '' : ' by $name'}'
+        '${reason == null ? '' : ': $reason'}';
   }
 
   List<Widget> _links(Contract c) {

@@ -82,6 +82,12 @@ abstract final class AppInsets {
     horizontal: AppSpacing.md,
     vertical: AppSpacing.xs,
   );
+
+  /// Segment padding for a scrollable toggle with many tabs.
+  static const EdgeInsets segmentDense = EdgeInsets.symmetric(
+    horizontal: AppSpacing.sm,
+    vertical: AppSpacing.xs,
+  );
   static const EdgeInsets segmentTrack = EdgeInsets.all(AppSpacing.xs);
   static const EdgeInsets button = EdgeInsets.symmetric(
     horizontal: AppSpacing.lg,
@@ -144,6 +150,9 @@ abstract final class AppSizes {
   static const double emptyStateBadge = 64;
   static const double borderWidth = 1;
   static const double dialogMaxWidth = 560;
+
+  /// Material's minimum dialog width (kept when the theme caps the max).
+  static const double dialogMinWidth = 280;
   static const double navigationBarHeight = 72;
 
   /// Brand tile: 96dp on the splash, 64dp on sign-in / MPIN.
@@ -731,6 +740,12 @@ abstract final class AppTheme {
       shape: RoundedRectangleBorder(borderRadius: AppRadii.lgAll),
       titleTextStyle: AppTextStyles.headlineSm,
       contentTextStyle: AppTextStyles.bodyMd,
+      // Every AlertDialog / Dialog is at most 560 wide (Task 17b attempt 2):
+      // long copy no longer stretches it across a tablet.
+      constraints: BoxConstraints(
+        minWidth: AppSizes.dialogMinWidth,
+        maxWidth: AppSizes.dialogMaxWidth,
+      ),
     ),
     progressIndicatorTheme: const ProgressIndicatorThemeData(
       color: AppColors.primary,

@@ -38,6 +38,7 @@ const D = (n) => addDays(T, n);
 // Mirrored from the Dart R7 test (sorted).
 const CONTRACT_KEYS = [
   'baseInstallmentCount', 'borrowerId', 'borrowerName', 'borrowerPhoneE164',
+  'cancelledBy', 'cancelledByName', 'cancelledReason',
   'closedAt', 'createdAt', 'createdBy', 'disbursedOn', 'firstDueDate',
   'frequency', 'guarantor', 'installmentPaise', 'lastPaymentOn', 'loanNo',
   'netDisbursedPaise', 'notes', 'onboardedOn', 'onboardedPaymentCount',
@@ -80,7 +81,8 @@ const dueOn = (loan, seq) => addDays(loan.firstDue, loan.step * (seq - 1));
 
 const contractDoc = (loan, uid, over = {}) => ({
   baseInstallmentCount: loan.n, borrowerId: 'b1', borrowerName: 'Anita Sharma',
-  borrowerPhoneE164: '+919845012890', closedAt: null, createdAt: Timestamp.now(),
+  borrowerPhoneE164: '+919845012890', cancelledBy: null, cancelledByName: null,
+  cancelledReason: null, closedAt: null, createdAt: Timestamp.now(),
   createdBy: uid, disbursedOn: loan.disbursedOn, firstDueDate: loan.firstDue,
   frequency: loan.frequency, guarantor: null, installmentPaise: loan.inst,
   lastPaymentOn: null, loanNo: 4, netDisbursedPaise: loan.sanctioned - loan.upfront,
