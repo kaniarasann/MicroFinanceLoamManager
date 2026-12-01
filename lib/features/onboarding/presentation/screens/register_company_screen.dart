@@ -7,6 +7,7 @@ import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/validation/onboarding_validators.dart';
 import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/form_reveal.dart';
 import '../../../../core/widgets/phone_field.dart';
 import '../../../auth/application/session_controller.dart';
 import '../../../auth/presentation/widgets/inline_error.dart';
@@ -61,7 +62,9 @@ class _RegisterCompanyScreenState extends ConsumerState<RegisterCompanyScreen> {
       _error = null;
       _busy = true; // before any await, so a second tap is a no-op
     });
-    if (!(_form.currentState?.validate() ?? false)) {
+    // Scrolls to and focuses the first invalid field (it can be below the
+    // fold on a tablet, where Create then looked like it did nothing).
+    if (!validateAndRevealFirstError(_form.currentState)) {
       setState(() => _busy = false);
       return;
     }

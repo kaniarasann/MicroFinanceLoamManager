@@ -122,6 +122,18 @@ class MembersActions {
         .changeRole(cid, uid, role, actor: actor);
   }
 
+  /// Owner only (Task 31): renames the active company. Returns false when
+  /// the trimmed name is unchanged (nothing written). Throws
+  /// `ValidationFailure` outside 2–80 characters.
+  Future<bool> renameCompany(String name) async {
+    final cid = _cid;
+    final before = _ref.read(activeCompanyNameProvider) ?? '';
+    final actor = await readActivityActor(_ref);
+    return _ref
+        .read(companyRepositoryProvider)
+        .renameCompany(cid: cid, before: before, name: name, actor: actor);
+  }
+
   Future<void> removeMember(String uid) async {
     final cid = _cid;
     final actor = await readActivityActor(_ref);

@@ -854,6 +854,104 @@ final class ActiveCompanyNameProvider
 
 String _$activeCompanyNameHash() => r'a458da0eae951af6efd774cfcfd0aceb97b3d58a';
 
+/// The live `companies/{cid}.name` (user decision 2026-12-01): the company
+/// switcher shows it, so a rename by another owner appears after sync even
+/// though this user's `memberships/{cid}.companyName` copy is stale. Null
+/// while loading, for a pending registration, or when the doc can't be
+/// read (the caller falls back to the membership copy).
+
+@ProviderFor(liveCompanyName)
+final liveCompanyNameProvider = LiveCompanyNameFamily._();
+
+/// The live `companies/{cid}.name` (user decision 2026-12-01): the company
+/// switcher shows it, so a rename by another owner appears after sync even
+/// though this user's `memberships/{cid}.companyName` copy is stale. Null
+/// while loading, for a pending registration, or when the doc can't be
+/// read (the caller falls back to the membership copy).
+
+final class LiveCompanyNameProvider
+    extends $FunctionalProvider<AsyncValue<String?>, String?, Stream<String?>>
+    with $FutureModifier<String?>, $StreamProvider<String?> {
+  /// The live `companies/{cid}.name` (user decision 2026-12-01): the company
+  /// switcher shows it, so a rename by another owner appears after sync even
+  /// though this user's `memberships/{cid}.companyName` copy is stale. Null
+  /// while loading, for a pending registration, or when the doc can't be
+  /// read (the caller falls back to the membership copy).
+  LiveCompanyNameProvider._({
+    required LiveCompanyNameFamily super.from,
+    required String super.argument,
+  }) : super(
+         retry: null,
+         name: r'liveCompanyNameProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$liveCompanyNameHash();
+
+  @override
+  String toString() {
+    return r'liveCompanyNameProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $StreamProviderElement<String?> $createElement($ProviderPointer pointer) =>
+      $StreamProviderElement(pointer);
+
+  @override
+  Stream<String?> create(Ref ref) {
+    final argument = this.argument as String;
+    return liveCompanyName(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is LiveCompanyNameProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$liveCompanyNameHash() => r'de2f5ab4ad121ae6cbaf5dd641c3e24638fd9fd7';
+
+/// The live `companies/{cid}.name` (user decision 2026-12-01): the company
+/// switcher shows it, so a rename by another owner appears after sync even
+/// though this user's `memberships/{cid}.companyName` copy is stale. Null
+/// while loading, for a pending registration, or when the doc can't be
+/// read (the caller falls back to the membership copy).
+
+final class LiveCompanyNameFamily extends $Family
+    with $FunctionalFamilyOverride<Stream<String?>, String> {
+  LiveCompanyNameFamily._()
+    : super(
+        retry: null,
+        name: r'liveCompanyNameProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// The live `companies/{cid}.name` (user decision 2026-12-01): the company
+  /// switcher shows it, so a rename by another owner appears after sync even
+  /// though this user's `memberships/{cid}.companyName` copy is stale. Null
+  /// while loading, for a pending registration, or when the doc can't be
+  /// read (the caller falls back to the membership copy).
+
+  LiveCompanyNameProvider call(String cid) =>
+      LiveCompanyNameProvider._(argument: cid, from: this);
+
+  @override
+  String toString() => r'liveCompanyNameProvider';
+}
+
 /// True while this user is deleting their account. The removed-member guard
 /// and the notification scheduler stand down, so the deletion batch is not
 /// answered with "lost access" side effects (which would re-create

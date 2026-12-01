@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../features/activity/presentation/screens/activity_screen.dart';
 import '../../features/auth/application/session_controller.dart';
 import '../../features/auth/presentation/screens/mpin_setup_screen.dart';
 import '../../features/auth/presentation/screens/mpin_unlock_screen.dart';
@@ -65,6 +66,9 @@ abstract final class AppRoutes {
   /// Reports (Sprint 9d): owner only, see [reportsRedirect].
   static const String reports = '/reports';
 
+  /// Recent activity feed (owners only; header bell).
+  static const String activity = '/activity';
+
   /// In-app routes reachable once a company is ready.
   static const Set<String> companyShell = <String>{
     home,
@@ -73,6 +77,7 @@ abstract final class AppRoutes {
     deleteAccount,
     overdue,
     reports,
+    activity,
   };
 
   /// Privacy policy and terms: reachable in every auth stage (sign-in and
@@ -396,6 +401,17 @@ GoRouter appRouter(Ref ref) {
             reportsRedirect(ref.read(currentRoleProvider)),
         builder: (BuildContext context, GoRouterState state) =>
             const ReportsScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.activity,
+        // Owner only (the rules deny collectors' reads too); collectors go
+        // home.
+        redirect: (BuildContext context, GoRouterState state) =>
+            ref.read(currentRoleProvider) == Role.collector
+            ? AppRoutes.home
+            : null,
+        builder: (BuildContext context, GoRouterState state) =>
+            const ActivityScreen(),
       ),
       GoRoute(
         path: AppRoutes.members,

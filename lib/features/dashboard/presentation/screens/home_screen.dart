@@ -6,9 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/routing/app_router.dart';
+import '../../../../core/theme/app_breakpoints.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/adaptive_scaffold.dart';
 import '../../../../core/widgets/day_ticker.dart';
+import '../../../activity/presentation/widgets/activity_bell.dart';
 import '../../../borrowers/presentation/screens/borrowers_screen.dart';
 import '../../../calendar/presentation/screens/calendar_screen.dart';
 import '../../../company/application/company_providers.dart';
@@ -104,6 +106,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final name = ref.watch(activeCompanyNameProvider) ?? '';
     final role = ref.watch(currentRoleProvider);
+    final isOwner = role == Role.owner;
+    // The activity bell: app header on phones, top of the rail otherwise.
+    final compact = WindowSize.of(context) == WindowSize.compact;
 
     return DayTicker(
       child: AdaptiveScaffold(
@@ -151,6 +156,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ),
           actions: <Widget>[
+            if (isOwner && compact) const ActivityBell(),
             if (kDebugMode)
               IconButton(
                 key: const ValueKey<String>('dev_gallery'),
@@ -171,6 +177,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 child: const Icon(Icons.add),
               )
             : null,
+        railHeader: isOwner ? const ActivityBell() : null,
         applyMargins: _index != HomeScreen.borrowersIndex,
         body: switch (_index) {
           HomeScreen.dashboardIndex => DashboardScreen(

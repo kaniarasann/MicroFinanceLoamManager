@@ -261,6 +261,31 @@ String? activeCompanyName(Ref ref) =>
     ref.watch(activeCompanyProvider).value?.name ??
     ref.watch(activeMembershipProvider)?.companyName;
 
+/// The live `companies/{cid}.name` (user decision 2026-12-01): the company
+/// switcher shows it, so a rename by another owner appears after sync even
+/// though this user's `memberships/{cid}.companyName` copy is stale. Null
+/// while loading, for a pending registration, or when the doc can't be
+/// read (the caller falls back to the membership copy).
+@riverpod
+Stream<String?> liveCompanyName(Ref ref, String cid) {
+  if (ref.watch(
+    pendingRegistrationsProvider.select((Set<String> s) => s.contains(cid)),
+  )) {
+    return Stream<String?>.value(null);
+  }
+  return ref
+      .watch(companyRepositoryProvider)
+      .watchCompany(cid)
+      .map((Company? c) => c?.name)
+      .handleError((Object e) {
+        developer.log(
+          'Company name listener failed ($cid)',
+          name: 'company',
+          error: e,
+        );
+      });
+}
+
 /// True while this user is deleting their account. The removed-member guard
 /// and the notification scheduler stand down, so the deletion batch is not
 /// answered with "lost access" side effects (which would re-create

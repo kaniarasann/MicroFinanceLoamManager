@@ -78,7 +78,7 @@ class CompanySwitcherSheet extends ConsumerWidget {
   }
 }
 
-class _CompanyRow extends StatelessWidget {
+class _CompanyRow extends ConsumerWidget {
   const _CompanyRow({
     required this.membership,
     required this.active,
@@ -90,7 +90,11 @@ class _CompanyRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // The live company doc name; the membership copy until it loads.
+    final name =
+        ref.watch(liveCompanyNameProvider(membership.id)).value ??
+        membership.companyName;
     return Semantics(
       selected: active,
       button: true,
@@ -108,14 +112,14 @@ class _CompanyRow extends StatelessWidget {
           child: Row(
             children: <Widget>[
               const SizedBox(width: AppSpacing.sm),
-              CompanyAvatar(name: membership.companyName),
+              CompanyAvatar(name: name),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      membership.companyName,
+                      name,
                       style: AppTextStyles.titleMd,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

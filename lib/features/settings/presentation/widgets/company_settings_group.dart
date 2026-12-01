@@ -10,13 +10,22 @@ import '../../../company/application/company_providers.dart';
 import '../../../company/application/members_providers.dart';
 import '../../../company/presentation/widgets/company_switcher_sheet.dart';
 import '../../../company/presentation/widgets/role_pill.dart';
+import 'company_name_dialog.dart';
 import 'settings_group.dart';
 import 'settings_tile.dart';
 
-/// Company: active company (opens the switcher), Members & invites (owner;
-/// "Members" for a collector), join another company, register a new one.
+/// Company: active company (opens the switcher), the company name (owner:
+/// edit), Members & invites (owner; "Members" for a collector), join
+/// another company, register a new one.
 class CompanySettingsGroup extends ConsumerWidget {
   const CompanySettingsGroup({super.key});
+
+  Future<void> _rename(BuildContext context, String current) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (await showCompanyNameDialog(context, current)) {
+      messenger.showSnackBar(const SnackBar(content: Text('Company renamed')));
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -48,6 +57,14 @@ class CompanySettingsGroup extends ConsumerWidget {
           trailing: role == null ? null : RolePill(role: role),
           onTap: () => unawaited(showCompanySwitcher(context)),
         ),
+        if (isOwner)
+          SettingsTile(
+            key: const ValueKey<String>('settings_company_name'),
+            icon: Icons.edit_outlined,
+            title: 'Company name',
+            subtitle: name,
+            onTap: () => unawaited(_rename(context, name)),
+          ),
         SettingsTile(
           key: const ValueKey<String>('settings_members'),
           icon: Icons.group_outlined,

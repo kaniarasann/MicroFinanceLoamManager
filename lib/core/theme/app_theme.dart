@@ -141,6 +141,9 @@ abstract final class AppSizes {
   static const double minTouchTarget = 48;
   static const double pillHeight = 28;
   static const double statusDot = 6;
+
+  /// Unread marker on activity rows.
+  static const double unreadDot = 8;
   static const double segmentHeight = 40;
   static const double pinKey = 64;
   static const double pinDot = 14;

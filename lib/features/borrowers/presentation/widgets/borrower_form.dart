@@ -8,6 +8,7 @@ import '../../../../core/phone/indian_phone.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/validation/borrower_validators.dart';
 import '../../../../core/widgets/adaptive_sheet.dart';
+import '../../../../core/widgets/form_reveal.dart';
 import '../../../../core/widgets/phone_field.dart';
 import '../../../../domain/models/models.dart';
 import '../../application/borrower_providers.dart';
@@ -94,7 +95,7 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
 
   Future<void> _save(List<Borrower> all) async {
     setState(() => _error = null);
-    if (!(_form.currentState?.validate() ?? false)) return;
+    if (!validateAndRevealFirstError(_form.currentState)) return;
     if (_duplicate(all) != null) return;
     setState(() => _busy = true);
     final actions = ref.read(borrowerActionsProvider);

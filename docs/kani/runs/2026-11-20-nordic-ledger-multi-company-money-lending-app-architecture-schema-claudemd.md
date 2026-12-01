@@ -1667,7 +1667,7 @@ Owner: `kani-orchestrator:role-ui-team`. Text only; no app logic.
 |---|---|---|
 | (a) Dashboard header bell + unread badge (phone) | `14e75abb14384182a2cd737d04efeccc`, "Executive Dashboard (Header Bell & Unread State)" | 48 dp ghost bell + navy count pill with a white ring, next to "+ New loan". Caption under the header: "12 new since you last looked · updates when the app syncs". Implement the caption as a one-time hint, not a permanent banner. |
 | (b) Activity feed: tablet 40/60 split | `1e7b948e73c748919dd1e7c751c8eb00`, "T6. Recent Activity (Tablet)" | Rail bell with a badge, filter bar, day-grouped list, detail pane with a Field / Before / After table, "Open borrower" |
-| (b) Activity feed: phone | **ID not returned**: Stitch timed out twice. A third call reported the screen exists ("Recent activity"), but `list_screens` did not list it yet. **Action:** copy its ID from the Stitch canvas into this row before Sprint 9c. Until then, the tablet screen's left pane plus Section 1's criteria are the phone spec. | Chips row, day headers, rows with avatar + type badge, inline before → after inset, "Recorded offline" pill, "Load older activity" |
+| (b) Activity feed: phone | **Still no ID (2026-12-01, Sprint 9c).** A fresh `generate_screen_from_text` call ("Recent activity (Phone)", derived from T6, Nordic Ledger design system) timed out again, and `list_screens` for this project still returns only the 17 original screens (it does not list T6 or the bell screen either, although `get_screen` fetches both by ID), so the new screen's ID cannot be read back through the API. **Decision:** the phone layout is **derived from T6** (`1e7b948e…`): its left pane (filter chips, day headers with event counts, avatar rows, tabular times) as a single column, plus a pushed detail page that reuses T6's right pane. If the canvas shows a generated "Recent activity (Phone)" screen, paste its ID here. | Chips row, day headers, rows with avatar + type badge, inline before → after inset, "Recorded offline" pill, "Load older activity" |
 | (c) Reports builder (phone) | `bd37dec3c0cb498889aeef60cb02c867`, "Reports" | Range segmented control + From/To fields, section switches, preview tiles, sticky Export PDF / Export Excel, offline banner |
 | (d) PDF report page (A4) | `19dceed28fee4d53b3d4463b8331cb24`, "Monthly Ledger Activity Report (A4 Printable)" | Header band, 3×2 summary boxes, Collections-by-mode table, Loans created table, Cancelled table, footer |
 
@@ -1711,7 +1711,7 @@ Owner: `kani-orchestrator:role-ui-team`. Text only; no app logic.
 | 8 | 15 Settings & notifications · 16 Responsive pass | `kani-orchestrator:role-ui-team` | 7, 7c | passed | Settings works end to end (notification prefs, MPIN change, sign out, delete account). Digest, overdue and per-installment local notifications fire and deep-link correctly. Every screen adapts correctly on phone and tablet widths. |
 | 9 | 17 Release & Play readiness | `kani-orchestrator:role-ui-team` | 8 | in-progress | A signed release `.aab` builds with the launcher icon and splash, Google sign-in works in the release build, and the Play publishing checklist is ready for internal-testing upload. |
 | 9b | 23 Activity domain + writer · 24 Activity rules, indexes and rules tests · 25 Activity write path in every flow (added 2026-11-30) · plus the Task 31 company-name write path and rules (no UI), so the 9b rules deploy covers it | `kani-orchestrator:role-ui-team`, `kani-orchestrator:role-database-admin` | 9 | awaiting human verification | Deploy the rules and indexes first. Then, on a device and with no new UI, every action writes exactly one correct `activity` doc, visible in the Firebase console: create, onboard, pay (incl. a closing payment), reverse, waive, reschedule, roll over, cancel, borrower add/edit (before → after), invite send/revoke, accept, role change and remove. An offline payment syncs together with its activity doc. The emulator rules tests show a collector can create but not read activity, and that docs are immutable. |
-| 9c | 26 Activity UI: bell, unread badge, Activity screen phone + tablet, filters, pagination · 31 Edit company name, owner UI (added 2026-11-30; its write path and rules ship in 9b). User decision 2026-12-01: the company switcher must read the live company doc name, so other members see a rename after sync | `kani-orchestrator:role-ui-team` | 9b | pending | Owner A renames the company in Settings, and both devices show the new name. With two owners on two devices, owner B records a payment and edits a borrower. Owner A's bell shows the unread count after sync. The Activity screen lists both entries under Today, with before → after for the edit. The category, date and person filters and "Load older" work. Opening the screen clears the badge. A collector sees no bell and cannot open `/activity`. The tablet shows the 40/60 split. |
+| 9c | 26 Activity UI: bell, unread badge, Activity screen phone + tablet, filters, pagination · 31 Edit company name, owner UI (added 2026-11-30; its write path and rules ship in 9b). User decision 2026-12-01: the company switcher must read the live company doc name, so other members see a rename after sync | `kani-orchestrator:role-ui-team` | 9b | awaiting human verification | Owner A renames the company in Settings, and both devices show the new name. With two owners on two devices, owner B records a payment and edits a borrower. Owner A's bell shows the unread count after sync. The Activity screen lists both entries under Today, with before → after for the edit. The category, date and person filters and "Load older" work. Opening the screen clears the badge. A collector sees no bell and cannot open `/activity`. The tablet shows the 40/60 split. |
 | 9d | 27 Report data + domain · 28 PDF and XLSX exporters · 29 Reports screen + share (added 2026-11-30) | `kani-orchestrator:role-ui-team` | 9 | awaiting human verification | On a device, as owner:<br>- pick This month, Last month or a custom range;<br>- the preview totals match the dashboard for the same data (new vs onboarded loans, disbursed, collections by mode net of reversals, rollovers, cancellations with reason);<br>- Export PDF and Export Excel each open the Android share sheet;<br>- the PDF shows `₹` with Indian grouping, and the .xlsx opens in Sheets with numeric rupee cells and the same totals;<br>- offline shows the "may be incomplete" banner;<br>- a collector cannot reach Reports. |
 | 9e | 30 Content: Play listing, privacy policy (hosted + in-app), checklist Data safety · 17 (closing step) Release rebuild + internal-testing upload (added 2026-11-30) | `kani-orchestrator:role-ui-team` | 9c, 9d | pending | The checklist and the privacy policy (web page and in-app Legal screen, identical headings) describe the activity log and the reports, and the Data safety table lists App activity. The rules, indexes and hosting are deployed. A signed release `.aab` that includes both features builds and is ready for the internal-testing upload. |
 
@@ -4628,6 +4628,145 @@ Suites:
 **Deploy (2026-12-01):** with the user's approval, the Sprint 9b `firestore.rules` and 3 `activity` indexes were deployed to `microfinance-loan-mgr` (`firebase deploy --only firestore:rules,firestore:indexes`); the deploy completed. I independently re-verified: `flutter analyze` clean, `flutter test` 1499 passed, rules tests 727 passed. The 9b release APK will be installed on the tablet once the emulator is back up. Status: awaiting human verification.
 
 **Sprint 9b device check (2026-12-01, Pixel Tablet, release build, live project):** registered "Retest Finance", then immediately created a new loan (**#01**) and onboarded an existing one (**#02**): the dead-listener / duplicate loan number bug is fixed. Every write under the new rules succeeded (0 PERMISSION_DENIED / write failures): register, add borrower, new loan, onboard (opening total ₹5,000), an offline UPI payment that synced after reconnect ("All changes synced"), a borrower edit (locality Gandhi Nagar → Anna Nagar) and a no-change save. Totals were correct (exposure ₹67,500, lifetime lent ₹75,000, collected ₹7,500). Not yet checked on device: the activity doc contents (needs the Firebase console or an approved read), and the two-device flows (invite, collector payment, role change). UX finding: on Register company, the "Enter a mobile number" error sits below the fold, so tapping Create looks like nothing happened; scroll to the first error.
+
+### Sprint 9c
+**Sprint Goal:** Owner A renames the company in Settings, and both devices show the new name. With two owners on two devices, owner B records a payment and edits a borrower. Owner A's bell shows the unread count after sync. The Activity screen lists both entries under Today, with before → after for the edit. The category, date and person filters and "Load older" work. Opening the screen clears the badge. A collector sees no bell and cannot open `/activity`. The tablet shows the 40/60 split.
+
+**Module Lead: Sprint 9c kickoff (2026-12-01):**
+- Scope: Task 26 (Activity UI) and the Task 31 UI. Two carry-ins:
+  - user decision 2026-12-01: the company switcher reads the **live company doc name** per membership (falls back to the membership copy while loading, offline-uncached or pending registration);
+  - device finding from 9b: on submit, forms scroll to and focus the first invalid field (Register company first, then other long forms).
+- **Single wave.** Task 31 UI does not depend on Task 26. Executed inline by one implementer loading `kani-orchestrator:role-ui-team`, as in 9b.
+- Guardrails:
+  - read side only: **no rules or index change** (9b deployed both). The feed uses only the 3 deployed composite indexes plus single-field `occurredAt` / `recordedAt`;
+  - the badge listener is attached only for owners, and own entries never count;
+  - `lastSeenActivityAt` is written with `serverTimestamp`, which reads back as null while pending, so the badge must not jump to the 7-day default right after opening the screen;
+  - tokens only, terracotta `#C2410C`, tabular figures, status never by colour alone;
+  - router and settings edits stay minimal and additive (Sprint 9d is editing the same files in a parallel worktree); no `lib/features/reports/` or `pubspec` change;
+  - no commit, deploy, install or emulator use.
+
+**UI Team: Task 26 (Activity UI), Task 31 UI, live switcher name, first-error reveal (2026-12-01):**
+
+Design inputs: Stitch bell header `14e75abb14384182a2cd737d04efeccc` and tablet Activity `1e7b948e73c748919dd1e7c751c8eb00` (both fetched with `get_screen` / `download_file`). The phone Activity screen still has no retrievable ID (see the Section 2 §8 row); its layout is derived from T6.
+
+Files created:
+- `lib/domain/activity/activity_feed.dart`: pure read-side rules:
+  - IST conversion that ignores the device zone (`istWall`, `istInstantFromWall`, `istDayOf`, `istStartOfDay`);
+  - `groupActivityByDay` (newest first, de-duplicated by id), day labels (Today / Yesterday / "Sat, 28 Nov" / with year), `HH:mm` times;
+  - `ActivityFilter` (category, person, date range: Any date / Today / 7 days / 30 days / This month / Custom) and its half-open IST `occurredAt` window;
+  - unread: `activityUnreadSince` (later of the server `lastSeenActivityAt` and this session's local mark, else now − 7 days), `isActivityUnread` (other members only, `recordedAt` after since), `activityBadgeLabel` ("99+");
+  - `activityTone` / `activityTypeLabel` for all 21 types, the offline pill text (> 5 min), the end-of-feed note.
+- `lib/features/activity/data/activity_repository.dart`: `watchFirstPage` (live, 30), `fetchPageAfter` (`startAfterDocument`), `watchRecordedSince` (badge, single-field `recordedAt`, limit 100). Filters use only the 3 deployed composite indexes plus a range on `occurredAt`. Each doc is decoded on its own, so one malformed entry is skipped, not fatal.
+- `lib/features/activity/application/activity_providers.dart`:
+  - `activityFilterControllerProvider` (auto-dispose, resets per company);
+  - `localActivitySeenProvider` + `activityBadgeSinceProvider`;
+  - `unreadActivityEntriesProvider` / `unreadActivityCountProvider`: **no listener unless the role is owner**;
+  - `activityFirstPageProvider` (live), `activityOlderPagesProvider` ("Load older"), `activityFeedProvider` (merged + grouped view);
+  - `ActivityActions.markSeen` (local mark at once, then `UserSettingsRepository.markActivitySeen`).
+- `lib/features/activity/presentation/`:
+  - `activity_visuals.dart`: per-type icon and tone → `StatusKind` (navy / sage / terracotta / amber), always as an icon + label pill;
+  - `widgets/activity_bell.dart`: 48 dp bell, navy `Badge` with tabular count, semantics "Activity, N unread", tooltip "N new since you last looked · updates when the app syncs";
+  - `widgets/activity_tile.dart`, `activity_day_header.dart`, `activity_filter_bar.dart`, `activity_detail_pane.dart`, `activity_changes_table.dart`;
+  - `screens/activity_screen.dart`: phone list → pushed detail page; expanded `ListDetailLayout` 40/60; "N unread" subtitle, "Mark all read", empty and filtered-empty states, "Load older activity", end note.
+- `lib/features/settings/presentation/widgets/company_name_dialog.dart`: 2–80 characters (code-point capped), Save disabled while the trimmed name is unchanged, validator message, failure message inline.
+- `lib/core/widgets/form_reveal.dart`: `validateAndRevealFirstError(FormState?)` uses `validateGranularly()`, picks the topmost invalid field, focuses its input, then scrolls it into view after the frame that lays out the errors.
+- Tests: `test/domain/activity/activity_feed_test.dart` (13), `test/features/activity/activity_test_support.dart`, `test/features/activity/activity_ui_test.dart` (19, compact 400 and expanded 1280, plus 1.3× text), `test/features/settings/company_name_test.dart` (5), `test/features/onboarding/register_reveal_test.dart` (3).
+
+Files modified (all additive):
+- `lib/core/routing/app_router.dart`: `AppRoutes.activity` (`/activity`, in the company shell) and its `GoRoute` with a collector → `/home` redirect (same pattern as `/contracts/new`).
+- `lib/core/widgets/adaptive_scaffold.dart`: optional `railHeader`, shown at the top of the rail above the FAB.
+- `lib/features/dashboard/presentation/screens/home_screen.dart`: owner bell in the app-bar actions on compact, `railHeader` bell on medium/expanded.
+- `lib/core/theme/app_theme.dart`: one token, `AppSizes.unreadDot = 8`.
+- `lib/features/company/application/members_providers.dart`: `MembersActions.renameCompany(name)` → `CompanyRepository.renameCompany` with the activity actor.
+- `lib/features/settings/presentation/widgets/company_settings_group.dart`: owner-only "Company name" row → dialog → "Company renamed" snackbar.
+- `lib/features/company/application/company_providers.dart`: `liveCompanyNameProvider(cid)` (company doc name; null while pending registration or on error).
+- `lib/features/company/presentation/widgets/company_switcher_sheet.dart`: rows show the live name, falling back to the membership copy.
+- `register_company_screen.dart`, `borrower_form.dart`, `invite_form_card.dart`: submit uses `validateAndRevealFirstError`.
+
+Key decisions:
+- **Pending `serverTimestamp`.** `lastSeenActivityAt[cid]` reads back as null until the server acks it, which would make the badge fall back to "last 7 days" right after opening the feed. A per-session local mark (client time) is combined with the server value (the later wins), so the badge clears at once, also offline.
+- **Pagination without gaps.** The first page is a live listener, and older pages are one-shot reads after the oldest loaded doc. Activity docs are immutable and never deleted, so the merged set only grows and is de-duplicated by id; an entry that slides out of the live page is never lost.
+- **Unread dots** use the badge's "since" captured when the screen opened (opening already marks everything seen); "Mark all read" clears them.
+- Phone detail is a pushed page (like Overdue opens a loan) rather than a new route, so the router change stays one route.
+- The bell's "12 new since you last looked" caption from the Stitch mock is the bell tooltip, not a banner (Section 2 said one-time hint; a dashboard edit was avoided to keep the 9d merge small).
+- Rename lives on `MembersActions` (it already has the actor helper), so no new provider file and no import cycle.
+
+Known limitations:
+- Phone Activity Stitch ID still unavailable (API limitation above).
+- The person filter lists **current** members. Entries by someone who has left still show in "Everyone", but that person can't be picked.
+- The local "seen" mark uses the device clock. If the device clock runs ahead of server time, entries recorded within that skew after opening the feed won't badge until the next visit.
+- The create-contract and onboard screens validate live with a disabled submit, so they did not need the first-error reveal.
+
+**Module Lead: Sprint 9c Review (attempt 1):**
+Date: 2026-12-01
+
+Checklist:
+- [x] Component alignment with tech design
+- [x] Interface consistency (API contracts match)
+- [x] No hardcoded secrets
+- [x] Input validation present
+- [x] Error handling at integration points
+
+**Findings:**
+- **Alignment with Task 26 / §5:**
+  - `ActivityRepository` (`watchFirstPage` / `fetchPageAfter` / `watchRecordedSince`) and the providers match §5. The repository method names differ slightly from the sketch (`watchPage` → first page live plus one-shot older pages), which is a deliberate improvement: there are no gaps when new entries push the live page.
+  - Queries use only `categories` CONTAINS, `actorUid` ==, and a range on `occurredAt`, ordered by `occurredAt` DESC. Those are exactly the 3 deployed composites; the badge query is single-field `recordedAt`. **No rules or index change**, so no redeploy is needed.
+  - Owner gates are in place: bell (`ActivityBell` renders nothing for non-owners), route (collector → `/home`), screen (non-owner sees "Only owners can see activity"), and **no listener** for the badge or feed unless the role is owner. The rules deny collectors anyway.
+  - Badge: other members only, `recordedAt` after `lastSeenActivityAt[cid]`, 7-day first-visit window, "99+". The pending-`serverTimestamp` gap is handled by the local mark.
+  - Screen: day groups (IST), per-type icon + label pill (tone tokens: navy / sage / terracotta `#C2410C` / amber), actor initials, tabular summary and time, offline pill, before → after table, reason, "Open loan / borrower", 30 per page + "Load older activity", end note, 40/60 on expanded, pushed detail on phones.
+- **Task 31 UI:** the owner-only row, 2–80 characters (code-point cap plus the shared validator), Save disabled while unchanged after trimming, `MembersActions.renameCompany` → `CompanyRepository.renameCompany` (the 9b write path, unchanged). Collectors have no row.
+- **User decision 2026-12-01:** the switcher reads `liveCompanyNameProvider(cid)` per membership, with the membership copy as fallback. The listener is not attached for a pending registration, and an error (e.g. a stale membership for a company the user left) is logged and falls back.
+- **First-error reveal:** shared helper in `core/widgets`, applied to Register company, the borrower form and the invite form. Verified on a 1200×560 window: the mobile field scrolls from y=682 into view and takes focus.
+- **Tokens:** one new token (`AppSizes.unreadDot`). `no_hardcoded_style_test` passes, with no hex or font sizes in the new widgets.
+- **Merge hygiene for 9d:** the router change is one constant, one set entry and one `GoRoute`; Settings gains one tile in `company_settings_group.dart` only; `app_router.g.dart` regenerated (hash line only). No `lib/features/reports/` or `pubspec` change. An accidental repo-wide `dart format` was reverted for every file outside this sprint.
+- **Minor, accepted:**
+  - An offline rename keeps the dialog spinner for up to the repository's 8 s `commitGrace` before closing (same as Register company); the write is queued either way.
+  - The living doc is also being edited by the parallel 9d run. Edits here were anchored on 9c-only text.
+
+No critical issues. No re-dispatch needed.
+
+Module Lead: Sprint 9c review complete. Ready for Tester.
+
+**Tester: Sprint 9c Results (attempt 1):**
+
+Method: read the changed files, ran the dev suites, and added `test/features/activity/tester/tester_s9c_test.dart` (6 independent cases, T1–T6).
+
+| # | Test Case | Type | Expected | Actual | Result |
+|---|-----------|------|----------|--------|--------|
+| 1 | T26: owner badge counts other members' entries since the 7-day first-visit window, at 400 and 1280 dp; bell in the header (phone) and rail (tablet) | happy | "2" (own entry and the 11-day-old entry excluded) | "2"; semantics "Activity, 2 unread" | pass |
+| 2 | T26: an entry done offline **before** my last visit but synced after it (T1) | edge | Badges (the badge compares `recordedAt`) | Badge "1" | pass |
+| 3 | T26: 105 unread; then `lastSeenActivityAt` moved to 09:30 | edge | "99+", then only entries recorded after 09:30 | "99+", then the exact count | pass |
+| 4 | T26: open the feed → back; then a new entry from another owner arrives (T2) | happy | Badge clears at once, `lastSeenActivityAt.a` stored, then "1" again | As expected | pass |
+| 5 | T26: collector at both widths | failure / auth | No bell, `/activity` redirects home, no badge listener | No bell; ActivityScreen absent after `go('/activity')`; count 0 | pass |
+| 6 | T26: Today / Yesterday groups, type pills, borrower-edit detail with Field / Before / After, "Open borrower"; phone pushes detail, tablet keeps the 40/60 list | happy | As specified | As expected at 400 and 1280 | pass |
+| 7 | T26: cancel with reason; an entry synced 2 h 40 min late | edge | "Reason: Duplicate entry"; "Recorded offline · synced 09:40" | As expected | pass |
+| 8 | T26: Money + person (Cole) + back to All; Today date filter | happy | Filters combine | Combine correctly | pass |
+| 9 | T26: 35 entries → 30, "Load older activity" → 35, end note "recorded from 21 Nov 2026" | edge | As specified | As expected | pass |
+| 10 | T26: empty feed and a filter with no matches (T4) | edge | "No activity yet" / "No activity matches these filters" | As expected | pass |
+| 11 | T26: a malformed entry (unknown type) in the collection (T3) | failure | That entry skipped; the rest of the feed and the badge still work | **Initially failed**: the typed `withConverter` query threw inside the snapshot, which broke the whole feed. **Fixed** (see below); now passes | pass (after fix) |
+| 12 | T26: 1.3× text scale, list and detail, at both widths | edge | No overflow | No exceptions | pass |
+| 13 | T31: rename, with trim-unchanged disabled, 1 character rejected, 81 cut to 80, then a valid name | happy / validation | One batch: company name + `companySettingsChanged` with before → after; snackbar | As expected at both widths | pass |
+| 14 | T31: whitespace-only rejected; exactly 80 characters accepted (T5); cancel writes nothing; collector has no row | edge / failure | As specified | As expected | pass |
+| 15 | Switcher: company doc renamed by another owner; second company with a stale membership copy; a membership whose company doc is missing (T6) | happy / failure | Live names shown; fallback to the membership copy | "A Renamed", "B Live", "Cached Co" | pass |
+| 16 | First-error reveal: 1200×560 Register company with only the mobile missing; then an empty form | happy / edge | Mobile scrolled into view and focused; then the topmost field (name) focused | Mobile moved from y=682 into view and focused; name focused | pass |
+
+**Bugs Found:**
+- Bug 1 (fixed in this attempt): a malformed activity doc broke the whole feed.
+  - Steps to reproduce: write `companies/a/activity/bad` with `type: 'somethingNew'` (for example, from a future app version), then open the feed.
+  - Expected: that entry is skipped.
+  - Actual: `ActivityRepository` queried through the typed `withConverter` ref. The SDK fake (and potentially the real SDK) decodes inside the snapshot, so `$enumDecode` threw and the listener errored.
+  - Fix: the repository now queries the **untyped** collection and decodes each doc with `ModelCodecs.activity.fromFirestore` inside a try/catch (`_decode`), so a bad entry is logged and skipped. The cursor type became `DocumentSnapshot<Map<String, dynamic>>`.
+  - Severity: medium (forward-compatibility: a newer app version adding an activity type would have blanked older owners' feeds).
+
+**Suites (after the fix):**
+- `flutter analyze`: clean.
+- `flutter test`: **1545 passed** (baseline 1499, +46: 13 domain, 19 activity UI, 5 rename/switcher, 3 reveal, 6 tester).
+- `cd firebase && npm test`: **not run**. No rules or index file changed (`git status` shows `firebase/` untouched), so the 727 baseline stands and no redeploy is needed.
+- `flutter build apk --release`: built `build/app/outputs/flutter-apk/app-release.apk` (63.4 MB).
+
+**Sprint Test Summary:** 16 passed, 0 failed (1 bug found and fixed within the attempt).
+
+**Sprint 9c status (2026-12-01):** nothing was committed, deployed or installed. Section 3 status: **awaiting human verification**.
 
 ### Sprint 9d
 **Sprint Goal:** On a device, as owner, pick This month, Last month or a custom range. The preview totals match the dashboard for the same data: new vs onboarded loans, disbursed, collections by mode net of reversals, rollovers, and cancellations with reason. Export PDF and Export Excel each open the Android share sheet. The PDF shows `₹` with Indian grouping, and the .xlsx opens in Sheets with numeric rupee cells and the same totals. Offline shows the "may be incomplete" banner. A collector cannot reach Reports.

@@ -34,6 +34,7 @@ class AdaptiveScaffold extends StatelessWidget {
     this.appBar,
     this.floatingActionButton,
     this.applyMargins = true,
+    this.railHeader,
     super.key,
   }) : assert(destinations.length >= 2, 'Navigation needs 2+ destinations');
 
@@ -50,6 +51,10 @@ class AdaptiveScaffold extends StatelessWidget {
   /// Set false when [body] manages its own horizontal padding
   /// (e.g. a [ListDetailLayout]).
   final bool applyMargins;
+
+  /// Shown at the top of the rail (medium and expanded), above the FAB,
+  /// e.g. the activity bell. On compact windows put it in [appBar].
+  final Widget? railHeader;
 
   @override
   Widget build(BuildContext context) {
@@ -118,12 +123,20 @@ class AdaptiveScaffold extends StatelessWidget {
                             ? NavigationRailLabelType.all
                             : NavigationRailLabelType.none,
                         groupAlignment: -1,
-                        leading: railFab != null
+                        leading: railFab != null || railHeader != null
                             ? Padding(
                                 padding: const EdgeInsets.only(
                                   bottom: AppSpacing.md,
                                 ),
-                                child: railFab,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    ?railHeader,
+                                    if (railHeader != null && railFab != null)
+                                      const SizedBox(height: AppSpacing.sm),
+                                    ?railFab,
+                                  ],
+                                ),
                               )
                             : null,
                         destinations: <NavigationRailDestination>[

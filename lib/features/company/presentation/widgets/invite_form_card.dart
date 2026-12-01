@@ -6,6 +6,7 @@ import '../../../../core/phone/indian_phone.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/validation/onboarding_validators.dart';
 import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/form_reveal.dart';
 import '../../../../core/widgets/phone_field.dart';
 import '../../../../core/widgets/segmented_toggle.dart';
 import '../../../../domain/models/models.dart';
@@ -78,7 +79,7 @@ class _InviteFormCardState extends ConsumerState<InviteFormCard> {
   }
 
   Future<void> _send(InviteChannel channel) async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!validateAndRevealFirstError(_formKey.currentState)) return;
     setState(() => _busy = channel);
     try {
       var invite = _created;
