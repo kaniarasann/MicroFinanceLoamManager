@@ -242,6 +242,24 @@ String? appRedirect({
   }
 }
 
+/// Where to go when the company gate changes from [previous] to [next]
+/// while the user is on [path], or null to stay.
+///
+/// [appRedirect] keeps onboarding screens reachable once a company is ready
+/// (for "Join another company"). But a user sent to Register because their
+/// memberships had not loaded yet (first sign-in while the backend was
+/// unreachable: the empty cache reads as "no company") must not be left
+/// there when the memberships arrive. They could register a duplicate
+/// company. So a gate that becomes ready while on Register goes home.
+String? companyArrivedRedirect(
+  CompanyGate? previous,
+  CompanyGate next,
+  String path,
+) {
+  if (next != CompanyGate.ready || previous == CompanyGate.ready) return null;
+  return path == AppRoutes.onboardingRegister ? AppRoutes.home : null;
+}
+
 /// `/reports` guard: anyone but an owner goes home. A role that is not
 /// known yet (null) is sent home too; Reports is only opened from Settings,
 /// after the role has loaded.
@@ -267,12 +285,24 @@ class _RouterRefresh extends ChangeNotifier {
 @Riverpod(keepAlive: true)
 GoRouter appRouter(Ref ref) {
   final refresh = _RouterRefresh();
+  late final GoRouter router;
   ref
     ..listen<AuthStage>(
       sessionControllerProvider.select((SessionState s) => s.stage),
       (_, _) => refresh.ping(),
     )
-    ..listen<CompanyGate>(companyGateProvider, (_, _) => refresh.ping())
+    ..listen<CompanyGate>(companyGateProvider, (
+      CompanyGate? previous,
+      CompanyGate next,
+    ) {
+      refresh.ping();
+      final to = companyArrivedRedirect(
+        previous,
+        next,
+        router.routeInformationProvider.value.uri.path,
+      );
+      if (to != null) router.go(to);
+    })
     ..listen<String?>(pendingInviteCodeProvider, (_, _) => refresh.ping());
 
   String? redirect(BuildContext context, GoRouterState state) {
@@ -293,7 +323,7 @@ GoRouter appRouter(Ref ref) {
     );
   }
 
-  final router = GoRouter(
+  router = GoRouter(
     initialLocation: AppRoutes.splash,
     refreshListenable: refresh,
     redirect: redirect,

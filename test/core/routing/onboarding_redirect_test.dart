@@ -83,6 +83,39 @@ void main() {
       expect(go('/join'), AppRoutes.onboardingJoin);
     });
 
+    test('memberships arriving while on Register go home', () {
+      const r = AppRoutes.onboardingRegister;
+      const ready = CompanyGate.ready;
+      expect(
+        companyArrivedRedirect(CompanyGate.none, ready, r),
+        AppRoutes.home,
+      );
+      expect(
+        companyArrivedRedirect(CompanyGate.loading, ready, r),
+        AppRoutes.home,
+      );
+      expect(companyArrivedRedirect(null, ready, r), AppRoutes.home);
+      // Already ready ("Register another company" from Settings): stay.
+      expect(companyArrivedRedirect(ready, ready, r), isNull);
+      // Join stays put (an accepted invite navigates itself).
+      expect(
+        companyArrivedRedirect(
+          CompanyGate.none,
+          ready,
+          AppRoutes.onboardingJoin,
+        ),
+        isNull,
+      );
+      expect(
+        companyArrivedRedirect(CompanyGate.none, ready, AppRoutes.home),
+        isNull,
+      );
+      expect(
+        companyArrivedRedirect(ready, CompanyGate.none, AppRoutes.home),
+        isNull,
+      );
+    });
+
     test('a pending code (locked deep link / referrer) opens join', () {
       expect(
         go(AppRoutes.mpin, company: CompanyGate.none, pending: 'K7Q2MD'),
@@ -138,6 +171,30 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(JoinCompanyScreen), findsOneWidget);
+    });
+
+    testWidgets('memberships that load late move Register to home', (
+      WidgetTester tester,
+    ) async {
+      // First sign-in with the backend unreachable: the empty cache reads
+      // as "no company", so the user lands on Register. When the
+      // memberships arrive they must not be left there.
+      final (h, _) = await pumpUnlocked(tester);
+      expect(find.byType(RegisterCompanyScreen), findsOneWidget);
+      await tester.runAsync(() async {
+        await OnboardingFixtures.company(h.db, cid: 'a', name: 'A Co');
+        await OnboardingFixtures.membership(
+          h.db,
+          uid: kAsha.uid,
+          cid: 'a',
+          name: 'A Co',
+        );
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(RegisterCompanyScreen), findsNothing);
+      expect(find.byType(HomeScreen), findsOneWidget);
     });
 
     testWidgets('with a membership → home shows "{Company} ▾ · {Role}"', (
