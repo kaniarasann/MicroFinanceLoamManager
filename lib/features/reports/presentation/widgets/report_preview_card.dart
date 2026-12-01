@@ -171,7 +171,19 @@ class _ModeRows extends StatelessWidget {
                         style: AppTextStyles.bodyMdTabular,
                       ),
                     ),
-                    MoneyText(t.net, style: AppTextStyles.currencyItem),
+                    const SizedBox(width: AppSpacing.sm),
+                    // Never cut an amount: shrink it on narrow phones at
+                    // large text scales instead.
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: MoneyText(
+                          t.net,
+                          style: AppTextStyles.currencyItem,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),

@@ -1712,7 +1712,7 @@ Owner: `kani-orchestrator:role-ui-team`. Text only; no app logic.
 | 9 | 17 Release & Play readiness | `kani-orchestrator:role-ui-team` | 8 | in-progress | A signed release `.aab` builds with the launcher icon and splash, Google sign-in works in the release build, and the Play publishing checklist is ready for internal-testing upload. |
 | 9b | 23 Activity domain + writer · 24 Activity rules, indexes and rules tests · 25 Activity write path in every flow (added 2026-11-30) · plus the Task 31 company-name write path and rules (no UI), so the 9b rules deploy covers it | `kani-orchestrator:role-ui-team`, `kani-orchestrator:role-database-admin` | 9 | awaiting human verification | Deploy the rules and indexes first. Then, on a device and with no new UI, every action writes exactly one correct `activity` doc, visible in the Firebase console: create, onboard, pay (incl. a closing payment), reverse, waive, reschedule, roll over, cancel, borrower add/edit (before → after), invite send/revoke, accept, role change and remove. An offline payment syncs together with its activity doc. The emulator rules tests show a collector can create but not read activity, and that docs are immutable. |
 | 9c | 26 Activity UI: bell, unread badge, Activity screen phone + tablet, filters, pagination · 31 Edit company name, owner UI (added 2026-11-30; its write path and rules ship in 9b). User decision 2026-12-01: the company switcher must read the live company doc name, so other members see a rename after sync | `kani-orchestrator:role-ui-team` | 9b | pending | Owner A renames the company in Settings, and both devices show the new name. With two owners on two devices, owner B records a payment and edits a borrower. Owner A's bell shows the unread count after sync. The Activity screen lists both entries under Today, with before → after for the edit. The category, date and person filters and "Load older" work. Opening the screen clears the badge. A collector sees no bell and cannot open `/activity`. The tablet shows the 40/60 split. |
-| 9d | 27 Report data + domain · 28 PDF and XLSX exporters · 29 Reports screen + share (added 2026-11-30) | `kani-orchestrator:role-ui-team` | 9 | pending | On a device, as owner:<br>- pick This month, Last month or a custom range;<br>- the preview totals match the dashboard for the same data (new vs onboarded loans, disbursed, collections by mode net of reversals, rollovers, cancellations with reason);<br>- Export PDF and Export Excel each open the Android share sheet;<br>- the PDF shows `₹` with Indian grouping, and the .xlsx opens in Sheets with numeric rupee cells and the same totals;<br>- offline shows the "may be incomplete" banner;<br>- a collector cannot reach Reports. |
+| 9d | 27 Report data + domain · 28 PDF and XLSX exporters · 29 Reports screen + share (added 2026-11-30) | `kani-orchestrator:role-ui-team` | 9 | awaiting human verification | On a device, as owner:<br>- pick This month, Last month or a custom range;<br>- the preview totals match the dashboard for the same data (new vs onboarded loans, disbursed, collections by mode net of reversals, rollovers, cancellations with reason);<br>- Export PDF and Export Excel each open the Android share sheet;<br>- the PDF shows `₹` with Indian grouping, and the .xlsx opens in Sheets with numeric rupee cells and the same totals;<br>- offline shows the "may be incomplete" banner;<br>- a collector cannot reach Reports. |
 | 9e | 30 Content: Play listing, privacy policy (hosted + in-app), checklist Data safety · 17 (closing step) Release rebuild + internal-testing upload (added 2026-11-30) | `kani-orchestrator:role-ui-team` | 9c, 9d | pending | The checklist and the privacy policy (web page and in-app Legal screen, identical headings) describe the activity log and the reports, and the Data safety table lists App activity. The rules, indexes and hosting are deployed. A signed release `.aab` that includes both features builds and is ready for the internal-testing upload. |
 
 **Total sprints:** 9 (originally) + 7b and 7c (added 2026-11-24) + 9b, 9c, 9d and 9e (added 2026-11-30) = 15
@@ -4628,6 +4628,165 @@ Suites:
 **Deploy (2026-12-01):** with the user's approval, the Sprint 9b `firestore.rules` and 3 `activity` indexes were deployed to `microfinance-loan-mgr` (`firebase deploy --only firestore:rules,firestore:indexes`); the deploy completed. I independently re-verified: `flutter analyze` clean, `flutter test` 1499 passed, rules tests 727 passed. The 9b release APK will be installed on the tablet once the emulator is back up. Status: awaiting human verification.
 
 **Sprint 9b device check (2026-12-01, Pixel Tablet, release build, live project):** registered "Retest Finance", then immediately created a new loan (**#01**) and onboarded an existing one (**#02**): the dead-listener / duplicate loan number bug is fixed. Every write under the new rules succeeded (0 PERMISSION_DENIED / write failures): register, add borrower, new loan, onboard (opening total ₹5,000), an offline UPI payment that synced after reconnect ("All changes synced"), a borrower edit (locality Gandhi Nagar → Anna Nagar) and a no-change save. Totals were correct (exposure ₹67,500, lifetime lent ₹75,000, collected ₹7,500). Not yet checked on device: the activity doc contents (needs the Firebase console or an approved read), and the two-device flows (invite, collector payment, role change). UX finding: on Register company, the "Enter a mobile number" error sits below the fold, so tapping Create looks like nothing happened; scroll to the first error.
+
+### Sprint 9d
+**Sprint Goal:** On a device, as owner, pick This month, Last month or a custom range. The preview totals match the dashboard for the same data: new vs onboarded loans, disbursed, collections by mode net of reversals, rollovers, and cancellations with reason. Export PDF and Export Excel each open the Android share sheet. The PDF shows `₹` with Indian grouping, and the .xlsx opens in Sheets with numeric rupee cells and the same totals. Offline shows the "may be incomplete" banner. A collector cannot reach Reports.
+
+**Module Lead: Sprint 9d kickoff (2026-12-01):**
+- Scope: Tasks 27 (report data + domain), 28 (PDF and XLSX exporters) and 29 (Reports screen + share).
+- Runs in an isolated worktree, in parallel with 9c in the main tree. 9c edits the header, the router (`/activity`) and Settings → Company, so router and Settings edits here are minimal and additive: one `/reports` route and one Settings tile.
+- **Wave 1:** Task 27. TDD on `ReportModel` / `buildReport` (pure Dart in `lib/domain/reports/`, 100% branch coverage).
+- **Wave 2:** Tasks 28 and 29, both on the Task 27 model. The preview, PDF and XLSX all render from the same `ReportModel`.
+- Executed inline by one implementer, loading `kani-orchestrator:role-ui-team`.
+- Guardrails:
+  - money is int paise, formatted with `inr_format`, tabular figures;
+  - server-first queries scoped by company and range, cache fallback with `complete = false`; no `count()`/`sum()`;
+  - the 366-day cap and IST civil dates;
+  - no "Voided before payout / No funds disbursed" copy;
+  - no rules change (if one is needed: stop and report);
+  - no deploy, install or emulator use; commit on the worktree branch only.
+
+**UI Team: Tasks 27, 28 and 29, Reports (2026-12-01):**
+
+Files created:
+- **Domain (Task 27, written test-first):**
+  - `lib/domain/reports/report_range.dart`: `ReportRange` (this month = 1st to today, last month = the whole previous month, custom with from ≤ to and at most 366 days), `istCivilDateOf`, `istStartOfDayUtc`.
+  - `lib/domain/reports/report_model.dart`: `ReportData` (Q1–Q3 rows + `complete`), `ReportMeta`, `ReportSection`, `ReportSummary`, the row types and `ReportModel` (with `withMeta` for the export time).
+  - `lib/domain/reports/report_builder.dart`: the pure `buildReport`, with every §6 rule.
+- **Data:**
+  - `lib/features/reports/data/report_repository.dart`: Q1 `transactions.paidOn` in range, Q2 `contracts.createdAt` in [from 00:00 IST, to+1 00:00 IST), Q3 `contracts.status == cancelled`. Server first; on any `FirebaseException` except `permission-denied`, the same queries run on the cache and `complete = false`.
+  - `lib/features/reports/data/report_format.dart`: `ReportFormat` (extension + MIME), `reportFileName`, `reportHeadlines` (the six summary figures shared by the preview and the PDF), captions, percent.
+  - `lib/features/reports/data/pdf_report_renderer.dart`: A4 `MultiPage` per Stitch `19dceed2…` (header band, 3×2 summary boxes, Collections by mode and by day, waivers, Loans created, Disbursements, Rollovers, Cancelled, Overdue snapshot, "Page x of y"); the offline notice is printed when `complete` is false; `renderReportPdf` is the `compute` entry point.
+  - `lib/features/reports/data/xlsx_report_renderer.dart`: sheets Summary (+ mode table), Loans created, Disbursements, Collections (itemised), Waivers (when any), Rollovers, Cancelled, Overdue.
+- **Core:**
+  - `lib/core/export/xlsx_writer.dart`: `SpreadsheetWriter` interface + `ArchiveXlsxWriter` (inline strings, 6 fixed styles, the Indian `₹` format, date serials, frozen rows, column widths, unique sheet names, XML escaping).
+  - `lib/core/export/pdf_theme.dart`: `PdfReportTheme` (colours from `AppColors`, print sizes in points, `tabular()`), kept out of `lib/features` so the no-hard-coded-style guard still holds.
+- **Application:**
+  - `lib/features/reports/application/report_providers.dart`: `reportRepositoryProvider`, `reportExporterProvider`, `ReportRangeController`, `ReportSectionsController`, `reportDataProvider(range)` (one read per range) and `reportPreviewProvider`.
+  - `lib/features/reports/application/report_exporter.dart`: render → `share_plus` `XFile.fromData` with `NordicLedger_<company>_<from>_<to>.pdf|xlsx`; the PDF is built in `compute`; `loadBundledPdfFonts`.
+- **Presentation (Task 29, per Stitch `bd37dec3…`):**
+  - `lib/features/reports/presentation/screens/reports_screen.dart`: offline banner, range card, sections card, preview, sticky export footer; expanded is 5 / 7. Collectors get "Only owners can view reports".
+  - Widgets: `report_range_card.dart`, `report_sections_card.dart`, `report_preview_card.dart` (mode breakdown as labelled rows; one row per cancelled loan with reason, who and date), `report_export_bar.dart`.
+- **Entry point:** `lib/features/settings/presentation/widgets/reports_settings_group.dart` (owner only).
+- **Fonts:** `assets/fonts/pdf/Inter-Regular.ttf`, `Inter-SemiBold.ttf` (Inter 4.1 release, `extras/ttf`) and `PlusJakartaSans-Bold.ttf` (tokotype upstream), with their OFL texts.
+
+Files modified (minimal and additive, because 9c edits the same areas):
+- `lib/core/routing/app_router.dart`: `AppRoutes.reports`, an entry in `companyShell`, the pure `reportsRedirect(role)` and one `GoRoute`.
+- `lib/features/settings/presentation/screens/settings_screen.dart`: one import and `ReportsSettingsGroup()` under Company.
+- `pubspec.yaml` / `pubspec.lock`: see Packages.
+
+Packages (verified with `flutter pub get` on Flutter 3.41.9 / Dart 3.11.5):
+- `pdf: ^3.12.0`, resolved **3.12.0** (3.13.1 needs Dart ≥ 3.12). It brings `barcode` 2.2.9, `bidi` 2.0.13, `qr` 3.0.3 and `path_parsing` 1.1.0.
+- `archive: ^4.0.9`, now direct, resolved **4.0.9** (down from 4.7.1; `pdf` 3.12 caps it below 4.1).
+- `image` (dev) is capped `>=4.5.0 <4.6.0`, resolved **4.5.4**. **New finding:** with `archive` 4.0.9 the resolver picked `image` 4.11.0, which calls `ZLibDecoder.decodeLazy`, an API that only exists from `archive` 4.1 on. Every import of `package:pdf` then failed to compile. `tool/generate_brand_assets.dart` still runs on 4.5.4; its regenerated PNGs were not kept.
+- `xml: ^6.5.0` (dev), resolved 6.6.1, for parsing the XLSX parts in tests.
+
+Key decisions:
+- **One model, three outputs.** The preview and the PDF summary both print `reportHeadlines(model)`; the XLSX cells are the model's paise ÷ 100. Export re-stamps only `generatedAt` (`withMeta`), so the totals cannot drift.
+- **Collections include cancelled loans' entries**, like the dashboard's `collectedThisMonth`: a cancelled loan's payments are reversed before the cancel, so they net to zero. The cancelled set is used only to exclude disbursements, as §6 says.
+- **Waiver reversals:** the dashboard's rule applies. A reversal whose original was not read counts as a payment reversal when it has a mode, and as a waiver reversal otherwise.
+- **Disbursement rows carry a kind** (New / Onboarded / Rollover), so a rollover's net cash is not labelled "New".
+- **"Created by"** uses the member's display name, then the disbursement's `recordedByName`, then "—". `Contract` stores only the uid.
+- **Tabular figures in the PDF:** Inter's default digits are proportional (0.41–0.65 em), and the `pdf` package does not apply OpenType `tnum`. So each digit is centred in a slot as wide as the widest digit. Amounts use Inter (it has `₹`); Plus Jakarta Sans is used for the brand and company name.
+- **Static fonts:** they were downloaded from the upstream OFL releases because the bundled fonts are variable. Instancing them locally with fonttools was not allowed in this session.
+- **Cancelled copy:** "Cancelled · n loans" plus the reason (or "Reasons listed in the report"). Tests assert that "Voided" and "No funds disbursed" never appear.
+- **Route guard:** `reportsRedirect` sends anyone but an owner to `/home`, including an unknown role. Reports is opened only from Settings, after the role has loaded.
+
+Tests (+80; `flutter test` 1579, baseline 1499):
+- `test/domain/reports/report_range_test.dart` (13) and `report_builder_test.dart` (20): **100% line and branch coverage** of `lib/domain/reports/`. `flutter test --branch-coverage` gives lines 269/269 and branches 97/97 (range 17, builder 38, model 42).
+- `test/features/reports/report_repository_test.dart` (3): IST `createdAt` bounds, `paidOn` bounds, company scoping, offline fallback, `permission-denied` not masked.
+- `test/core/export/xlsx_writer_test.dart` (7) and `test/features/reports/xlsx_report_renderer_test.dart` (6): unzip, then parse with `package:xml`; parts, sheet names, numeric rupee and date cells equal the model, frozen header.
+- `test/features/reports/pdf_report_renderer_test.dart` (12): each font is static and has `₹` and `−`; `%PDF-` with Inter and Plus Jakarta Sans embedded (`FontFile2`); 1 page for 0 rows, more than 50 pages for 3,000 rows under the 1,000-page cap; the headlines and the no-mock-copy check.
+- `test/features/reports/report_exporter_test.dart` (3): the bundled fonts load; a real PDF renders; file name and MIME type.
+- `test/features/reports/reports_screen_test.dart` (12): compact and expanded, 1.3× at 360 and 1024 dp. Preview == builder output, Last month, custom validation (from > to, 367 days) disables export, section toggles, export MIME types and names, export failure, offline banner, load error with retry, collector notice.
+- `test/features/reports/reports_access_test.dart` (4): `reportsRedirect`; in the real app, an owner opens Reports from Settings; a collector has no tile, and `go('/reports')` lands on `/home`.
+
+Known limitations:
+- No rail or dashboard entry: the Stitch Reports design has no dashboard link, and 9c is editing the header and rail. On tablets, Settings → Reports is reachable from the rail's Settings destination.
+- In the PDF a section header can be left alone at the bottom of a page: the `pdf` package has no keep-with-next. The header row repeats on the next page.
+- Opening the `.xlsx` in Excel, Google Sheets and WPS, and how the share sheet names the file, are device checks.
+- No rules change was needed.
+
+**Module Lead: Sprint 9d Review (attempt 1):**
+Date: 2026-12-01
+
+Checklist:
+- [x] Component alignment with tech design
+- [x] Interface consistency (API contracts match)
+- [x] No hardcoded secrets
+- [x] Input validation present
+- [x] Error handling at integration points
+
+**Findings:**
+- **Alignment (§6, Tasks 27–29):**
+  - Q1–Q3 match §6. Each is a single-field range or equality, so no composite index is needed.
+  - The existing rules allow every query: `allow read: if member(cid)` on `contracts` and `transactions`. **No rules change.**
+  - The money rules hold: collections net of reversals by mode and day, onboarding cash counted apart, settlements and waivers not cash, cancelled loans out of disbursed and created totals, rollover net cash.
+  - The PDF is built in `compute`; the XLSX writer sits behind `SpreadsheetWriter`.
+- **Interfaces:**
+  - Preview, PDF and XLSX take the same `ReportModel`.
+  - The preview and the PDF summary print the same `reportHeadlines`.
+  - The export changes only `generatedAt` (`withMeta`).
+  - Screen tests assert preview == builder output, and that the exported PDF model has the previewed totals.
+- **Validation:**
+  - The custom range checks from ≤ to and the 366-day cap; export is disabled while the range is invalid.
+  - Sheet names are sanitised and de-duplicated. XML text is escaped, with control characters dropped. The company name in the file name is reduced to `[A-Za-z0-9_]`.
+- **Error handling:**
+  - The server read falls back to the cache, with the banner on screen and the notice printed in both files.
+  - `permission-denied` is not masked.
+  - A load error shows "Try again".
+  - A failed export shows a SnackBar and re-enables the buttons.
+- **Fixed during implementation:**
+  - (1) The sticky export bar used a bare `Center` inside `bottomNavigationBar`, so it filled the whole screen and swallowed taps. Now `heightFactor: 1`, plus a test on its height.
+  - (2) `image` 4.11 does not compile against `archive` 4.0.9, so the `pdf` import broke. `image` is now capped at <4.6.
+  - (3) The PDF font sizes tripped the no-hard-coded-style guard. They moved to `lib/core/export/pdf_theme.dart`.
+  - (4) Rollover cash was labelled "New" in Disbursements. Rows now carry `ReportLoanKind`.
+- **New finding, accepted and documented (not blocking):**
+  - Borrower or company names written in Indic scripts print **blank in the PDF**. Inter has no Tamil or Devanagari glyphs, and the `pdf` package does not shape Indic text. The export still succeeds, and the Excel file keeps the names.
+  - Regression test: `test/features/reports/pdf_non_latin_test.dart`.
+  - A real fix needs bundled Noto Indic fonts and a shaping-capable PDF path. That is a follow-up if owners enter names in Indic scripts.
+- **Scope deviation:**
+  - There is no tablet rail entry: 9c is editing the rail. Owners reach Reports from Settings on every width.
+  - The Stitch Reports design shows no dashboard link, so none was added.
+- **Minor:** while the dashboard portfolio is still loading, the overdue snapshot is left out. It is optional, and there is nothing to snapshot yet.
+
+**Tester: Sprint 9d Results (attempt 1 → fix → attempt 2):**
+
+Tests are in `test/features/reports/tester/s9d_reports_test.dart`. No emulator, install or deploy was used.
+
+| # | Test Case | Type | Expected | Actual | Result |
+|---|-----------|------|----------|--------|--------|
+| 1 | T27: IST day boundaries end to end (fake Firestore → repository → builder). A contract at 23:59:59 IST on 31 Oct and one at 00:00 IST on 1 Nov; payments on 31 Oct and 1 Nov | happy | Only the 1 Nov loan and payment are in November | Loan #2 only; collected ₹5 | pass |
+| 2 | T27: a loan entered **and** cancelled in the range, with its disbursement in the range | edge | Listed in Loans created (flagged) and in Cancelled; 0 loans counted; ₹0 disbursed | As expected | pass |
+| 3 | T27: both the server read and the cache fallback fail | failure | The error surfaces (the screen shows "Try again") | `FirebaseException` thrown | pass |
+| 4 | T28: the XLSX Summary "Collected" cell, converted back to paise and formatted, equals the preview/PDF headline | happy | `₹1,86,450` in both | Equal; `Money` equals `summary.collected` | pass |
+| 5 | T28: borrower `A&B <Co> "Ltd" 😀` and a ₹1,23,45,678.90 payment in the XLSX | edge | Valid XML; the name round-trips; the cell is the number 12345678.9 | As expected | pass |
+| 6 | T28: unreadable font bytes | failure | The PDF export throws; nothing is shared | Throws; share not called | pass |
+| 7 | T29: Custom 1 Apr – 30 Nov 2026, then Export Excel | happy | Shared as `NordicLedger_Sri_Lakshmi_Finance_2026-04-01_2026-11-30.xlsx` | As expected | pass |
+| 8 | T29: 320 dp phone at 1.3× text scale | edge | No overflow | **Attempt 1: `RenderFlex overflowed by 1.8 px` in the Cash mode row.** Attempt 2, after the fix: no exception | fail → pass |
+| 9 | T29: the owner is demoted to collector while Reports is open | failure | The preview and export buttons disappear; "Only owners can view reports" | As expected | pass |
+
+**Bugs Found:**
+- Bug 1: The mode row overflows on narrow phones at large text.
+  - Steps to reproduce:
+    1. Use a 320 dp width at 1.3× text scale.
+    2. Open Reports with ₹1,10,200 of cash collected.
+  - Expected: the row fits.
+  - Actual: the amount overflowed by 1.8 px, because `MoneyText` was not flexible.
+  - Severity: low.
+  - **Fixed:** `lib/features/reports/presentation/widgets/report_preview_card.dart`. The amount now sits in `Flexible` + `FittedBox(scaleDown)`, so it shrinks and is never truncated. Test 8 is the regression test.
+
+**Sprint Test Summary:** 9 passed, 0 failed (after the one fix).
+
+**Suites (2026-12-01, after the fix):**
+- `flutter analyze`: clean.
+- `flutter test`: **1589 passed** (baseline 1499, +90: 80 development, 1 review, 9 tester).
+- Firestore rules: unchanged, so `npm test` was not run.
+
+**Section 3 status:** awaiting human verification. The device checklist is the Section 3 sprint goal, plus:
+- opening the `.xlsx` in Excel, Google Sheets and WPS;
+- the share-sheet file name;
+- a reversal showing as a negative amount in the Collections sheet.
 
 ## 5. Final Review & Full Regression
 > Filled by: Module Lead (combined review) + Tester (full feature regression)
