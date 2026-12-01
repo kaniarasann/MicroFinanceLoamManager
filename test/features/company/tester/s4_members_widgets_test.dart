@@ -12,6 +12,13 @@ import '../../auth/auth_fakes.dart';
 import '../company_switcher_test.dart' show pumpLocked, unlock;
 import '../members_screen_test.dart' show pumpMembers;
 
+const ActivityActor _actor = ActivityActor(
+  uid: 'ravi',
+  name: 'Ravi',
+  role: Role.owner,
+  deviceId: 'dev-1',
+);
+
 void main() {
   testWidgets(
     'collector: no invite card, no send buttons, no revoke, no kebab',
@@ -66,11 +73,11 @@ void main() {
     final repo = MembersRepository(firestore: h.db);
     await tester.runAsync(() async {
       await expectLater(
-        repo.removeMember('a', kAsha.uid),
+        repo.removeMember('a', kAsha.uid, actor: _actor),
         throwsA(isA<ValidationFailure>()),
       );
       await expectLater(
-        repo.changeRole('a', kAsha.uid, Role.collector),
+        repo.changeRole('a', kAsha.uid, Role.collector, actor: _actor),
         throwsA(isA<ValidationFailure>()),
       );
       final m = await h.db.doc('companies/a/members/${kAsha.uid}').get();

@@ -57,12 +57,12 @@ final class LedgerSnapshotRepositoryProvider
 String _$ledgerSnapshotRepositoryHash() =>
     r'641ab3179445e806745e06cdfe2f2800a763aaca';
 
-/// The active company's active contracts (live).
+/// The active company's active contracts (live; see [watchCompanyScoped]).
 
 @ProviderFor(activeContracts)
 final activeContractsProvider = ActiveContractsProvider._();
 
-/// The active company's active contracts (live).
+/// The active company's active contracts (live; see [watchCompanyScoped]).
 
 final class ActiveContractsProvider
     extends
@@ -72,7 +72,7 @@ final class ActiveContractsProvider
           Stream<List<Contract>>
         >
     with $FutureModifier<List<Contract>>, $StreamProvider<List<Contract>> {
-  /// The active company's active contracts (live).
+  /// The active company's active contracts (live; see [watchCompanyScoped]).
   ActiveContractsProvider._()
     : super(
         from: null,
@@ -99,7 +99,7 @@ final class ActiveContractsProvider
   }
 }
 
-String _$activeContractsHash() => r'a04ecb0a514b9ac500a49d02c6f9182d7d0ad3a4';
+String _$activeContractsHash() => r'ce48a2145af9fff769ab59806aa1d0073370ba08';
 
 /// The active company's installments of active contracts (live).
 
@@ -146,7 +146,7 @@ final class ActiveInstallmentsProvider
 }
 
 String _$activeInstallmentsHash() =>
-    r'10c89007451180d955b39dc7c293c143796fc6d3';
+    r'840faa4ae0c49559daaed380d7b46bdf7e9efe41';
 
 /// The active company's transactions of active contracts (live).
 
@@ -193,7 +193,7 @@ final class ActiveTransactionsProvider
 }
 
 String _$activeTransactionsHash() =>
-    r'940c8599b5022b9a2519877ba57565fee5d64943';
+    r'8bb0995604d35cbd89914741d2d31fcd630c4234';
 
 /// One memo per active company.
 

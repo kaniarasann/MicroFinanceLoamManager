@@ -5,10 +5,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/errors/app_failure.dart';
+import '../../../core/firebase/activity_writer.dart';
 import '../../../core/firebase/converters.dart';
 import '../../../core/phone/indian_phone.dart';
 import '../../../core/time/ist_clock.dart';
 import '../../../core/validation/onboarding_validators.dart';
+import '../../../domain/activity/activity_builder.dart';
 import '../../../domain/models/models.dart';
 import 'user_settings_repository.dart';
 
@@ -42,11 +44,13 @@ class CompanyRepository {
     this.commitGrace = const Duration(seconds: 8),
   }) : _db = firestore,
        _refs = TypedRefs(firestore),
+       _activity = ActivityWriter(firestore),
        _clock = clock,
        _uuid = uuid;
 
   final FirebaseFirestore _db;
   final TypedRefs _refs;
+  final ActivityWriter _activity;
   final Clock _clock;
   final Uuid _uuid;
 
@@ -56,7 +60,8 @@ class CompanyRepository {
 
   /// Register company: ONE WriteBatch with
   /// `companies/{cid}` + `companies/{cid}/members/{uid}` (owner) +
-  /// `users/{uid}/memberships/{cid}` + `user_settings/{uid}.activeCompanyId`.
+  /// `users/{uid}/memberships/{cid}` + `user_settings/{uid}.activeCompanyId`
+  /// + the feed's first entry, `companyCreated` (Sprint 9b).
   ///
   /// Validates first (throws [ValidationFailure]). Phones are accepted in
   /// any common form and stored as E.164. Returns the new company id
@@ -69,6 +74,7 @@ class CompanyRepository {
     required String ownerDisplayName,
     String? ownerPhoneE164,
     String? companyId,
+    String deviceId = '',
   }) async {
     final trimmedName = name.trim();
     final nameError = OnboardingValidators.companyName(trimmedName);
@@ -121,6 +127,22 @@ class CompanyRepository {
         UserSettingsRepository.activeCompanyPatch(cid),
         SetOptions(merge: true),
       );
+    _activity.addTo(
+      batch,
+      cid,
+      ActivityBuilder.companyCreated(
+        id: _uuid.v4(),
+        companyId: cid,
+        companyName: trimmedName,
+        actor: ActivityActor(
+          uid: uid,
+          name: displayName,
+          role: Role.owner,
+          deviceId: deviceId,
+        ),
+        now: now,
+      ),
+    );
 
     try {
       // Offline-tolerant: the batch is applied to the local cache at once
@@ -138,6 +160,51 @@ class CompanyRepository {
     return cid;
   }
 
+  /// Owner only (Task 31): renames company [cid] from [before] to [name]
+  /// in ONE batch: the company's `name` / `nameLower`, the editor's own
+  /// `users/{uid}/memberships/{cid}.companyName`, and a
+  /// `companySettingsChanged` activity entry with before → after. Other
+  /// members read the name from the company doc. Validates the name (2–80;
+  /// [ValidationFailure]); a name that is unchanged after trimming writes
+  /// nothing and returns false. Queues offline (waits up to [commitGrace]).
+  Future<bool> renameCompany({
+    required String cid,
+    required String before,
+    required String name,
+    required ActivityActor actor,
+  }) async {
+    final trimmed = name.trim();
+    final error = OnboardingValidators.companyName(trimmed);
+    if (error != null) throw ValidationFailure('name', error);
+    final now = _clock.nowIst().toUtc();
+    final event = ActivityBuilder.companyRenamed(
+      id: _uuid.v4(),
+      companyId: cid,
+      before: before,
+      after: trimmed,
+      actor: actor,
+      now: now,
+    );
+    if (event == null) return false;
+    final batch = _db.batch()
+      ..update(_refs.company(cid), <String, Object?>{
+        'name': trimmed,
+        'nameLower': trimmed.toLowerCase(),
+      })
+      ..update(_refs.membership(actor.uid, cid), <String, Object?>{
+        'companyName': trimmed,
+      });
+    _activity.addTo(batch, cid, event);
+    try {
+      await batch.commit().timeout(commitGrace);
+    } on TimeoutException {
+      developer.log('Rename queued (no server ack yet)', name: 'company');
+    } on Object catch (e, st) {
+      throw mapFirebaseException(e, st);
+    }
+    return true;
+  }
+
   /// The caller's companies (membership index), oldest first.
   Stream<List<Membership>> watchMemberships(String uid) =>
       _refs.memberships(uid).snapshots().map((QuerySnapshot<Membership> s) {
@@ -151,12 +218,14 @@ class CompanyRepository {
         return list;
       });
 
-  /// `companies/{cid}`, or null when it does not exist / is not readable.
+  /// `companies/{cid}`, or null when it does not exist. A listener error
+  /// (e.g. permission-denied before the register batch is on the server)
+  /// is passed on, never turned into "no company": the caller re-attaches
+  /// (`watchCompanyScoped`) and keeps the last good doc.
   Stream<Company?> watchCompany(String cid) => _refs
       .company(cid)
       .snapshots()
-      .map((DocumentSnapshot<Company> s) => s.exists ? s.data() : null)
-      .transform(_permissionDeniedAsNull<Company>());
+      .map((DocumentSnapshot<Company> s) => s.exists ? s.data() : null);
 
   /// Raw events for the caller's member doc in [cid], with snapshot
   /// metadata. The repository never decides "removed": that needs session
@@ -226,15 +295,4 @@ class CompanyRepository {
     }
     return e164;
   }
-
-  static StreamTransformer<T?, T?> _permissionDeniedAsNull<T>() =>
-      StreamTransformer<T?, T?>.fromHandlers(
-        handleError: (Object error, StackTrace st, EventSink<T?> sink) {
-          if (_isPermissionDenied(error)) {
-            sink.add(null);
-          } else {
-            sink.addError(error, st);
-          }
-        },
-      );
 }

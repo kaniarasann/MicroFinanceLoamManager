@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/errors/app_failure.dart';
+import '../../../core/firebase/activity_writer.dart';
 import '../../../core/firebase/balanced_chunks.dart';
 import '../../../core/firebase/chunked_batch.dart';
 import '../../../core/firebase/converters.dart';
@@ -10,6 +11,7 @@ import '../../../core/money/inr_format.dart';
 import '../../../core/money/money.dart';
 import '../../../core/time/civil_date.dart';
 import '../../../core/time/ist_clock.dart';
+import '../../../domain/activity/activity_builder.dart';
 import '../../../domain/ledger/ledger.dart';
 import '../../../domain/models/models.dart';
 import '../../contracts/data/contract_repository.dart';
@@ -530,11 +532,13 @@ class PaymentRepository {
     this.batchMaxItems = maxLedgerItemsPerBatch,
   }) : _db = firestore,
        _refs = TypedRefs(firestore),
+       _activity = ActivityWriter(firestore),
        _clock = clock,
        _uuid = uuid;
 
   final FirebaseFirestore _db;
   final TypedRefs _refs;
+  final ActivityWriter _activity;
   final Clock _clock;
   final Uuid _uuid;
   final Duration commitGrace;
@@ -576,27 +580,39 @@ class PaymentRepository {
     final txId = _uuid.v4();
     final after = late ? Money.zero : outstanding - cmd.amount;
     final closes = c.status == ContractStatus.active && after.isZero;
+    final payment = LedgerTransaction(
+      id: txId,
+      contractId: c.id,
+      borrowerId: c.borrowerId,
+      borrowerName: c.borrowerName,
+      loanNo: c.loanNo,
+      contractActive: c.isActive && !closes,
+      type: TxType.payment,
+      amount: cmd.amount,
+      paidOn: cmd.paidOn,
+      mode: cmd.mode,
+      reference: optionalText(cmd.reference),
+      note: optionalText(cmd.note),
+      recordedBy: cmd.actor.uid,
+      recordedByName: cmd.actor.name,
+      clientRecordedAt: now,
+      deviceId: cmd.actor.deviceId,
+    );
     final out = ChunkedBatch(_db, limit: batchLimit)
       ..primary(
-        (WriteBatch b) => b.set(
-          _refs.transaction(cmd.cid, txId),
-          LedgerTransaction(
-            id: txId,
-            contractId: c.id,
-            borrowerId: c.borrowerId,
-            borrowerName: c.borrowerName,
-            loanNo: c.loanNo,
-            contractActive: c.isActive && !closes,
-            type: TxType.payment,
-            amount: cmd.amount,
-            paidOn: cmd.paidOn,
-            mode: cmd.mode,
-            reference: optionalText(cmd.reference),
-            note: optionalText(cmd.note),
-            recordedBy: cmd.actor.uid,
-            recordedByName: cmd.actor.name,
-            clientRecordedAt: now,
-            deviceId: cmd.actor.deviceId,
+        (WriteBatch b) => b.set(_refs.transaction(cmd.cid, txId), payment),
+      )
+      // Sprint 9b: the activity doc rides in the atomic part.
+      ..primary(
+        _activity.asOp(
+          cmd.cid,
+          ActivityBuilder.paymentRecorded(
+            id: _uuid.v4(),
+            contract: c,
+            payment: payment,
+            closes: closes,
+            actor: cmd.actor.activity,
+            now: now,
           ),
         ),
       )
@@ -684,29 +700,40 @@ class PaymentRepository {
     final closes = after.isZero;
     final last = c.lastPaymentOn;
     final moveLast = last == null || cmd.paidOn.isAfter(last);
+    final payment = LedgerTransaction(
+      id: txId,
+      contractId: c.id,
+      borrowerId: c.borrowerId,
+      borrowerName: c.borrowerName,
+      loanNo: c.loanNo,
+      contractActive: !closes,
+      type: TxType.payment,
+      amount: cmd.amount,
+      paidOn: cmd.paidOn,
+      mode: cmd.mode,
+      reference: optionalText(cmd.reference),
+      note: cmd.openingBalance ? openingBalanceNote : null,
+      origin: TxOrigin.onboarding,
+      openingBalance: cmd.openingBalance,
+      recordedBy: cmd.actor.uid,
+      recordedByName: cmd.actor.name,
+      clientRecordedAt: now,
+      deviceId: cmd.actor.deviceId,
+    );
     final out = ChunkedBatch(_db, limit: batchLimit)
       ..primary(
-        (WriteBatch b) => b.set(
-          _refs.transaction(cmd.cid, txId),
-          LedgerTransaction(
-            id: txId,
-            contractId: c.id,
-            borrowerId: c.borrowerId,
-            borrowerName: c.borrowerName,
-            loanNo: c.loanNo,
-            contractActive: !closes,
-            type: TxType.payment,
-            amount: cmd.amount,
-            paidOn: cmd.paidOn,
-            mode: cmd.mode,
-            reference: optionalText(cmd.reference),
-            note: cmd.openingBalance ? openingBalanceNote : null,
-            origin: TxOrigin.onboarding,
-            openingBalance: cmd.openingBalance,
-            recordedBy: cmd.actor.uid,
-            recordedByName: cmd.actor.name,
-            clientRecordedAt: now,
-            deviceId: cmd.actor.deviceId,
+        (WriteBatch b) => b.set(_refs.transaction(cmd.cid, txId), payment),
+      )
+      ..primary(
+        _activity.asOp(
+          cmd.cid,
+          ActivityBuilder.onboardingRepaired(
+            id: _uuid.v4(),
+            contract: c,
+            payment: payment,
+            closes: closes,
+            actor: _owner(cmd.actor),
+            now: now,
           ),
         ),
       )
@@ -843,6 +870,21 @@ class PaymentRepository {
         (WriteBatch b) => b.set(_refs.transaction(cmd.cid, waiverId), waived),
       )
       ..primary(
+        _activity.asOp(
+          cmd.cid,
+          ActivityBuilder.waiverRecorded(
+            id: _uuid.v4(),
+            contract: c,
+            waiver: waiver,
+            cash: cash,
+            mode: mode,
+            reason: reason,
+            actor: _owner(cmd.actor),
+            now: now,
+          ),
+        ),
+      )
+      ..primary(
         (WriteBatch b) => b.update(
           _db.doc(FirestorePaths.contract(cmd.cid, c.id)),
           <String, Object?>{
@@ -911,31 +953,44 @@ class PaymentRepository {
     final reopens =
         c.status == ContractStatus.closed && poolAfter < c.sanctioned;
     final activeAfter = c.isActive || reopens;
+    final reversal = LedgerTransaction(
+      id: txId,
+      contractId: c.id,
+      borrowerId: c.borrowerId,
+      borrowerName: c.borrowerName,
+      loanNo: c.loanNo,
+      contractActive: activeAfter,
+      type: TxType.reversal,
+      amount: original.amount,
+      // An onboarding correction is dated on the original date, so
+      // history is fixed in place and today's figures never go
+      // negative. Live reversals are dated today.
+      paidOn: original.isOnboarding ? original.paidOn : cmd.today,
+      mode: original.mode,
+      note: reason,
+      reversesTxId: original.id,
+      origin: original.origin,
+      recordedBy: cmd.actor.uid,
+      recordedByName: cmd.actor.name,
+      clientRecordedAt: now,
+      deviceId: cmd.actor.deviceId,
+    );
     final out = ChunkedBatch(_db, limit: batchLimit)
       ..primary(
-        (WriteBatch b) => b.set(
-          _refs.transaction(cmd.cid, txId),
-          LedgerTransaction(
-            id: txId,
-            contractId: c.id,
-            borrowerId: c.borrowerId,
-            borrowerName: c.borrowerName,
-            loanNo: c.loanNo,
-            contractActive: activeAfter,
-            type: TxType.reversal,
-            amount: original.amount,
-            // An onboarding correction is dated on the original date, so
-            // history is fixed in place and today's figures never go
-            // negative. Live reversals are dated today.
-            paidOn: original.isOnboarding ? original.paidOn : cmd.today,
-            mode: original.mode,
-            note: reason,
-            reversesTxId: original.id,
-            origin: original.origin,
-            recordedBy: cmd.actor.uid,
-            recordedByName: cmd.actor.name,
-            clientRecordedAt: now,
-            deviceId: cmd.actor.deviceId,
+        (WriteBatch b) => b.set(_refs.transaction(cmd.cid, txId), reversal),
+      )
+      ..primary(
+        _activity.asOp(
+          cmd.cid,
+          ActivityBuilder.paymentReversed(
+            id: _uuid.v4(),
+            contract: c,
+            original: original,
+            reversal: reversal,
+            reason: reason,
+            reopens: reopens,
+            actor: _owner(cmd.actor),
+            now: now,
           ),
         ),
       )
@@ -1052,6 +1107,22 @@ class PaymentRepository {
         original.amount,
       );
     }
+    // Sprint 9b: one activity doc for the whole action, in batch 1 (a fixed
+    // op, so batch 1's item room shrinks by one).
+    out.fixed(
+      _activity.asOp(
+        cmd.cid,
+        ActivityBuilder.openingBalanceReversed(
+          id: _uuid.v4(),
+          contract: c,
+          total: total,
+          count: targets.length,
+          reason: reason,
+          actor: _owner(cmd.actor),
+          now: now,
+        ),
+      ),
+    );
     if (reopens) _flipActive(out.spill, cmd.cid, snap, active: true);
     return awaitServerAck(out.commit(), commitGrace, 'opening reversal').then(
       (WriteOutcome o) => PaymentWriteResult(
@@ -1220,6 +1291,21 @@ class PaymentRepository {
           'cancelledByName': cmd.actor.name,
           'cancelledReason': reason,
         }),
+      // Sprint 9b: the activity doc directly after the status, so both are
+      // in the same batch. None when finishing an earlier cancel (that
+      // cancel already wrote it: one action, one doc).
+      if (!finishing)
+        _activity.asOp(
+          cmd.cid,
+          ActivityBuilder.loanCancelled(
+            id: _uuid.v4(),
+            contract: c,
+            reason: reason,
+            reversedCount: targets.length,
+            actor: _owner(cmd.actor),
+            now: now,
+          ),
+        ),
     ];
     _flipActive(tail.add, cmd.cid, snap, active: false);
     for (final ops in onboardingChunks(tail, maxItems: batchLimit)) {
@@ -1292,6 +1378,17 @@ class PaymentRepository {
           'cancelledReason': reason,
         },
       ),
+      // Sprint 9b: next to the status, so it is always in batch 1.
+      _activity.asOp(
+        cmd.cid,
+        ActivityBuilder.loanCancelled(
+          id: _uuid.v4(),
+          contract: c,
+          reason: reason,
+          actor: _owner(cmd.actor),
+          now: now,
+        ),
+      ),
     ];
     _flipActive(ops.add, cmd.cid, snap, active: false);
     final batches = <WriteBatch>[
@@ -1309,6 +1406,15 @@ class PaymentRepository {
       balanceAfter: Money.zero,
     );
   }
+
+  /// The actor of an owner-only action (the role was checked, or the rules
+  /// require an owner for this activity type).
+  static ActivityActor _owner(LedgerActor a) => ActivityActor(
+    uid: a.uid,
+    name: a.name,
+    role: Role.owner,
+    deviceId: a.deviceId,
+  );
 
   WriteBatch _batchOf(List<BatchOp> ops) {
     final b = _db.batch();

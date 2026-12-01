@@ -41,6 +41,41 @@ class UserSettingsRepository {
         'schemaVersion': 1,
       };
 
+  /// The merge patch that marks company [cid]'s activity feed as seen now
+  /// (server time). A nested map, so a merge keeps the other companies.
+  static Map<String, dynamic> activitySeenPatch(String cid) =>
+      <String, dynamic>{
+        'lastSeenActivityAt': <String, dynamic>{
+          cid: FieldValue.serverTimestamp(),
+        },
+        'updatedAt': FieldValue.serverTimestamp(),
+        'schemaVersion': 1,
+      };
+
+  /// Sprint 9b: sets `lastSeenActivityAt[cid]` to the server time (unread
+  /// badge). Resolves once the write is in the local cache (works offline).
+  Future<void> markActivitySeen(String uid, String cid) async {
+    final Future<void> write;
+    try {
+      write = rawRef(
+        _db,
+        uid,
+      ).set(activitySeenPatch(cid), SetOptions(merge: true));
+    } on Object catch (e, st) {
+      throw mapFirebaseException(e, st);
+    }
+    unawaited(
+      write.then<void>(
+        (_) {},
+        onError: (Object e) => developer.log(
+          'lastSeenActivityAt write failed',
+          name: 'settings',
+          error: e,
+        ),
+      ),
+    );
+  }
+
   /// Merge-writes `notifications`. Like [setActiveCompanyId] it resolves
   /// once the write is in the local cache, so it works offline.
   Future<void> setNotificationPrefs(String uid, NotificationPrefs prefs) async {

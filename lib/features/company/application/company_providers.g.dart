@@ -403,18 +403,24 @@ final class ActiveMembershipProvider
 
 String _$activeMembershipHash() => r'9b67779c6b6a18fc61fcc46cba7a25d6a0241952';
 
-/// `companies/{activeCompanyId}`.
+/// `companies/{activeCompanyId}`. Loading while the company's register
+/// batch is pending; re-attaches after a listener error (see
+/// [watchCompanyScoped]).
 
 @ProviderFor(activeCompany)
 final activeCompanyProvider = ActiveCompanyProvider._();
 
-/// `companies/{activeCompanyId}`.
+/// `companies/{activeCompanyId}`. Loading while the company's register
+/// batch is pending; re-attaches after a listener error (see
+/// [watchCompanyScoped]).
 
 final class ActiveCompanyProvider
     extends
         $FunctionalProvider<AsyncValue<Company?>, Company?, Stream<Company?>>
     with $FutureModifier<Company?>, $StreamProvider<Company?> {
-  /// `companies/{activeCompanyId}`.
+  /// `companies/{activeCompanyId}`. Loading while the company's register
+  /// batch is pending; re-attaches after a listener error (see
+  /// [watchCompanyScoped]).
   ActiveCompanyProvider._()
     : super(
         from: null,
@@ -440,7 +446,55 @@ final class ActiveCompanyProvider
   }
 }
 
-String _$activeCompanyHash() => r'b28e8f2b49ce913e0645f00bc5bd5a6f1fa1537d';
+String _$activeCompanyHash() => r'ff285f1f621c690d29f4eccb27c7c94a9b43ed15';
+
+/// Re-attach delays for company-scoped listeners (overridden in tests).
+
+@ProviderFor(listenerRetryBackoff)
+final listenerRetryBackoffProvider = ListenerRetryBackoffProvider._();
+
+/// Re-attach delays for company-scoped listeners (overridden in tests).
+
+final class ListenerRetryBackoffProvider
+    extends
+        $FunctionalProvider<ListenerBackoff, ListenerBackoff, ListenerBackoff>
+    with $Provider<ListenerBackoff> {
+  /// Re-attach delays for company-scoped listeners (overridden in tests).
+  ListenerRetryBackoffProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'listenerRetryBackoffProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$listenerRetryBackoffHash();
+
+  @$internal
+  @override
+  $ProviderElement<ListenerBackoff> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  ListenerBackoff create(Ref ref) {
+    return listenerRetryBackoff(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(ListenerBackoff value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<ListenerBackoff>(value),
+    );
+  }
+}
+
+String _$listenerRetryBackoffHash() =>
+    r'b864bd85d74f2ac0598c72af9a3ea8c55af5ba7b';
 
 /// Company ids whose member doc the server confirmed (exists, not from
 /// cache, no pending writes) in this app session. Reset per user. Removal

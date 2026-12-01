@@ -100,7 +100,7 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
     );
     if (!ok || !mounted) return;
     await _guarded('invite_${invite.id}', () async {
-      await ref.read(membersActionsProvider).revokeInvite(invite.id);
+      await ref.read(membersActionsProvider).revokeInvite(invite);
       if (mounted) _snack('Invite revoked');
     });
   }

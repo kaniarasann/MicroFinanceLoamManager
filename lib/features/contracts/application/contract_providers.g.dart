@@ -112,7 +112,7 @@ final class ContractDocProvider
   }
 }
 
-String _$contractDocHash() => r'9ee256223c106aea9c2d2b9916e2e66e168221c0';
+String _$contractDocHash() => r'3c359dd33f09c3f638721374e7b47d1427c6ef8a';
 
 /// One contract of the active company, any status (live).
 
@@ -199,7 +199,7 @@ final class ContractInstallmentsProvider
 }
 
 String _$contractInstallmentsHash() =>
-    r'5a3d70cf9d01d487c048d1f8146650f21fc8bdc0';
+    r'f74f9a9006962a264e69578e100fdfc181acf15e';
 
 /// One contract's stored installments (live).
 
@@ -286,7 +286,7 @@ final class ContractTransactionsProvider
 }
 
 String _$contractTransactionsHash() =>
-    r'2ddd5f5538d2d48712a5fef6f2047fd97c909009';
+    r'c31e964f82c0f4136126fd28442c9ce162e0aacf';
 
 /// One contract's transactions (live).
 
@@ -370,7 +370,7 @@ final class ContractTransactionsConfirmedProvider
 }
 
 String _$contractTransactionsConfirmedHash() =>
-    r'787c37141979b2c259a77c2d1fa7fcffc62e3690';
+    r'1e10b98b692f9145b56142ab3da44ac4a15466af';
 
 /// Whether one contract's transactions are server-confirmed on this
 /// device (not from cache, no pending writes). False until known.

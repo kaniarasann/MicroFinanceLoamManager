@@ -289,7 +289,9 @@ as bool,
 /// @nodoc
 mixin _$UserSettings {
 
-@JsonKey(includeToJson: false) String get id; String? get activeCompanyId; NotificationPrefs get notifications; int get autoLockMinutes;/// Server-stamped on every write; `null` while the write is pending.
+@JsonKey(includeToJson: false) String get id; String? get activeCompanyId; NotificationPrefs get notifications; int get autoLockMinutes;/// Per company: when this user last opened the Activity feed (server
+/// time; null while that write is pending). Drives the unread badge.
+ Map<String, DateTime?> get lastSeenActivityAt;/// Server-stamped on every write; `null` while the write is pending.
  DateTime? get updatedAt; int get schemaVersion;
 /// Create a copy of UserSettings
 /// with the given fields replaced by the non-null parameter values.
@@ -303,16 +305,16 @@ $UserSettingsCopyWith<UserSettings> get copyWith => _$UserSettingsCopyWithImpl<U
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is UserSettings&&(identical(other.id, id) || other.id == id)&&(identical(other.activeCompanyId, activeCompanyId) || other.activeCompanyId == activeCompanyId)&&(identical(other.notifications, notifications) || other.notifications == notifications)&&(identical(other.autoLockMinutes, autoLockMinutes) || other.autoLockMinutes == autoLockMinutes)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.schemaVersion, schemaVersion) || other.schemaVersion == schemaVersion));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is UserSettings&&(identical(other.id, id) || other.id == id)&&(identical(other.activeCompanyId, activeCompanyId) || other.activeCompanyId == activeCompanyId)&&(identical(other.notifications, notifications) || other.notifications == notifications)&&(identical(other.autoLockMinutes, autoLockMinutes) || other.autoLockMinutes == autoLockMinutes)&&const DeepCollectionEquality().equals(other.lastSeenActivityAt, lastSeenActivityAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.schemaVersion, schemaVersion) || other.schemaVersion == schemaVersion));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,activeCompanyId,notifications,autoLockMinutes,updatedAt,schemaVersion);
+int get hashCode => Object.hash(runtimeType,id,activeCompanyId,notifications,autoLockMinutes,const DeepCollectionEquality().hash(lastSeenActivityAt),updatedAt,schemaVersion);
 
 @override
 String toString() {
-  return 'UserSettings(id: $id, activeCompanyId: $activeCompanyId, notifications: $notifications, autoLockMinutes: $autoLockMinutes, updatedAt: $updatedAt, schemaVersion: $schemaVersion)';
+  return 'UserSettings(id: $id, activeCompanyId: $activeCompanyId, notifications: $notifications, autoLockMinutes: $autoLockMinutes, lastSeenActivityAt: $lastSeenActivityAt, updatedAt: $updatedAt, schemaVersion: $schemaVersion)';
 }
 
 
@@ -323,7 +325,7 @@ abstract mixin class $UserSettingsCopyWith<$Res>  {
   factory $UserSettingsCopyWith(UserSettings value, $Res Function(UserSettings) _then) = _$UserSettingsCopyWithImpl;
 @useResult
 $Res call({
-@JsonKey(includeToJson: false) String id, String? activeCompanyId, NotificationPrefs notifications, int autoLockMinutes, DateTime? updatedAt, int schemaVersion
+@JsonKey(includeToJson: false) String id, String? activeCompanyId, NotificationPrefs notifications, int autoLockMinutes, Map<String, DateTime?> lastSeenActivityAt, DateTime? updatedAt, int schemaVersion
 });
 
 
@@ -340,13 +342,14 @@ class _$UserSettingsCopyWithImpl<$Res>
 
 /// Create a copy of UserSettings
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? activeCompanyId = freezed,Object? notifications = null,Object? autoLockMinutes = null,Object? updatedAt = freezed,Object? schemaVersion = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? activeCompanyId = freezed,Object? notifications = null,Object? autoLockMinutes = null,Object? lastSeenActivityAt = null,Object? updatedAt = freezed,Object? schemaVersion = null,}) {
   return _then(_self.copyWith(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,activeCompanyId: freezed == activeCompanyId ? _self.activeCompanyId : activeCompanyId // ignore: cast_nullable_to_non_nullable
 as String?,notifications: null == notifications ? _self.notifications : notifications // ignore: cast_nullable_to_non_nullable
 as NotificationPrefs,autoLockMinutes: null == autoLockMinutes ? _self.autoLockMinutes : autoLockMinutes // ignore: cast_nullable_to_non_nullable
-as int,updatedAt: freezed == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
+as int,lastSeenActivityAt: null == lastSeenActivityAt ? _self.lastSeenActivityAt : lastSeenActivityAt // ignore: cast_nullable_to_non_nullable
+as Map<String, DateTime?>,updatedAt: freezed == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,schemaVersion: null == schemaVersion ? _self.schemaVersion : schemaVersion // ignore: cast_nullable_to_non_nullable
 as int,
   ));
@@ -442,10 +445,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function(@JsonKey(includeToJson: false)  String id,  String? activeCompanyId,  NotificationPrefs notifications,  int autoLockMinutes,  DateTime? updatedAt,  int schemaVersion)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function(@JsonKey(includeToJson: false)  String id,  String? activeCompanyId,  NotificationPrefs notifications,  int autoLockMinutes,  Map<String, DateTime?> lastSeenActivityAt,  DateTime? updatedAt,  int schemaVersion)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _UserSettings() when $default != null:
-return $default(_that.id,_that.activeCompanyId,_that.notifications,_that.autoLockMinutes,_that.updatedAt,_that.schemaVersion);case _:
+return $default(_that.id,_that.activeCompanyId,_that.notifications,_that.autoLockMinutes,_that.lastSeenActivityAt,_that.updatedAt,_that.schemaVersion);case _:
   return orElse();
 
 }
@@ -463,10 +466,10 @@ return $default(_that.id,_that.activeCompanyId,_that.notifications,_that.autoLoc
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function(@JsonKey(includeToJson: false)  String id,  String? activeCompanyId,  NotificationPrefs notifications,  int autoLockMinutes,  DateTime? updatedAt,  int schemaVersion)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function(@JsonKey(includeToJson: false)  String id,  String? activeCompanyId,  NotificationPrefs notifications,  int autoLockMinutes,  Map<String, DateTime?> lastSeenActivityAt,  DateTime? updatedAt,  int schemaVersion)  $default,) {final _that = this;
 switch (_that) {
 case _UserSettings():
-return $default(_that.id,_that.activeCompanyId,_that.notifications,_that.autoLockMinutes,_that.updatedAt,_that.schemaVersion);case _:
+return $default(_that.id,_that.activeCompanyId,_that.notifications,_that.autoLockMinutes,_that.lastSeenActivityAt,_that.updatedAt,_that.schemaVersion);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -483,10 +486,10 @@ return $default(_that.id,_that.activeCompanyId,_that.notifications,_that.autoLoc
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function(@JsonKey(includeToJson: false)  String id,  String? activeCompanyId,  NotificationPrefs notifications,  int autoLockMinutes,  DateTime? updatedAt,  int schemaVersion)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function(@JsonKey(includeToJson: false)  String id,  String? activeCompanyId,  NotificationPrefs notifications,  int autoLockMinutes,  Map<String, DateTime?> lastSeenActivityAt,  DateTime? updatedAt,  int schemaVersion)?  $default,) {final _that = this;
 switch (_that) {
 case _UserSettings() when $default != null:
-return $default(_that.id,_that.activeCompanyId,_that.notifications,_that.autoLockMinutes,_that.updatedAt,_that.schemaVersion);case _:
+return $default(_that.id,_that.activeCompanyId,_that.notifications,_that.autoLockMinutes,_that.lastSeenActivityAt,_that.updatedAt,_that.schemaVersion);case _:
   return null;
 
 }
@@ -498,13 +501,24 @@ return $default(_that.id,_that.activeCompanyId,_that.notifications,_that.autoLoc
 @JsonSerializable()
 
 class _UserSettings extends UserSettings {
-  const _UserSettings({@JsonKey(includeToJson: false) required this.id, this.activeCompanyId, this.notifications = const NotificationPrefs(), this.autoLockMinutes = 1, this.updatedAt, this.schemaVersion = 1}): super._();
+  const _UserSettings({@JsonKey(includeToJson: false) required this.id, this.activeCompanyId, this.notifications = const NotificationPrefs(), this.autoLockMinutes = 1, final  Map<String, DateTime?> lastSeenActivityAt = const <String, DateTime?>{}, this.updatedAt, this.schemaVersion = 1}): _lastSeenActivityAt = lastSeenActivityAt,super._();
   factory _UserSettings.fromJson(Map<String, dynamic> json) => _$UserSettingsFromJson(json);
 
 @override@JsonKey(includeToJson: false) final  String id;
 @override final  String? activeCompanyId;
 @override@JsonKey() final  NotificationPrefs notifications;
 @override@JsonKey() final  int autoLockMinutes;
+/// Per company: when this user last opened the Activity feed (server
+/// time; null while that write is pending). Drives the unread badge.
+ final  Map<String, DateTime?> _lastSeenActivityAt;
+/// Per company: when this user last opened the Activity feed (server
+/// time; null while that write is pending). Drives the unread badge.
+@override@JsonKey() Map<String, DateTime?> get lastSeenActivityAt {
+  if (_lastSeenActivityAt is EqualUnmodifiableMapView) return _lastSeenActivityAt;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableMapView(_lastSeenActivityAt);
+}
+
 /// Server-stamped on every write; `null` while the write is pending.
 @override final  DateTime? updatedAt;
 @override@JsonKey() final  int schemaVersion;
@@ -522,16 +536,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _UserSettings&&(identical(other.id, id) || other.id == id)&&(identical(other.activeCompanyId, activeCompanyId) || other.activeCompanyId == activeCompanyId)&&(identical(other.notifications, notifications) || other.notifications == notifications)&&(identical(other.autoLockMinutes, autoLockMinutes) || other.autoLockMinutes == autoLockMinutes)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.schemaVersion, schemaVersion) || other.schemaVersion == schemaVersion));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _UserSettings&&(identical(other.id, id) || other.id == id)&&(identical(other.activeCompanyId, activeCompanyId) || other.activeCompanyId == activeCompanyId)&&(identical(other.notifications, notifications) || other.notifications == notifications)&&(identical(other.autoLockMinutes, autoLockMinutes) || other.autoLockMinutes == autoLockMinutes)&&const DeepCollectionEquality().equals(other._lastSeenActivityAt, _lastSeenActivityAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.schemaVersion, schemaVersion) || other.schemaVersion == schemaVersion));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,activeCompanyId,notifications,autoLockMinutes,updatedAt,schemaVersion);
+int get hashCode => Object.hash(runtimeType,id,activeCompanyId,notifications,autoLockMinutes,const DeepCollectionEquality().hash(_lastSeenActivityAt),updatedAt,schemaVersion);
 
 @override
 String toString() {
-  return 'UserSettings(id: $id, activeCompanyId: $activeCompanyId, notifications: $notifications, autoLockMinutes: $autoLockMinutes, updatedAt: $updatedAt, schemaVersion: $schemaVersion)';
+  return 'UserSettings(id: $id, activeCompanyId: $activeCompanyId, notifications: $notifications, autoLockMinutes: $autoLockMinutes, lastSeenActivityAt: $lastSeenActivityAt, updatedAt: $updatedAt, schemaVersion: $schemaVersion)';
 }
 
 
@@ -542,7 +556,7 @@ abstract mixin class _$UserSettingsCopyWith<$Res> implements $UserSettingsCopyWi
   factory _$UserSettingsCopyWith(_UserSettings value, $Res Function(_UserSettings) _then) = __$UserSettingsCopyWithImpl;
 @override @useResult
 $Res call({
-@JsonKey(includeToJson: false) String id, String? activeCompanyId, NotificationPrefs notifications, int autoLockMinutes, DateTime? updatedAt, int schemaVersion
+@JsonKey(includeToJson: false) String id, String? activeCompanyId, NotificationPrefs notifications, int autoLockMinutes, Map<String, DateTime?> lastSeenActivityAt, DateTime? updatedAt, int schemaVersion
 });
 
 
@@ -559,13 +573,14 @@ class __$UserSettingsCopyWithImpl<$Res>
 
 /// Create a copy of UserSettings
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? activeCompanyId = freezed,Object? notifications = null,Object? autoLockMinutes = null,Object? updatedAt = freezed,Object? schemaVersion = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? activeCompanyId = freezed,Object? notifications = null,Object? autoLockMinutes = null,Object? lastSeenActivityAt = null,Object? updatedAt = freezed,Object? schemaVersion = null,}) {
   return _then(_UserSettings(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,activeCompanyId: freezed == activeCompanyId ? _self.activeCompanyId : activeCompanyId // ignore: cast_nullable_to_non_nullable
 as String?,notifications: null == notifications ? _self.notifications : notifications // ignore: cast_nullable_to_non_nullable
 as NotificationPrefs,autoLockMinutes: null == autoLockMinutes ? _self.autoLockMinutes : autoLockMinutes // ignore: cast_nullable_to_non_nullable
-as int,updatedAt: freezed == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
+as int,lastSeenActivityAt: null == lastSeenActivityAt ? _self._lastSeenActivityAt : lastSeenActivityAt // ignore: cast_nullable_to_non_nullable
+as Map<String, DateTime?>,updatedAt: freezed == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,schemaVersion: null == schemaVersion ? _self.schemaVersion : schemaVersion // ignore: cast_nullable_to_non_nullable
 as int,
   ));

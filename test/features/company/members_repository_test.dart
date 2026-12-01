@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nordic_ledger/core/errors/app_failure.dart';
 import 'package:nordic_ledger/core/time/ist_clock.dart';
 import 'package:nordic_ledger/core/validation/onboarding_validators.dart';
+import 'package:nordic_ledger/core/firebase/converters.dart';
 import 'package:nordic_ledger/domain/models/models.dart';
 import 'package:nordic_ledger/features/company/data/members_repository.dart';
 import 'package:nordic_ledger/features/onboarding/data/invite_repository.dart';
@@ -34,6 +35,13 @@ final class SeqRandom implements Random {
 List<int> spell(String code) => <int>[
   for (final ch in code.split('')) InviteCode.alphabet.indexOf(ch),
 ];
+
+const ActivityActor _actor = ActivityActor(
+  uid: 'ravi',
+  name: 'Ravi',
+  role: Role.owner,
+  deviceId: 'dev-1',
+);
 
 void main() {
   late FakeFirebaseFirestore db;
@@ -225,7 +233,10 @@ void main() {
         expiresAt: now.add(const Duration(days: 6)),
       );
       final before = (await db.doc('invites/K7Q2MD').get()).data()!;
-      await invites().revokeInvite('K7Q2MD');
+      await invites().revokeInvite(
+        (await TypedRefs(db).invite('K7Q2MD').get()).data()!,
+        actor: _actor,
+      );
       final after = (await db.doc('invites/K7Q2MD').get()).data()!;
       expect(after['status'], 'revoked');
       expect(
@@ -295,7 +306,7 @@ void main() {
     });
 
     test('changeRole promote: member + ownerUids + membership role', () async {
-      await members.changeRole('cid-a', 'meena', Role.owner);
+      await members.changeRole('cid-a', 'meena', Role.owner, actor: _actor);
       expect(
         (await db.doc('companies/cid-a/members/meena').get())['role'],
         'owner',
@@ -308,8 +319,8 @@ void main() {
     });
 
     test('changeRole demote: arrayRemove from ownerUids', () async {
-      await members.changeRole('cid-a', 'meena', Role.owner);
-      await members.changeRole('cid-a', 'meena', Role.collector);
+      await members.changeRole('cid-a', 'meena', Role.owner, actor: _actor);
+      await members.changeRole('cid-a', 'meena', Role.collector, actor: _actor);
       expect(
         (await db.doc('companies/cid-a/members/meena').get())['role'],
         'collector',
@@ -322,12 +333,12 @@ void main() {
     });
 
     test('changeRole to the same role is a no-op', () async {
-      await members.changeRole('cid-a', 'meena', Role.collector);
+      await members.changeRole('cid-a', 'meena', Role.collector, actor: _actor);
       expect(await owners(), <String>['ravi']);
     });
 
     test('removeMember collector: member + membership deleted', () async {
-      await members.removeMember('cid-a', 'meena');
+      await members.removeMember('cid-a', 'meena', actor: _actor);
       expect(
         (await db.doc('companies/cid-a/members/meena').get()).exists,
         isFalse,
@@ -340,8 +351,8 @@ void main() {
     });
 
     test('removeMember owner: also arrayRemove from ownerUids', () async {
-      await members.changeRole('cid-a', 'meena', Role.owner);
-      await members.removeMember('cid-a', 'meena');
+      await members.changeRole('cid-a', 'meena', Role.owner, actor: _actor);
+      await members.removeMember('cid-a', 'meena', actor: _actor);
       expect(await owners(), <String>['ravi']);
       expect(
         (await db.doc('companies/cid-a/members/meena').get()).exists,
@@ -351,7 +362,7 @@ void main() {
 
     test('last owner cannot be demoted or removed (client guard)', () async {
       await expectLater(
-        members.changeRole('cid-a', 'ravi', Role.collector),
+        members.changeRole('cid-a', 'ravi', Role.collector, actor: _actor),
         throwsA(
           isA<ValidationFailure>().having(
             (ValidationFailure f) => f.message,
@@ -361,7 +372,7 @@ void main() {
         ),
       );
       await expectLater(
-        members.removeMember('cid-a', 'ravi'),
+        members.removeMember('cid-a', 'ravi', actor: _actor),
         throwsA(isA<ValidationFailure>()),
       );
       expect(
@@ -372,8 +383,8 @@ void main() {
     });
 
     test('a co-owner can be demoted once there are two owners', () async {
-      await members.changeRole('cid-a', 'meena', Role.owner);
-      await members.changeRole('cid-a', 'ravi', Role.collector);
+      await members.changeRole('cid-a', 'meena', Role.owner, actor: _actor);
+      await members.changeRole('cid-a', 'ravi', Role.collector, actor: _actor);
       expect(await owners(), <String>['meena']);
     });
 

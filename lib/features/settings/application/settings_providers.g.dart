@@ -54,7 +54,7 @@ final class AccountRepositoryProvider
   }
 }
 
-String _$accountRepositoryHash() => r'd487da1417fdcfa0c0d7c6132841a8123a907eb9';
+String _$accountRepositoryHash() => r'78640e1906c75552cb59f3e254603768ebb9f443';
 
 @ProviderFor(syncSignals)
 final syncSignalsProvider = SyncSignalsProvider._();

@@ -448,6 +448,217 @@ Out of scope:
    A new **"Cancelled (N)"** tab on the borrower profile lists it. A cancelled loan opens the neutral cancelled-loan detail page, which shows who cancelled it and why.
 
 
+### Addendum 2026-11-30: Recent activity & Reports
+
+**Knowledge sources consulted:**
+- `CLAUDE.md`, `.claude/CLAUDE.md`, and project memory (`nordic-ledger-project`, `firestore-batch-ordering`).
+- `docs/kani/knowledge/KNOWLEDGE_BASE.md`: empty index, no prior runs.
+- This living doc: Sections 0–3, the onboarding (2026-11-24) and cancel-loan (2026-11-29) addenda, and the Sprint 9 log.
+- `docs/play-publishing-checklist.md`: §4 store listing and §8a Data safety.
+- `firebase/hosting/public/privacy/index.html` and `lib/features/settings/presentation/screens/legal_screen.dart`. The in-app `privacySections` mirror the hosted policy.
+- `firebase/firestore.rules` and `firebase/firestore.indexes.json`.
+- Every write path:
+  - `contract_repository.dart`, `payment_repository.dart` and `rollover_repository.dart`;
+  - `borrower_repository.dart`, `members_repository.dart` and `company_repository.dart`;
+  - `invite_repository.dart`, `account_repository.dart` and `user_settings_repository.dart`;
+  - `chunked_batch.dart` and `balanced_chunks.dart`.
+- `pubspec.yaml` and `pubspec.lock`, plus pub.dev metadata for `pdf`, `excel`, `excel_community` and `syncfusion_flutter_xlsio`.
+
+**Request summary.** A company can have several owners. For transparency, each owner needs to see what everyone in the company did:
+- an owner-only **Recent activity** feed, opened from a header bell with an unread badge;
+- owner-only **Reports** over any date range, exported as **PDF and Excel**, covering:
+  - loans created, new and onboarded;
+  - amounts disbursed;
+  - amounts collected;
+  - rollovers;
+  - cancellations with their reasons.
+
+The Play listing, the privacy policy and the publishing checklist must describe both features.
+
+**Stakeholder impact.**
+- **Owners** get an audit trail of every action by every member. Each entry shows who did it, when, what changed (before → after for edits) and why (for cancellations and reversals). They also get shareable period reports for partners and accountants.
+- **Collectors:** nothing visible changes. Their payment and reschedule actions now also write an activity entry, which they cannot read.
+- **Data / ops:** a new append-only collection, `companies/{cid}/activity`. Expect roughly one document per user action, about 1 KB each, which comes to tens of MB a year for a busy company. Report exports run server reads proportional to the transactions in the chosen range. The project is on Blaze, so this is cheap, but it is not free.
+- **Play / legal:** the Data safety form gains **App activity → Other actions**. The privacy policy explains that owners see members' actions and that exported files leave the app through the share sheet.
+
+**User decisions (final, 2026-11-30):**
+1. The activity feed is **owners only**. Collectors don't see it, and the **rules enforce** this: collectors may create entries but never read them.
+2. **Feed contents:**
+   - **Loans:** created, onboarded, rolled over, cancelled (with reason), closed.
+   - **Money:** payment recorded, payment reversed (with reason), waiver, opening balance reversed, onboarding repair.
+   - **Borrowers & schedule:** borrower added, borrower edited, installment rescheduled.
+   - **Team & company:** member joined, role changed, member removed, invite sent, invite revoked, company settings changed.
+3. "Content update" means both of these:
+   - edits appear in the feed with **before → after** values;
+   - the Play listing, `firebase/hosting/public/privacy/index.html` (not deployed yet) and `docs/play-publishing-checklist.md` describe the new features.
+4. **Reports:**
+   - **owners only**;
+   - **any date range**: this month, last month or custom;
+   - older ranges need internet, because they use server queries;
+   - shared through the **Android share sheet**;
+   - both **PDF** and **Excel (.xlsx)**.
+
+**Constraints carried in (CLAUDE.md and memory):**
+- There are no Cloud Functions, so every activity entry is written **client-side, in the same `WriteBatch` as the action it describes**. That keeps it atomic and offline-safe.
+- The entry is **immutable**, and `actorUid == request.auth.uid` is stamped.
+- Respect the 450-op batch cap and the production batch-ordering finding.
+- **Push notifications to other owners' phones are not possible without Functions.** Their badge updates when their app next syncs.
+- Money is int paise formatted with `inr_format`. Dates are IST.
+
+**Acceptance criteria:**
+
+*Activity: write side*
+- [ ] Each of these user actions writes **exactly one** `activity` doc in the **same batch or transaction** as the action:
+  - loan created, loan onboarded, rollover;
+  - cancel loan, cancel onboarded loan;
+  - payment, payment that closes a loan, reversal, waiver;
+  - opening-balance reversal, onboarding repair;
+  - reschedule;
+  - borrower add, edit and archive;
+  - invite send, resend and revoke;
+  - invite accept;
+  - role change, member removal, leaving a company at account deletion;
+  - company registration.
+
+  Onboarding resume batches, `contractActive` flips and follow-up chunks write **none**.
+- [ ] An action done **offline** queues its activity doc with it. Both land together on reconnect: never one without the other.
+- [ ] An activity doc cannot be updated or deleted by anyone (rules).
+- [ ] `actorUid` always equals the signed-in user (rules).
+- [ ] An activity doc that claims an owner-only event type is rejected when the writer is a collector.
+- [ ] A borrower edit stores before → after for each changed field: name, phone, locality, notes. Values are capped at 120 characters. An edit that changes nothing writes no activity.
+- [ ] A role change stores role before → after.
+- [ ] A reschedule stores the due date before → after and the amount moved.
+- [ ] Cancellations, reversals and waivers store the reason.
+- [ ] Every money field is int paise, and every civil date is `yyyy-MM-dd` IST.
+- [ ] The largest existing batches stay ≤ 450 ops with the extra activity op:
+  - daily-loan create or rollover (≤ 372);
+  - onboarding batch 1 (the budget reserves 1 op);
+  - cancel-loan batch 1.
+
+  Tests prove each.
+
+*Activity: read side*
+- [ ] **Owners** see a bell with an unread badge in the app header: the Dashboard header on phones, the top of the NavigationRail on tablets.
+  - The badge counts activity by **other** members recorded after this owner's `lastSeenActivityAt` for the active company.
+  - It shows "99+" above 99.
+  - **Collectors never see the bell**, and the `/activity` route redirects them away.
+- [ ] A collector's query of `activity` is **denied by the rules**. A collector's create is allowed.
+- [ ] The Activity screen lists entries newest first:
+  - grouped by IST day (Today / Yesterday / date);
+  - each entry shows the actor's initials avatar, a per-type icon with a text label, a one-line summary with tabular amounts, and the time;
+  - a "Recorded offline · synced HH:mm" pill appears when sync came more than 5 minutes after the action.
+- [ ] Filters:
+  - category (All / Loans / Money / Borrowers & schedule / Team & company);
+  - date range (Today / 7 days / 30 days / This month / Custom);
+  - person (Everyone / one member).
+
+  Filters combine, and results are paginated 30 per page with "Load older activity".
+- [ ] Opening the screen, or tapping "Mark all read", sets `lastSeenActivityAt[cid]` and clears the badge on this device. Other devices clear it after they sync.
+- [ ] Phone: a single list, and tapping an entry opens its detail (before → after table, reason, "Open loan / borrower" link).
+- [ ] Tablet (≥ 840 dp): a 40/60 list-detail split.
+- [ ] Both layouts survive 1.3× text scale.
+- [ ] The end of the feed says that activity is recorded from the date of the oldest entry and points to **Reports** for older history.
+
+*Reports*
+- [ ] Owners open **Reports** from Settings, and on tablets from the rail. Collectors cannot reach the route.
+- [ ] Range picker: This month / Last month / Custom (from ≤ to, at most 366 days, IST civil dates).
+- [ ] Section toggles: Summary (always on), Loans created, Disbursements, Collections by mode, Rollovers, Cancelled loans, and Overdue snapshot (as of today, off by default).
+- [ ] The on-screen preview shows the totals before export:
+  - loans created: new vs onboarded;
+  - disbursed;
+  - collected net of reversals, by mode;
+  - rolled over;
+  - cancelled.
+- [ ] Data comes from **server** queries scoped to the active company and the range.
+  - **Offline:** the app falls back to the cache with a visible "may be incomplete" banner.
+  - **Report files:** the banner text is also printed in the report.
+- [ ] Money rules:
+  - **Collections:** payments in range minus reversals of payments in range. This includes onboarding-origin cash dated in the range. Rollover settlements and waivers are excluded from cash and shown in their own lines.
+  - **Disbursed:** disbursement transactions dated in range on loans that are not cancelled.
+  - **Cancelled loans** appear only in the Cancelled section, with reason, who cancelled and the date.
+- [ ] **Export PDF:**
+  - an A4 multi-page report: header with company, range, generated-at (IST) and generated-by;
+  - the summary;
+  - tables per section;
+  - page x of y.
+  - Amounts use `₹` Indian grouping and tabular figures, in the bundled Inter font so the `₹` glyph renders.
+- [ ] **Export Excel:**
+  - an `.xlsx` with one sheet per section, plus an itemised Collections sheet that lists every payment and reversal;
+  - amounts are numeric cells in rupees with an Indian-grouped `₹` number format;
+  - dates are real date cells.
+- [ ] Both files open the Android share sheet. They are named `NordicLedger_<company>_<from>_<to>.pdf|xlsx`, and nothing is uploaded anywhere.
+- [ ] The totals in the PDF, the Excel file and the on-screen preview match exactly. This is tested from one shared `ReportModel`.
+
+*Content*
+- [ ] The Play short and full description (checklist §4) mention the owner activity feed and the PDF/Excel reports. The positioning stays: bookkeeping only, with no lending, credit or SMS wording.
+- [ ] The privacy policy (hosted page **and** in-app `privacySections`) covers four points:
+  - owners can see a log of every member's actions in their company;
+  - exported reports are created on the device and shared only where the user chooses;
+  - the activity log is kept like other company records;
+  - deleting your account leaves your past entries, attributed by name.
+- [ ] The checklist's §8a Data safety table adds **App activity → Other actions**, and removes "app activity" from the "Not collected" line.
+- [ ] Screenshots include the Activity and Reports screens, with sample data only.
+
+**Scope.**
+
+In scope:
+- the activity schema, rules, indexes and the writes in every existing flow listed above;
+- the bell and badge, the Activity screen (phone and tablet), filters and pagination;
+- the Reports builder, the PDF and XLSX generators and share;
+- the content and policy updates.
+
+Out of scope:
+- push notifications to other owners: impossible without Functions;
+- activity **backfill** of history from before this feature (start fresh; see below);
+- a company-settings edit screen: none exists today, so the `companySettingsChanged` type is reserved for when one is added;
+- scheduled or emailed reports;
+- collector-visible activity;
+- deleting or retention-trimming activity docs: they are immutable and kept like ledger records.
+
+**Risks & dependencies:**
+- **Package compatibility (verified 2026-11-30 with `flutter pub add --dry-run`):**
+  - `pdf` 3.13.x needs Dart ≥ 3.12, and we are on 3.11.5. **`pdf ^3.12.0` resolves**, downgrading the transitive `archive` 4.7.1 → 4.0.9 and `image` 4.13.1 → 4.11.0.
+  - **No maintained xlsx package resolves.** `excel` 4.0.6 needs `archive ^3` / `xml <7`. `excel_community` and `syncfusion_flutter_xlsio` need `xml ^7`, which is blocked by `flutter_native_splash` 2.4.7 (`xml ^6.6.1`; 2.4.8+ needs `meta 1.18`, above Flutter's pin).
+  - Syncfusion also needs a commercial licence above $1M revenue.
+  - **Decision:** a small in-house XLSX writer on `archive`. See Section 2.
+- **Fonts:** the bundled fonts are **variable** TTFs, which the `pdf` package does not interpolate. Static Inter Regular/SemiBold and Plus Jakarta Sans Bold instances (OFL) must be added for PDF only. The `₹` glyph must be verified in each.
+- **Batch ordering (memory):** the activity op must not depend on any other doc in the batch. It doesn't: its rules read only the member and company docs.
+- **Cost:** a 12-month report on a busy company can be tens of thousands of reads. The 366-day cap and the preview-then-export flow keep this bounded.
+- **Rules deploy:** the new rules and indexes must be deployed before the 9b on-device test. Without that, every action's batch is rejected at sync, because the activity doc is denied. **This makes the deploy order critical:** deploy the rules before shipping a build that writes activity.
+
+**Open questions for the user (with recommendations):**
+1. **Backfill or start fresh?**
+   - **Recommendation: start fresh.**
+   - The rules require `actorUid == auth.uid`, so a backfill would have to fake other members' authorship or weaken that rule. It would also cost one write per historical transaction.
+   - Reports already read the full ledger, so history is not lost. It is just not in the feed.
+   - The feed's end says "Activity is recorded from {date}. Use Reports for earlier loans and payments."
+2. **Local notification when new activity arrives?**
+   - **Recommendation: no, badge only for v1.**
+   - Android stops Firestore listeners when the app is backgrounded or killed. A notification would fire only sometimes, which reads as broken push.
+   - Revisit with an opt-in "notify me while the app is open" toggle if owners ask.
+3. **Report access for collectors.** Collectors can already read all company ledger data, because their dashboard needs it. "Owners only" for Reports is therefore a **UI and route gate**, and no rule can stop a collector's queries without breaking their own screens.
+   - **Recommendation:** accept this. The activity feed is the one place where the rules enforce owner-only.
+4. **Custom range cap.** **Recommendation:** 366 days per export, to bound reads and PDF size. Use several exports for longer periods.
+5. **Do onboarded loans count as "Disbursed" in a range?** **Recommendation:** count them only when their **original disbursement date** is inside the range, which is cash basis. They are always listed under "Loans created" when they were *entered* in the range, marked "Onboarded".
+6. **Company settings.** No company-edit screen exists today; the company name is set at registration. **Recommendation:** reserve the event type now, and add "Edit company name" (owner, with before → after) only if you want it in this release.
+
+**User answers to the open questions (final, 2026-11-30):**
+1. **Backfill:** start fresh, no backfill. Accepted as recommended.
+2. **Local notification:** none for activity in v1; badge only. Accepted as recommended.
+3. **Reports access:** gated in the app only (UI and route). Accepted. The activity feed remains the only rules-enforced owner-only read.
+4. **Custom range cap:** 366 days per export. The plan is approved.
+5. **Onboarded loans in Disbursed:** they count by their **original disbursement date** (cash basis). Accepted as recommended.
+6. **Company settings:** **add an owner-only "Edit company name" in this release.** The feed shows it as `companySettingsChanged`, with before → after for the name. This is now in scope, and the scope line that excluded a company-settings edit screen is superseded.
+   - **Write side (Sprint 9b):** one `WriteBatch` updates the company `name` and adds the activity doc. The rules require an owner, a non-empty `changes` list, and a company doc changed in the same batch. A name that is unchanged after trimming writes nothing.
+   - **UI (Sprint 9c):** an owner-only "Company name" row in Settings → Company opens an edit dialog. The name is validated at 2–80 characters. Collectors see the name read-only.
+   - Denormalised copies (`users/{uid}/memberships/{cid}.companyName`) are refreshed **only for the editor's own membership** in the same batch. Other members see the new name from the company doc. See Section 2, Task 31.
+
+*Added acceptance criteria (company name):*
+- [ ] An owner renames the company. The company doc and **exactly one** `companySettingsChanged` activity doc, with `changes: [{field: 'Company name', before, after}]`, land in one batch, including offline.
+- [ ] A collector cannot rename the company (rules), and a collector's `companySettingsChanged` activity doc is denied.
+- [ ] A rename to the same name after trimming writes nothing. A name shorter than 2 or longer than 80 characters is rejected in the UI and by the rules.
+- [ ] Every screen that shows the company name shows the new name after sync.
+
 ---
 
 ## 2. Technical Design
@@ -1155,6 +1366,330 @@ A disbursement reversal would add an entry that every metric must then ignore, a
 - Collectors stay denied, as before.
 
 
+### Addendum 2026-11-30: Recent activity & Reports (Technical Design)
+
+**Tech stack (unchanged):**
+- Flutter 3.41.9 / Dart 3.11.5;
+- Riverpod 3 code-gen, go_router 17;
+- `cloud_firestore` 7.1, offline persistence;
+- `share_plus` 13.3 is already a dependency.
+
+**New packages (verified with `flutter pub add --dry-run` on 2026-11-30):**
+- **`pdf: ^3.12.0`** for PDF.
+  - 3.13.x needs Dart ≥ 3.12, so it is not usable yet.
+  - 3.12.0 resolves cleanly. It downgrades the transitive `archive` 4.7.1 → 4.0.9 and `image` 4.13.1 → 4.11.0. `image` is only used by `tool/generate_brand_assets.dart`; re-run that once to confirm.
+  - No `printing` package: we share bytes, we don't print.
+- **`archive: ^4.0.9`** becomes a **direct** dependency for the in-house XLSX writer. It is already in the lock file.
+- **No xlsx package.**
+  - `excel` 4.0.6 needs `archive ^3.6.1` and `xml <7`.
+  - `excel_community` 2.x and `syncfusion_flutter_xlsio` 35.x need `xml ^7`. That is unsatisfiable while `flutter_native_splash` 2.4.7 pins `xml ^6.6.1`, and 2.4.8+ needs `meta ^1.18` above Flutter 3.41's pin.
+  - Syncfusion is also licence-gated.
+  - Revisit after a Flutter upgrade; the writer sits behind an interface, so a swap is one file.
+- **Fonts:** add static OFL instances for the PDF only under `assets/fonts/pdf/`: `Inter-Regular.ttf`, `Inter-SemiBold.ttf` and `PlusJakartaSans-Bold.ttf`.
+  - The `pdf` package can't select weights from the bundled variable TTFs.
+  - Amounts use Inter, which contains U+20B9 `₹`.
+  - A test asserts the glyph is present in each font used for amounts.
+- `share_plus` (existing): `SharePlus.instance.share(ShareParams(files: [XFile.fromData(bytes, mimeType:, name:)]))`. No `path_provider` needed.
+
+#### 1. Activity data model
+
+Collection `companies/{cid}/activity/{activityId}`:
+- the ID is a client `uuid v4`;
+- append-only;
+- written only in the same `WriteBatch` or `Transaction` as the action it records.
+
+| Field | Type | Notes |
+|---|---|---|
+| `type` | string (`ActivityType`, lowerCamel) | see the enum below |
+| `categories` | list<string>, 1–2 items | from `loans`, `money`, `borrowers`, `team`. The first item is the primary category, fixed per type. A closing payment is `['money','loans']`. Used by the `array-contains` filter. |
+| `actorUid` | string | `== request.auth.uid` (rules) |
+| `actorName` | string ≤ 80 | display name at write time, so it survives the member leaving |
+| `actorRole` | `owner` \| `collector` | the role at write time |
+| `occurredAt` | Timestamp | client time (`IstClock` → UTC). **The feed orders and filters by this field.** |
+| `recordedAt` | Timestamp | `serverTimestamp()` (rules: `== request.time`). **The unread badge compares on this field**, so an action done offline and synced later still counts as new. |
+| `deviceId` | string | same as transactions |
+| `subjectKind` | `contract` \| `borrower` \| `installment` \| `member` \| `invite` \| `company` | what the entry links to |
+| `subjectId` | string | contract, borrower, member uid or invite code |
+| `subjectLabel` | string ≤ 80 | for example "Loan #24 · Meena S." or "Suresh (collector)". Precomputed, so the feed never joins. |
+| `contractId?`, `borrowerId?`, `loanNo?` | string / string / int | deep links |
+| `amountPaise?` | int ≥ 0 | the headline amount: payment, reversal, waiver, net disbursed, settled |
+| `mode?` | `upi` \| `cash` \| `bank` | for payments and reversals |
+| `reason?` | string, 1–200 after trim | cancel, reversal, waiver, opening-balance reversal |
+| `changes?` | list ≤ 12 of `{field: string ≤ 32, before: string? ≤ 120, after: string? ≤ 120}` | edits only. Values are **display strings**, pre-formatted (`+91 98450 12890`, `₹2,500`, `09 Dec 2026`). Truncated client-side with "…". |
+| `meta?` | map ≤ 12 keys, scalar values | type-specific extras, for example:<br>- `{newContractId, newLoanNo, netCashPaise, settledPaise}` for a rollover;<br>- `{paymentCount, onboardedTotalPaise}` for onboarding;<br>- `{closesLoan: true}`;<br>- `{fromDate, toDate}` for a reschedule;<br>- `{role}` for a member event;<br>- `{origin: 'onboarded'}` for a cancel |
+| `schemaVersion` | int | `1` |
+
+Typical size is 0.4–1.5 KB. Pure Dart freezed model `domain/models/activity_event.dart`, with enums `ActivityType` and `ActivityCategory` and `ActivityChange`.
+
+**`ActivityType` enum**, grouped by primary category. "Who" means the rules require it.
+
+| Category | Type | Who | Written by |
+|---|---|---|---|
+| loans | `loanCreated` | owner | `ContractRepository.createContract` |
+| loans | `loanOnboarded` | owner | `onboardContract`, in batch 1 only |
+| loans | `loanRolledOver` | owner | `RolloverRepository.rollover` (categories `['loans','money']`) |
+| loans | `loanCancelled` | owner | `cancelLoan` and `cancelOnboardedLoan`, with `meta.origin` |
+| money | `paymentRecorded` | member | `recordPayment`. `meta.closesLoan` is set, and categories gain `'loans'`, when the payment closes the loan. That is the "loan closed" event. |
+| money | `paymentReversed` | owner | `reversePayment` |
+| money | `waiverRecorded` | owner | `closeWithWaiver` (categories `['money','loans']`, closes the loan) |
+| money | `openingBalanceReversed` | owner | `reverseOpeningBalance` |
+| money | `onboardingRepaired` | owner | `addOnboardingPayment` |
+| borrowers | `borrowerAdded` | owner | `BorrowerRepository.createBorrower` |
+| borrowers | `borrowerEdited` | owner | `updateBorrower`, with `changes` |
+| borrowers | `borrowerArchived` | owner | `archiveBorrower` |
+| borrowers | `installmentRescheduled` | member | `ContractRepository.reschedule`, with `changes` (due date) and the amount |
+| team | `companyCreated` | creator | `CompanyRepository.registerCompany`. This is the feed's first entry. |
+| team | `memberJoined` | self | `InviteRepository.accept`, inside its transaction |
+| team | `memberRoleChanged` | owner | `MembersRepository.changeRole`, with `changes` (role) |
+| team | `memberRemoved` | owner | `removeMember` |
+| team | `memberLeft` | self | `AccountRepository.commitExit`, for `leave` / `leaveOwner` only |
+| team | `inviteSent` | owner | `createInvite` / `resendInvite` (`meta.resend`) |
+| team | `inviteRevoked` | owner | `revokeInvite`. Not written by resend's internal revoke: one action, one doc. |
+| team | `companySettingsChanged` | owner | `CompanyRepository.renameCompany` (Task 31, added 2026-11-30), with `changes` (company name). Other company settings reuse this type later. |
+
+**Builder (pure, `lib/domain/activity/activity_builder.dart`).** One factory per type takes the domain objects and returns `ActivityEvent`, for example `ActivityBuilder.paymentRecorded(contract, tx, closes, actor, now)`.
+
+`borrowerDiff(before, after)` returns `List<ActivityChange>`:
+- it compares name, phone (formatted), locality and notes;
+- `null` and blank count as equal;
+- it truncates to 120 characters;
+- an empty diff means no activity and, as before, no-op save behaviour.
+
+Formatting goes through `inr_format` and `civil_date`. This keeps every summary string unit-testable with 100% branch coverage.
+
+**Writer (`lib/core/firebase/activity_writer.dart`).** It is the only place that serialises `ActivityEvent`, using `FieldValue.serverTimestamp()` for `recordedAt`:
+- `addTo(WriteBatch b, cid, ActivityEvent e)`;
+- `addToTx(Transaction tx, …)`;
+- `asOp(cid, e) → BatchOp`, for `ChunkedBatch.primary` and the balanced-chunk planners.
+
+The repositories receive it by constructor injection (Riverpod provider), the same way they receive `_refs`.
+
+#### 2. Write-path changes per existing flow (cost and feasibility)
+
+| Flow (file) | Today | Change | Max ops after | Notes |
+|---|---|---|---|---|
+| Create loan (`contract_repository.createContract`) | 1 batch: contract + ≤ 366 inst + disb + company `nextLoanNo` = ≤ 369 | `ActivityWriter.addTo(batch)` | **370** | |
+| Onboard (`onboardContract` → `plan.firstBatch`) | balanced chunk 1 ≤ 450 | pass `limit: batchLimit - 1` (reserve) and add the activity op in batch 1 | ≤ 450 | One summary doc with `meta.paymentCount` / `onboardedTotalPaise`. **`resumeOnboarding` batches write nothing.** |
+| Onboarding repair (`addOnboardingPayment`) | ChunkedBatch primary 2 | `primary(asOp)` | +1 | `onboardingRepaired` |
+| Payment (`recordPayment`) | primary 2 + spill flips | `primary(asOp)` | primary 3 | Collector allowed. `closesLoan` comes from the existing `closes`. |
+| Reversal (`reversePayment`) | primary 2 (+ spill) | `primary(asOp)` | +1 | reason |
+| Waiver (`closeWithWaiver`) | primary 3 + spill | `primary(asOp)` | +1 | |
+| Opening-balance reversal (`reverseOpeningBalance`) | balanced chunks | reserve 1 in batch 1 | ≤ 450 | |
+| Cancel loan (`cancelLoan`) | ChunkedBatch, status in batch 1 + spill flips | `primary(asOp)` next to the status | 368 + 1 | |
+| Cancel onboarded (`cancelOnboardedLoan`) | reversal batches, then a tail with the status first | append the activity op **directly after the status op** in `tail`, so it lands in the same batch. **Not written when `finishing`** (a retry of an earlier cancel). | ≤ limit | `onboardingChunks(tail, maxItems: batchLimit)` must see the extra op. Test that the status and the activity share one batch. |
+| Rollover (`rollover_repository.rollover`) | primary ≤ 371 + spill | `primary(asOp)` | **372** | |
+| Reschedule (`reschedule`) | 3 | `addTo` | 4 | Collector allowed |
+| Borrower add / edit / archive (`borrower_repository`) | single `set` / `update` | **convert to a 2-op `WriteBatch`** (same `_commit` / `WriteOutcome` semantics) | 2 | `updateBorrower` gains a `Borrower before` parameter, which the form already holds, for the diff |
+| Invite create / resend / revoke (`invite_repository`) | single `set` / `update` (resend = revoke + create) | convert to a batch; resend writes **one** `inviteSent{resend}` in the create batch | 2–3 | |
+| Invite accept (`invite_repository.accept`) | `runTransaction` (online-only, allowed) | `tx.set(activity)` via `addToTx` | +1 | Rules: `memberAfter`, not a member before |
+| Role change / remove (`members_repository`) | batch 3 / 2–3 | `addTo` | 4 / 4 | |
+| Register company (`company_repository.registerCompany`) | batch 4 | `addTo` (`companyCreated`) | 5 | |
+| Account deletion (`account_repository.commitExit`) | 1 batch over all companies | one `memberLeft` per `leave` / `leaveOwner` company. **None** for `close` (nobody can read a closed company) or `stale`. | + number of companies left | |
+| Company name (`company_repository.renameCompany`, **new**, Task 31) | none | 1 batch: company `update` + own membership `companyName` + `addTo` (`companySettingsChanged`) | 3 | No write when the trimmed name is unchanged |
+| `user_settings` writes (MPIN prefs, active company, `lastSeenActivityAt`) | — | none | — | |
+
+**Batch ordering (memory: firestore-batch-ordering).** The activity doc is independent. Its rules read only `members/{uid}` and `companies/{cid}`, which every ledger batch already reads, so they are cached. It never uses `getAfter` on a doc created in an earlier batch. It is always placed in the batch that carries the action's **commit point**:
+- the contract create;
+- the status flip;
+- the transaction doc.
+
+So it can't be denied by queue order, and it can't exist without its action. Rules-evaluation budget: at most 2 extra distinct docs per batch (`existsAfter` member and `getAfter` company, only on the join/create/leave branches). That is within the 20-call batch limit.
+
+#### 3. Rules delta (`firebase/firestore.rules`)
+
+```
+match /activity/{activityId} {
+  function activityTypes() { return [...21 types...]; }
+  function anyMemberTypes() { return ['paymentRecorded', 'installmentRescheduled']; }
+  function primaryCategory(t) { return {'loanCreated':'loans', /* … one entry per type … */}[t]; }
+  function validActivity(d) {
+    return d.keys().hasOnly(['type','categories','actorUid','actorName','actorRole','occurredAt',
+             'recordedAt','deviceId','subjectKind','subjectId','subjectLabel','contractId','borrowerId',
+             'loanNo','amountPaise','mode','reason','changes','meta','schemaVersion'])
+        && d.type in activityTypes()
+        && d.categories is list && d.categories.size() >= 1 && d.categories.size() <= 2
+        && d.categories[0] == primaryCategory(d.type)
+        && d.categories.hasOnly(['loans','money','borrowers','team'])
+        && d.actorUid == request.auth.uid
+        && d.recordedAt == request.time
+        && d.occurredAt is timestamp
+        && d.actorName is string && d.actorName.size() <= 80
+        && d.actorRole in roles()
+        && d.subjectLabel is string && d.subjectLabel.size() <= 80
+        && (d.get('amountPaise', 0) is int && d.get('amountPaise', 0) >= 0)
+        && (d.get('reason', null) == null
+            || (d.reason is string && d.reason.trim().size() > 0 && d.reason.size() <= 200))
+        && (d.get('changes', null) == null || (d.changes is list && d.changes.size() <= 12))
+        && (d.get('meta', null) == null || (d.meta is map && d.meta.size() <= 12));
+  }
+  // Owners only: collectors can never read the feed (get or list).
+  allow read: if owner(cid);
+  allow create: if validActivity(request.resource.data) && (
+       (request.resource.data.type in anyMemberTypes() && member(cid))
+    || (request.resource.data.type == 'companyCreated'
+          && !exists(companyPath(cid)) && memberAfter(cid))
+    || (request.resource.data.type == 'memberJoined'
+          && !exists(memberPath(cid, request.auth.uid)) && memberAfter(cid))
+    || (request.resource.data.type == 'memberLeft'
+          && member(cid) && !existsAfter(memberPath(cid, request.auth.uid)))
+    || (!(request.resource.data.type in anyMemberTypes().concat(['companyCreated','memberJoined','memberLeft']))
+          && owner(cid))
+  );
+  allow update, delete: if false;
+}
+```
+
+- `actorRole` is checked loosely; the type gate above is the real check. The per-item lengths of `changes` cannot be iterated in rules. The client truncates them, and the list-size cap bounds the doc.
+- **`user_settings/{uid}`:** unchanged (`isSelf` read/write). New field **`lastSeenActivityAt: map<cid, Timestamp>`**. It is per company because `user_settings` is per user. Written with `SetOptions(merge: true)` and `{'lastSeenActivityAt.$cid': serverTimestamp()}`.
+- **Collections read by reports:** unchanged. Collectors already read the company's ledger, so the Reports owner gate is UI and route only (BA open question 3).
+- **Deploy order:** deploy the rules and indexes **before** installing a 9b build. An old rule set denies the activity doc, and with it the whole batch.
+
+**Rules tests** (`firebase/test/sprint9b_activity.test.js` plus a tester file):
+- every type × {owner, collector, non-member, other company} for create;
+- get and list as owner (allowed) and collector (denied);
+- update and delete denied;
+- forged `actorUid` and forged `recordedAt` denied;
+- `categories[0]` mismatch denied;
+- a 201-character reason denied;
+- 13 changes denied;
+- `memberJoined` inside an invite-accept transaction;
+- `companyCreated` inside the register batch;
+- `memberLeft` inside the account-exit batch;
+- full-size batches: a 370-op create and a 450-op onboarding batch 1 including the activity doc.
+
+#### 4. Indexes (`firebase/firestore.indexes.json`, add 3)
+
+Feed queries are always under `companies/{cid}/activity`, ordered `occurredAt DESC`, `limit 30`, paginated with `startAfterDocument`. The optional date filter is a range on `occurredAt`.
+1. `activity`: `categories` CONTAINS + `occurredAt` DESC (category filter)
+2. `activity`: `actorUid` ASC + `occurredAt` DESC (person filter)
+3. `activity`: `categories` CONTAINS + `actorUid` ASC + `occurredAt` DESC (both filters)
+
+No index is needed for:
+- the unfiltered feed (single field);
+- the badge query (`where recordedAt > lastSeen orderBy recordedAt limit 100`, single field).
+
+**Reports need no composite index**, because every report query is a single-field range or equality (see §6).
+
+#### 5. Activity read side (application + presentation)
+
+- `features/activity/data/activity_repository.dart`:
+  - `watchPage(cid, filter, {startAfter})`, which returns `ActivityPage`;
+  - `watchUnread(cid, uid, lastSeen)`, a live query that counts docs with `actorUid != uid`, capped at 99+;
+  - `markSeen(uid, cid)`.
+- `features/activity/application/activity_providers.dart`:
+  - `activityFeedProvider(filter)`: a Notifier that accumulates pages and groups them by IST day via `ist_clock`;
+  - `unreadActivityCountProvider`: returns 0 and opens **no listener** unless `currentRoleProvider == owner`;
+  - `activityFilterProvider`.
+- **Unread rules:**
+  - `lastSeen == null` means the badge counts only the last 7 days, so the first install doesn't show 99+.
+  - Entries by this owner never count.
+  - Opening `/activity` calls `markSeen` once.
+- **Push:** none (no Functions). The badge updates when another owner's app syncs and this device's listener receives the doc. While the app runs, that is within seconds online.
+  - **No local notification** in v1: Android stops the listener in the background, so it would be unreliable. This is BA open question 2.
+- **UI:**
+  - `ActivityBell` (core widget, a 48 dp `IconButton` with a badge pill, `Semantics(label: 'Activity, 12 unread')`): in the Dashboard header (compact) and at the top of the `NavigationRail` (medium and expanded), owners only.
+  - `/activity` route (owner guard like `/contracts/onboard`), `ActivityScreen` via `ListDetailLayout` (40/60 on expanded):
+    - `ActivityFilterBar` (category chips, date chip, person chip);
+    - `ActivityDayHeader`;
+    - `ActivityTile`: avatar initials, per-type icon and label, summary, tabular time, unread dot, "Recorded offline · synced HH:mm" pill when `recordedAt − occurredAt > 5 min`;
+    - `ActivityDetailPane`: a before/after table (`ActivityChangesTable`), the reason, and "Open loan / borrower" links.
+  - All colours come from tokens:
+    - icon tint: navy for neutral, sage for money in, terracotta for cancel/reversal, amber for reschedule;
+    - every tint is paired with an icon and a text label.
+  - End-of-feed note: "Activity is recorded from {oldest date}. Use Reports for earlier loans and payments."
+- **Backfill:** **none**. Start fresh (BA open question 1).
+
+#### 6. Reports: data and generation
+
+`features/reports/`:
+- `data/report_repository.dart`: server-first queries (`GetOptions(source: Source.server)`). On `unavailable` / offline it falls back to `Source.cache` and sets `ReportData.complete = false`.
+  - **Q1** `transactions` where `paidOn >= from && paidOn <= to`: civil-date strings, single-field range, includes inactive transactions.
+  - **Q2** `contracts` where `createdAt >= from00:00 IST && < (to+1)00:00 IST`: loans entered in range (new, onboarded, rollover-created).
+  - **Q3** `contracts` where `status == 'cancelled'`, then filtered by `closedAt` in range on the client. Cancellations are few, so this is cheap.
+  - Contracts referenced by Q1 but missing from Q2/Q3 (for old-loan numbers and borrower names): use the denormalised `loanNo` / `borrowerName` already on each transaction, so there are no extra reads.
+- `domain/reports/report_builder.dart` (pure, 100% branch coverage): `buildReport(ReportData, ReportRange, sections) → ReportModel`.
+  - **Collections:** Σ `payment` − Σ `reversal` (by `mode`, which reversals copy), grouped by mode and by day. Onboarding-origin cash dated in range is included and counted separately. `rolloverSettlement` and `waiver` are excluded and listed separately.
+  - **Disbursed:** Σ `disbursement` tx in range, excluding contracts in the cancelled set. A rollover's disbursement is its net cash.
+  - **Loans created:** Q2 rows, split into new / onboarded / rollover-created; cancelled ones are flagged and excluded from totals.
+  - **Rollovers:** `rolloverSettlement` tx in range, giving old #, new # (`relatedContractId`), settled amount and net cash.
+  - **Cancelled:** Q3 in range, with reason, `cancelledByName` and date.
+  - **Overdue snapshot (optional):** taken from the existing `portfolioProvider` / `overdue_tracker`, as of today. Labelled as a snapshot, not a range figure.
+  - All amounts are `Money`.
+- `data/pdf_report_renderer.dart` (`pdf` `MultiPage`, A4):
+  - built in `compute()` (an isolate), so a 3,000-row month never janks;
+  - fonts loaded from `assets/fonts/pdf/`;
+  - header: brand mark, company, range, "Generated {IST} by {name}";
+  - summary grid;
+  - one table per section;
+  - footer "Page x of y" and "Amounts in Indian rupees. Dates in IST.";
+  - when `complete == false`: a banner reading "Offline: may be incomplete".
+  - Collections in the PDF are **by mode and by day**. Itemised rows go to Excel only, which keeps the PDF short.
+- `core/export/xlsx_writer.dart` (in-house, about 250 lines): a minimal SpreadsheetML zip built with `archive`.
+  - Parts: `[Content_Types].xml`, `_rels/.rels`, `xl/workbook.xml`, `xl/_rels/workbook.xml.rels`, `xl/styles.xml`, and one `xl/worksheets/sheetN.xml` per sheet.
+  - Inline strings (`t="inlineStr"`), so no shared-strings table is needed. XML escaping is applied.
+  - Cell types: numeric, date (serial number + date style) and bold header.
+  - Indian-grouped rupee format: `[>=10000000]"₹"##\,##\,##\,##0.00;[>=100000]"₹"##\,##\,##0.00;"₹"##,##0.00`.
+  - Frozen header row and column widths.
+  - Sheets: Summary, Loans created, Disbursements, Collections (itemised: date, loan #, borrower, type, mode, amount, recorded by), Rollovers, Cancelled, and Overdue (optional).
+  - **Tests:** unzip the output, parse it with `package:xml` (already transitive; dev-only use), and assert the cell values. Opening in Excel, Google Sheets and WPS is a manual device check.
+- `application/report_providers.dart`:
+  - `reportRangeProvider`: This month, Last month or Custom, computed from `today` (IST), with a 366-day cap;
+  - `reportSectionsProvider`;
+  - `reportPreviewProvider`: a `FutureProvider` that runs the queries once per range;
+  - `exportReport(format)`, which renders and then shares via `share_plus`. The share sheet is the only exit; nothing is uploaded.
+- `presentation/screens/reports_screen.dart`:
+  - range card (`SegmentedToggle` + two `DateField`s);
+  - sections card (switch rows);
+  - preview card (KPI tiles, the mode breakdown as **labelled rows**, never a stacked bar, a separate cancelled row);
+  - sticky footer with "Export PDF" (primary) and "Export Excel" (secondary);
+  - offline banner.
+  - Expanded layout: two columns (controls 5 / preview 7).
+  - Routes: `/reports`, owner guard. Entry points: a Settings tile "Reports" (owner) and the tablet rail overflow.
+- **Cost:** reads ≈ transactions in range + contracts created in range + all cancelled contracts. The preview's result is reused for export, so there is no second fetch.
+
+#### 7. Content updates
+
+Owner: `kani-orchestrator:role-ui-team`. Text only; no app logic.
+- `docs/play-publishing-checklist.md`:
+  - §4: add two full-description bullets. "Activity: owners see who recorded, edited, reversed or cancelled what, with before and after values." "Reports: export any period as PDF or Excel and share it."
+  - §8a: add **App activity → Other actions** (collected, not shared, App functionality), and remove "app activity" from "Not collected".
+  - §4 graphics: add Activity and Reports screenshots.
+  - Deploy step: rules and indexes before the build.
+- `firebase/hosting/public/privacy/index.html` **and** `legal_screen.dart` `privacySections` (kept identical; there is no parity test today, so Task 30 adds one that compares the section headings):
+  - "What we collect": a log of actions inside a company (who, what, when, before/after for edits), visible to that company's owners.
+  - "Sharing": reports are generated on your phone and shared only where you choose.
+  - "Retention": activity entries are kept like other company records; after account deletion your past entries remain, shown with your name.
+  - Bump the "Last updated" date.
+
+#### 8. Stitch designs (project `7509627548686012595`, design system `assets/e7fe6426707748c689e5ea7af2b5e6bb`)
+
+| Design | Screen ID | Notes for implementation |
+|---|---|---|
+| (a) Dashboard header bell + unread badge (phone) | `14e75abb14384182a2cd737d04efeccc`, "Executive Dashboard (Header Bell & Unread State)" | 48 dp ghost bell + navy count pill with a white ring, next to "+ New loan". Caption under the header: "12 new since you last looked · updates when the app syncs". Implement the caption as a one-time hint, not a permanent banner. |
+| (b) Activity feed: tablet 40/60 split | `1e7b948e73c748919dd1e7c751c8eb00`, "T6. Recent Activity (Tablet)" | Rail bell with a badge, filter bar, day-grouped list, detail pane with a Field / Before / After table, "Open borrower" |
+| (b) Activity feed: phone | **ID not returned**: Stitch timed out twice. A third call reported the screen exists ("Recent activity"), but `list_screens` did not list it yet. **Action:** copy its ID from the Stitch canvas into this row before Sprint 9c. Until then, the tablet screen's left pane plus Section 1's criteria are the phone spec. | Chips row, day headers, rows with avatar + type badge, inline before → after inset, "Recorded offline" pill, "Load older activity" |
+| (c) Reports builder (phone) | `bd37dec3c0cb498889aeef60cb02c867`, "Reports" | Range segmented control + From/To fields, section switches, preview tiles, sticky Export PDF / Export Excel, offline banner |
+| (d) PDF report page (A4) | `19dceed28fee4d53b3d4463b8331cb24`, "Monthly Ledger Activity Report (A4 Printable)" | Header band, 3×2 summary boxes, Collections-by-mode table, Loans created table, Cancelled table, footer |
+
+**Mock copy that must not be reproduced:**
+- The PDF mock labels the cancelled box "Voided before payout / No funds disbursed". That is wrong, because a cancelled loan may have been disbursed. Use "Cancelled · {n} loan(s)" plus the reason.
+- The Reports mock's "Refinanced into new terms" and "Estimated 2 pages" badge are not needed.
+- Stitch's status palette is `#DC2626`. Overdue and destructive use `AppColors.overdue` `#C2410C`, per CLAUDE.md.
+
+#### 9. Assignable tasks (next free number: 23)
+
+| # | Task | Owner (skill) | Depends on |
+|---|---|---|---|
+| 23 | **Activity domain + writer.**<br>- `domain/models/activity_event.dart` (freezed, with `ActivityType` / `ActivityCategory` / `ActivityChange`, lowercase-camel JSON);<br>- `domain/activity/activity_builder.dart`: one factory per type, `borrowerDiff`, truncation, and summary strings via `inr_format` / `civil_date`;<br>- `core/firebase/activity_writer.dart` (`addTo` / `addToTx` / `asOp`);<br>- `FirestorePaths.activity(cid)` / `activityDoc`;<br>- `UserSettings.lastSeenActivityAt` (map) + `UserSettingsRepository.markActivitySeen`.<br>Tests: 100% branch on the builder and diff, and JSON round-trips. | `kani-orchestrator:role-ui-team` | none |
+| 24 | **Rules + indexes + rules tests:**<br>- `match /activity/{id}` exactly as in §3;<br>- the 3 composite indexes in §4;<br>- `sprint9b_activity.test.js` and `tester_s9b.test.js` (the matrix in §3, including the full-size 370- and 450-op batches with activity).<br>Deploy: rules + indexes to `microfinance-loan-mgr` before the 9b device test. | `kani-orchestrator:role-database-admin` | Task 23 (field names) |
+| 25 | **Write-path integration in every flow in the §2 table.**<br>- Add the activity op to each batch or transaction;<br>- reserve 1 op in onboarding batch 1 and opening-balance batch 1;<br>- put the activity doc beside the status in the cancel-onboarded tail;<br>- write nothing from the resumer or on `finishing`;<br>- convert borrower create/edit/archive and invite create/resend/revoke to batches;<br>- add `before` to `updateBorrower`, with no write when the diff is empty;<br>- one `memberLeft` per company left at account deletion;<br>- `companyCreated` at register.<br>Tests (`fake_cloud_firestore`): per flow, **exactly one** activity doc, sharing a commit with the action (`batch count` / same chunk), correct type, categories, amount, reason and changes; resume and flip chunks write none; largest batches ≤ 450. | `kani-orchestrator:role-ui-team` | Task 23 |
+| 26 | **Activity UI:**<br>- `ActivityRepository`;<br>- `activityFeedProvider` (pagination 30, filters, IST day grouping);<br>- `unreadActivityCountProvider` (owner-only listener, 99+, 7-day default, own entries excluded);<br>- `ActivityBell` in the Dashboard header and the rail;<br>- `/activity` owner-guarded route;<br>- `ActivityScreen` (phone list → detail; expanded `ListDetailLayout` 40/60);<br>- `ActivityFilterBar` / `ActivityTile` / `ActivityDetailPane` / `ActivityChangesTable`;<br>- `markSeen` on open and "Mark all read";<br>- the offline-synced pill;<br>- the end-of-feed note.<br>Widget tests at compact and expanded widths and at 1.3× text scale: collector sees no bell and is redirected; filters combine; before → after rendering; badge clears on open. | `kani-orchestrator:role-ui-team` | Tasks 23, 24 (deployed), 25 |
+| 27 | **Report data + domain:**<br>- `ReportRepository` (Q1–Q3, server-first, cache fallback with `complete=false`);<br>- `domain/reports/report_builder.dart` + `ReportModel` (all §6 rules);<br>- `reportRangeProvider` (this / last / custom, 366-day cap, IST) and `reportPreviewProvider`.<br>Tests (pure + `fake_cloud_firestore`): reversals netted by mode; onboarding cash in range; settlements and waivers excluded from cash; cancelled excluded from disbursed and created totals; rollover net cash; month boundaries in IST; offline fallback flag. | `kani-orchestrator:role-ui-team` | none (independent of 23–26) |
+| 28 | **Exporters:**<br>- add `pdf: ^3.12.0` and `archive: ^4.0.9` (direct), and re-verify `tool/generate_brand_assets.dart`;<br>- static PDF fonts in `assets/fonts/pdf/` + a `₹`-glyph test;<br>- `pdf_report_renderer.dart` (MultiPage in `compute`, layout per Stitch `19dceed2…`);<br>- `core/export/xlsx_writer.dart` + `xlsx_report_renderer.dart` (the sheets in §6, numeric rupee cells with the Indian format, date cells, frozen header).<br>Tests: XLSX unzip + XML parse; cell values equal the `ReportModel`; the PDF builds with the expected page count for 0 / 1 / 3,000 rows; totals in PDF == XLSX == preview. | `kani-orchestrator:role-ui-team` | Task 27 |
+| 29 | **Reports screen + share:**<br>- `/reports` owner route, a Settings "Reports" tile and a rail entry;<br>- `ReportsScreen` per Stitch `bd37dec3…` (range card, section switches, preview tiles with labelled mode rows, offline banner, sticky export footer; expanded 5/7);<br>- export → `share_plus` `XFile.fromData` with `NordicLedger_<company>_<from>_<to>.pdf|xlsx`;<br>- progress and error states.<br>Widget tests at compact and expanded widths and at 1.3×: collector redirected; custom range validation; preview equals the builder output; export invokes share with the correct MIME types. | `kani-orchestrator:role-ui-team` | Tasks 27, 28 |
+| 30 | **Content:**<br>- `docs/play-publishing-checklist.md` §4 / §8a / screenshots / deploy-order note;<br>- `firebase/hosting/public/privacy/index.html` + `legal_screen.dart` `privacySections` (identical, "Last updated" 2026-11-30 or the ship date);<br>- confirm there is no mock-error copy;<br>- CLAUDE.md: add the activity rule ("every user action writes one `activity` doc in the same batch, via `ActivityWriter`").<br>Test: a **new** parity test checks that the `privacySections` headings equal the hosted page's `<h2>` headings. | `kani-orchestrator:role-ui-team` | Tasks 26, 29 (final wording) |
+| 31 | **Edit company name (owner) — added 2026-11-30 (BA open question 6).**<br>**Write path (Sprint 9b, so the 9b rules deploy covers it):**<br>- `CompanyRepository.renameCompany(cid, before, after, actor)`: one `WriteBatch` holding the company `update({name, nameLower})`, the editor's own `users/{uid}/memberships/{cid}` `companyName` update, and `ActivityWriter.addTo` with `ActivityBuilder.companyRenamed` → type `companySettingsChanged`, categories `['team']`, `subjectKind: company`, `changes: [{field: 'Company name', before, after}]`;<br>- the name is trimmed, and a no-op when unchanged (no write);<br>- rules: `companySettingsChanged` is owner-only, needs `changes` of size 1–12, and needs `getAfter(company) != get(company)` (the company changed in the same batch). The company `update` rule is unchanged: owner only, name 2–80.<br>**UI (Sprint 9c):** an owner-only "Company name" row in Settings → Company, an edit dialog (2–80 characters, same-name disables Save), and read-only for collectors.<br>Tests: the builder; the repository writes exactly one activity doc in the same batch, and none for a no-op; rules for owner allowed, collector denied, and an activity without the company change denied; a widget test for the dialog. | `kani-orchestrator:role-ui-team` | Task 23 (write path); Task 26 (UI) |
+
 ---
 
 ## 3. Sprint Plan
@@ -1175,8 +1710,12 @@ A disbursement reversal would add an entry that every metric must then ignore, a
 | 7c | 21 Onboard existing loan screen, entry points, preview, labels · 22 Regression on onboarded loans — added 2026-11-24 | `kani-orchestrator:role-ui-team` | 7b | passed | On a device, as owner, onboard a weekly loan disbursed 3 months ago with an opening total, and a daily loan with itemised past payments, both while offline. The "As of today" preview matches the saved contract. Unpaid past installments show overdue with days late and auto-extend. The past cash appears on its own dates in Total collected, the chart and the calendar, without changing Received today. A collector cannot see or open onboarding. Reversing an onboarding payment corrects its original date. |
 | 8 | 15 Settings & notifications · 16 Responsive pass | `kani-orchestrator:role-ui-team` | 7, 7c | passed | Settings works end to end (notification prefs, MPIN change, sign out, delete account). Digest, overdue and per-installment local notifications fire and deep-link correctly. Every screen adapts correctly on phone and tablet widths. |
 | 9 | 17 Release & Play readiness | `kani-orchestrator:role-ui-team` | 8 | in-progress | A signed release `.aab` builds with the launcher icon and splash, Google sign-in works in the release build, and the Play publishing checklist is ready for internal-testing upload. |
+| 9b | 23 Activity domain + writer · 24 Activity rules, indexes and rules tests · 25 Activity write path in every flow (added 2026-11-30) · plus the Task 31 company-name write path and rules (no UI), so the 9b rules deploy covers it | `kani-orchestrator:role-ui-team`, `kani-orchestrator:role-database-admin` | 9 | awaiting human verification | Deploy the rules and indexes first. Then, on a device and with no new UI, every action writes exactly one correct `activity` doc, visible in the Firebase console: create, onboard, pay (incl. a closing payment), reverse, waive, reschedule, roll over, cancel, borrower add/edit (before → after), invite send/revoke, accept, role change and remove. An offline payment syncs together with its activity doc. The emulator rules tests show a collector can create but not read activity, and that docs are immutable. |
+| 9c | 26 Activity UI: bell, unread badge, Activity screen phone + tablet, filters, pagination · 31 Edit company name, owner UI (added 2026-11-30; its write path and rules ship in 9b). User decision 2026-12-01: the company switcher must read the live company doc name, so other members see a rename after sync | `kani-orchestrator:role-ui-team` | 9b | pending | Owner A renames the company in Settings, and both devices show the new name. With two owners on two devices, owner B records a payment and edits a borrower. Owner A's bell shows the unread count after sync. The Activity screen lists both entries under Today, with before → after for the edit. The category, date and person filters and "Load older" work. Opening the screen clears the badge. A collector sees no bell and cannot open `/activity`. The tablet shows the 40/60 split. |
+| 9d | 27 Report data + domain · 28 PDF and XLSX exporters · 29 Reports screen + share (added 2026-11-30) | `kani-orchestrator:role-ui-team` | 9 | pending | On a device, as owner:<br>- pick This month, Last month or a custom range;<br>- the preview totals match the dashboard for the same data (new vs onboarded loans, disbursed, collections by mode net of reversals, rollovers, cancellations with reason);<br>- Export PDF and Export Excel each open the Android share sheet;<br>- the PDF shows `₹` with Indian grouping, and the .xlsx opens in Sheets with numeric rupee cells and the same totals;<br>- offline shows the "may be incomplete" banner;<br>- a collector cannot reach Reports. |
+| 9e | 30 Content: Play listing, privacy policy (hosted + in-app), checklist Data safety · 17 (closing step) Release rebuild + internal-testing upload (added 2026-11-30) | `kani-orchestrator:role-ui-team` | 9c, 9d | pending | The checklist and the privacy policy (web page and in-app Legal screen, identical headings) describe the activity log and the reports, and the Data safety table lists App activity. The rules, indexes and hosting are deployed. A signed release `.aab` that includes both features builds and is ready for the internal-testing upload. |
 
-**Total sprints:** 9 (originally) + 7b and 7c (added 2026-11-24) = 11
+**Total sprints:** 9 (originally) + 7b and 7c (added 2026-11-24) + 9b, 9c, 9d and 9e (added 2026-11-30) = 15
 
 **Testing Strategy:** per-sprint
 
@@ -1190,6 +1729,19 @@ A disbursement reversal would add an entry that every metric must then ignore, a
   - **7c** pairs the screen with the regression tests, so the on-device goal is checked against proven metrics.
   - **Sprint 8 dependency:** Sprint 8 now depends on 7c.
   - **Deploy:** the rules must be deployed (`firebase deploy --only firestore:rules`) before 7c's on-device test. Without that, the onboarding batches are rejected at sync.
+- **Recent activity & Reports (added 2026-11-30).**
+  - **Placement and naming:**
+    - Eight tasks (23–30) with a cap of 3 per sprint gives four sprints, named **9b–9e** so that Sprint 9's number and its Section 4 log stay put.
+    - Sprint 9 (Task 17 release prep) stays in progress for its remaining device checks.
+    - The **final Play upload moves to 9e**, so the shipped build contains both features and the updated policy.
+  - **9b (write side)** holds the domain, rules and every flow's write. It mirrors 7b: it is verifiable without new UI (Firebase console plus emulator tests).
+    - It goes first because each later activity entry depends on it.
+    - **Deploy the rules and indexes before installing the 9b build.** An old rule set denies the new activity doc, and with it the whole batch.
+    - Inside 9b, Task 23 lands first; Tasks 24 and 25 can then run in parallel, since both need only the field names.
+  - **9c (Activity UI)** was a single task, so the on-device check with two owners stays focused. On 2026-11-30 it gained **Task 31's UI** (Edit company name), which makes two tasks, within the 3-task cap. Task 31's write path and rules moved into 9b, so the single 9b rules deploy covers them and 9c needs no second deploy.
+  - **9d (Reports)** has no dependency on 9b or 9c: Task 27 reads only existing collections. It can run in parallel with 9b/9c if capacity allows; otherwise it runs after 9c.
+  - **9e** pairs the content update (Task 30) with the closing release step of Task 17, because the policy wording must describe the finished features and must be live before upload.
+  - **Phone Activity Stitch ID:** copy it from the Stitch canvas into the Section 2 design table before 9c starts (see Section 2 §8).
 
 ---
 
@@ -3833,7 +4385,249 @@ Verification:
 - Delete protection enabled.
 - The project was already on Blaze.
 - Restore steps are in `docs/play-publishing-checklist.md`.
+
+**E2E bug fix: dead company listener / duplicate loan numbers (2026-11-30)**
+
+Symptom (production, release build, tablet):
+- Right after "Create company & continue", the company doc listener, the ledger listeners, the history listeners and the onboarding-queue listener were all PERMISSION_DENIED. They had been attached before the register batch reached the server, and since Sprint 8 `member()` also needs the company doc.
+- The keepAlive `activeCompanyProvider` never re-attached. `watchCompany` had turned the denial into a `null` emission, and the SDK then closed the stream.
+- `nextLoanNo` stayed at the cached 0, so a new loan and an onboarded loan were both "Loan #01".
+
+Fix:
+- (a) Gate. New `watchCompanyScoped(ref, …)` in `company_providers.dart` is now the only way company-scoped listeners attach:
+  - no company: it emits the "none" value;
+  - company in `PendingRegistrations` (the Sprint 5 set, held until the register batch is acked or the offline grace ends): it attaches nothing and stays loading;
+  - otherwise: it attaches, wrapped as in (b).
+  - It is used by `activeCompany`, the three active ledger listeners, the three history listeners, `borrowers` / `borrower`, the borrower-history pair, the per-contract doc / installments / transactions / sync-state listeners, `onboardingQueue`, `pendingOnboardingQueues`, `companyMembers` and `pendingInvites`.
+- (b) Resilience. New `lib/core/sync/resilient_stream.dart` (`resilientStream`):
+  - On a listener error it cancels and re-attaches after `listenerRetryBackoffProvider` (default: the member backoff, 1/2/4/8/16/30 s). The last good value stays and the error is not forwarded.
+  - Bounded: after 12 consecutive failures it forwards the error and closes. The counter resets only when a listener stayed up for at least 1 min, so "cache value, then denial" cannot loop at 1 s.
+  - A genuine removal is still decided only by the removed-member monitor and `CompanyAccessGuard`. Switching away cancels the listener.
+  - `CompanyRepository.watchCompany` no longer maps permission-denied to `null`. `_permissionDeniedAsNull` was removed.
+- (c) Defensive numbering. New `lib/features/contracts/application/loan_number.dart`:
+  - `resolveCachedNextLoanNo(ref, cid)` is used by `ContractActions.create`, `ContractActions.onboard` and `RolloverActions.rollover`.
+  - It takes the company doc only when it is a live value for this cid (not loading or carried over from another company, not an error).
+  - It waits up to 5 s for the company doc and the active and history contract listeners when they are not loaded yet.
+  - It returns `max(company.nextLoanNo, max cached loanNo)`. Pending local creates count, so a stale or unknown counter can never reissue a used number.
+  - `nextLoanNoPreviewBaseProvider` feeds the onboarding preview number. The create and rollover screens watch it to keep those inputs warm for the submit.
+  - The counter stays `increment(1)` only. No rules change.
+
+Files:
+- New: `lib/core/sync/resilient_stream.dart`, `lib/features/contracts/application/loan_number.dart` (+ `.g.dart`), `test/features/company/company_listener_gate_test.dart`.
+- Modified:
+  - `lib/features/company/application/company_providers.dart`, `members_providers.dart`;
+  - `lib/features/onboarding/data/company_repository.dart`;
+  - `lib/features/contracts/application/ledger_providers.dart`, `contract_providers.dart`, `onboarding_resumer.dart`;
+  - `lib/features/dashboard/application/portfolio_providers.dart`;
+  - `lib/features/borrowers/application/borrower_providers.dart`;
+  - `lib/features/rollover/application/rollover_providers.dart`;
+  - `lib/features/contracts/presentation/screens/create_contract_screen.dart`, `onboard_contract_screen.dart`;
+  - `lib/features/rollover/presentation/screens/rollover_screen.dart`;
+  - the regenerated `.g.dart` files.
+
+Tests (9 new, in `company_listener_gate_test.dart`):
+- `resilientStream`: it re-attaches without forwarding the error, it gives up after `maxAttempts`, and a cache value followed by a denial does not reset the backoff.
+- No company-scoped listener (company doc, active contracts / installments / transactions, history, onboarding queues) is attached while the register is pending. All of them attach after the ack.
+- `activeCompany` recovers after a simulated PERMISSION_DENIED and the SDK closing the stream.
+- Register, then immediately a new loan and an onboarded loan, gives #01 and #02.
+- With the company listener stuck at the cached `nextLoanNo` 0, three loans are still numbered #01, #02 and #03.
+- Two cases cover `nextLoanNoBaseOf` and `knownCompany`.
+
+Verification:
+- `flutter analyze`: clean.
+- `flutter test`: **1441 passed** (baseline 1432).
+- Rules were not touched, so `npm test` was not re-run (baseline 674).
+- `flutter build apk --release --target-platform android-x64`: built, 25.5 MB.
+- Nothing committed, deployed or installed.
+
+Known limitations:
+- A company already damaged by this bug keeps its duplicate #01 loans and a counter that lags. New loans are numbered past the highest cached number, but the existing duplicates are not renumbered (display only).
+- Re-test on device: register, then immediately create and onboard a loan.
+
+### Sprint 9b
+**Sprint Goal:** Deploy the rules and indexes first. Then, on a device and with no new UI, every action writes exactly one correct `activity` doc, visible in the Firebase console. The actions are create, onboard, pay (including a closing payment), reverse, waive, reschedule, roll over, cancel, borrower add/edit (before → after), invite send/revoke, accept, role change and remove. The Task 31 company-rename write path has no UI until 9c, so it is verified by the Dart and emulator tests only. An offline payment syncs together with its activity doc. The emulator rules tests show that a collector can create but not read activity, and that the docs are immutable.
+
+**Module Lead: Sprint 9b kickoff (2026-11-30):**
+- Scope: Tasks 23, 24 and 25, plus Task 31's write path and rules. Task 31's UI is in 9c.
+- **Wave 1:** Task 23, the activity domain, builder and writer. The field names are fixed by Section 2 §1.
+- **Wave 2:** Task 24 (rules, indexes and rules tests), Task 25 (the write path in every flow) and the Task 31 write path. All three depend only on the Task 23 names.
+- Executed inline by one implementer, loading `kani-orchestrator:role-ui-team`. The Task 24 owner role, `role-database-admin`, is covered within it.
+- Guardrails:
+  - TDD for the writer and the rules tests;
+  - one activity doc per user action, in the batch or transaction that carries the action's commit point;
+  - resume, flip and `finishing` chunks write none;
+  - every batch stays ≤ 450 ops;
+  - keep the uncommitted dead-company-listener fix;
+  - no commit, deploy, install or emulator use.
+
+**UI Team: Tasks 23, 24, 25 and the Task 31 write path (2026-11-30 → 12-01):**
+
+Files created:
+- `lib/domain/models/activity_event.dart` (+ `.freezed` / `.g`):
+  - `ActivityEvent`, `ActivityChange`, `ActivityActor`;
+  - the enums `ActivityType` (21 types, with `primaryCategory` and `anyMember`), `ActivityCategory` and `ActivitySubjectKind`.
+- `lib/domain/activity/activity_builder.dart`:
+  - one pure factory per type, plus `companyRenamed`, which maps to `companySettingsChanged`;
+  - `borrowerDiff` / `activityChange`: null equals blank, values trimmed;
+  - `clipText`, which counts code points, matching the rules' `size()`. Caps: 80 for labels and names, 120 for change values, 200 for reasons, 12 changes;
+  - `activitySummary` for 9c.
+- `lib/core/firebase/activity_writer.dart`: `addTo` / `addToTx` / `asOp`. It is the only serialiser: `recordedAt` is `serverTimestamp()`, `occurredAt` is a `Timestamp`, and null fields are dropped, including inside `changes`.
+- `firebase/test/sprint9b_activity.test.js`: 45 rules tests.
+- `test/helpers/activity_recording.dart`: `PathRecordingFirestore` records each batch's paths.
+- New Dart tests:
+  - `test/domain/activity/activity_builder_test.dart` (100% line coverage of the builder and model);
+  - `test/core/firebase/activity_writer_test.dart`;
+  - `test/features/activity/activity_ledger_write_paths_test.dart` (12);
+  - `test/features/activity/activity_team_write_paths_test.dart` (13).
+
+Files modified:
+- `lib/core/firebase/firestore_paths.dart`: `activity` / `activityDoc`.
+- `lib/core/firebase/converters.dart`:
+  - `ModelCodecs.activity` and `TypedRefs.activity`;
+  - `_readValue` now converts Timestamps inside nested maps and lists too (for `lastSeenActivityAt`).
+- `lib/domain/models/user_settings.dart`: `lastSeenActivityAt: Map<cid, DateTime?>`.
+- `lib/features/onboarding/data/user_settings_repository.dart`: `markActivitySeen(uid, cid)`, a nested-map merge with `serverTimestamp`.
+- `lib/features/contracts/data/contract_repository.dart`:
+  - `LedgerActor.role` (default owner) and `.activity`;
+  - create: `loanCreated`, 370 ops for a 366-row loan;
+  - onboard: batch 1 is laid out under `batchLimit − 1`, and `loanOnboarded` is added to it (450 at the cap). The resumer is unchanged and writes none;
+  - reschedule: `installmentRescheduled` (4 ops).
+- `lib/features/payments/data/payment_repository.dart`:
+  - `paymentRecorded` (`closesLoan` adds the `loans` category), `onboardingRepaired`, `waiverRecorded` and `paymentReversed` are all `primary` ops;
+  - `openingBalanceReversed` is a `fixed` op, so batch 1's item room shrinks by one;
+  - `cancelLoan` puts the entry next to the status;
+  - `cancelOnboardedLoan` puts the entry directly after the status op in the tail, and writes none when `finishing`.
+- `lib/features/rollover/data/rollover_repository.dart`: `loanRolledOver` as a `primary` op (372 max).
+- `lib/features/borrowers/data/borrower_repository.dart`:
+  - add, edit and archive are now 2-op `WriteBatch`es;
+  - `createBorrower(actor:)` replaces `createdBy`;
+  - `updateBorrower(before:, actor:)` writes **nothing** when the diff is empty;
+  - `archiveBorrower(cid, Borrower, actor:)`.
+- `lib/features/company/data/members_repository.dart`: `changeRole` / `removeMember(…, actor:)` with `memberRoleChanged` (4 ops) / `memberRemoved`.
+- `lib/features/onboarding/data/invite_repository.dart`:
+  - create is a batch with `inviteSent`;
+  - resend writes ONE `inviteSent{resend: true}`, and its internal revoke writes none;
+  - `revokeInvite(Invite, actor:)` writes `inviteRevoked`;
+  - accept writes `memberJoined` via `addToTx` inside the transaction.
+- `lib/features/onboarding/data/company_repository.dart`:
+  - register adds `companyCreated` (5 ops);
+  - **new `renameCompany(cid, before, name, actor)`** (Task 31): company `name` / `nameLower`, plus the editor's own membership `companyName`, plus `companySettingsChanged` with before → after (3 ops). An unchanged trimmed name writes nothing; the name is validated at 2–80.
+  - The uncommitted dead-listener fix in this file is kept.
+- `lib/features/settings/data/account_repository.dart`: `commitExit(…, actorName:, deviceId:)` writes one `memberLeft` per `leave` (collector) / `leaveOwner` (owner) company, and none for `close` or `stale`.
+- Providers:
+  - `readLedgerActor` stamps `role` from `currentRoleProvider`, and there is a new `readActivityActor`;
+  - borrower, members, company and settings actions pass the actor or device id;
+  - `members_screen` / `borrower_form` / `borrower_profile_view` pass the `Invite` / `Borrower`.
+- `firebase/firestore.rules`: `match /activity/{activityId}`, as in §3, plus a `companySettingsChanged` branch:
+  - owner only;
+  - `changes` of size 1 or more;
+  - `getAfter(company) != get(company)`.
+- `firebase/firestore.indexes.json`: the 3 activity composite indexes (§4).
+- Tests updated for the new signatures and for +1 op:
+  - cancel batches: 6 / 369 / [3, 3];
+  - onboarding layout under 449: [79, 100, 100, 21];
+  - `borrowerOverrides` now overrides `deviceIdProvider` and `ledgerActorNameProvider`.
+
+Key decisions:
+- The actor comes in through explicit parameters, not hidden provider reads in repositories.
+  - Ledger commands already carry `LedgerActor`, which gained a `role`.
+  - Flows that already know the uid (register, accept, create/resend invite, exit) take an optional `deviceId` / `actorName`.
+- Owner-only ledger flows stamp `actorRole: owner` (`_owner`). The rules gate the type, and `actorRole` is informational.
+- `companySettingsChanged` requires the company doc to change in the same batch, so the type can't be spoofed as a free-standing entry.
+- Rollover's headline `amountPaise` is the **net cash** handed over. Settled and net cash are both in `meta`.
+- Onboarding uses `limit: batchLimit − 1` for all of batch 1's planning (`firstBatch` computes the queue with the same limit), so the queue entries and the batch-1 increment stay consistent.
+
+Known limitations:
+- Invite create/accept/resend from older callers default `deviceId` to `''`. The app passes the real one.
+- `renameCompany` has no provider or UI yet; that is Sprint 9c, Task 31 UI.
+- Other members' `memberships/{cid}.companyName` copies are not refreshed (by design: an owner can't batch-update every member's index cheaply). The company switcher on other devices shows the old name until 9c reads the company doc. See the review below.
+
+**Module Lead: Sprint 9b Review (attempt 1):**
+Date: 2026-12-01
+
+Checklist:
+- [x] Component alignment with tech design
+- [x] Interface consistency (API contracts match)
+- [x] No hardcoded secrets
+- [x] Input validation present
+- [x] Error handling at integration points
+
+**Findings:**
+- **Alignment:**
+  - All 21 `ActivityType`s exist, with the §1 field set, categories and caps.
+  - The writer exposes `addTo` / `addToTx` / `asOp`.
+  - The rules match §3, plus the approved Task 31 branch.
+  - The indexes match §4.
+- **Every §2 flow writes exactly one entry in the batch with the commit point.** `activity_*_write_paths_test.dart` proves it per flow (25 tests): the activity doc's batch also writes the contract, status, transaction or member doc. Specifically:
+  - the resumer and `finishing` write none;
+  - the cancel-onboarded entry sits directly after the status op;
+  - the max sizes are 370 for create, 450 for onboarding batch 1, 369 for cancel and 372 for rollover, all ≤ 450.
+- **Batch ordering (memory):**
+  - The activity rules read only `members/{uid}` and `companies/{cid}`.
+  - `getAfter` / `existsAfter` are used only on the register, accept, exit and rename branches, each in its own batch.
+  - No entry depends on an earlier batch.
+- **Atomicity:** a denied activity doc rejects its whole batch. A rules test shows a collector payment batch with an owner-only entry leaves no payment behind. That is intended ("never one without the other"), and it is why **the rules must be deployed before the 9b APK is installed**.
+- **Validation:**
+  - Labels, values and reasons are clipped by code points (matching rules `size()`).
+  - The rename is validated at 2–80 in the client and the rules (`validCompany`).
+  - The reasons are already validated by each flow.
+- **Error handling:** the `awaitServerAck` / `mapFirebaseException` paths are unchanged. The converted single writes (borrowers, invite revoke) keep their queued-offline semantics.
+- **Carry-forward to Sprint 9c, not a 9b defect:**
+  - After a rename, other members' `users/{uid}/memberships/{cid}.companyName` keeps the old name, so the company switcher on their devices lists it. The headers read `companies/{cid}` and show the new name.
+  - 9c Task 31 UI should make the switcher prefer the company doc's name.
+- **Minor, accepted:** a borrower edit diffs against the form's loaded copy, so the before values are "what this owner saw".
+
+No critical issues. No re-dispatch needed.
+
+**Tester: Sprint 9b Results (attempt 1):**
+
+Scope:
+- Task 23: domain, builder and writer.
+- Task 24: rules and indexes.
+- Task 25: the write paths.
+- Task 31: the write path.
+
+Method:
+- Read the changed files.
+- Ran the dev suites.
+- Added `firebase/test/tester_s9b.test.js` (8 independent rules cases).
+
+| # | Test Case | Type | Expected | Actual | Result |
+|---|-----------|------|----------|--------|--------|
+| 1 | T23: `ActivityBuilder` for all 21 types, plus JSON round-trip | happy | Fields, categories and labels per §1; round-trip equal | 27 tests green; 100% line coverage of builder + model | pass |
+| 2 | T23: `clipText` on emoji (UTF-16 surrogate pairs) and 300-char reasons | edge | Capped by code points (rules `size()`), ends in "…" | 10 emoji kept at max 10; 5-cap gives 5 code points | pass |
+| 3 | T23: writer with null fields and a no-op borrower edit | failure | No null keys stored; empty diff gives no entry | Nulls dropped, including inside `changes`; `borrowerEdited` returns null | pass |
+| 4 | T24: owner-invite accept transaction (member + membership + invite + `ownerUids` + `memberJoined`) | happy | Allowed | Allowed (T1) | pass |
+| 5 | T24: late offline sync (`occurredAt` 3 days before `recordedAt`) by a collector | edge | Allowed; the badge compares `recordedAt` | Allowed (T2) | pass |
+| 6 | T24: removed collector, other-company owner, forged `actorRole`, collector list filtered to own uid | failure | All denied | All denied (T3–T6) | pass |
+| 7 | T25: every flow writes exactly one entry in the commit-point batch | happy | One doc; same batch as the contract, status, tx or member doc | 25 flow tests green (`activity_*_write_paths_test.dart`) | pass |
+| 8 | T25: onboarding batch 1 at the cap; resume; cancel-onboarded `finishing` | edge | 450 ops with the entry; resume and finishing write 0 | 450; 0; 0 | pass |
+| 9 | T25: a batch whose entry the rules deny (collector + owner-only type) | failure | Whole batch rejected, so no orphan payment | Rejected; `pay-2` absent | pass |
+| 10 | T31: rename = company + own membership + `companySettingsChanged` (3 ops) | happy | One batch; before → after | As expected (Dart + rules) | pass |
+| 11 | T31: same name after trim; 1 or 81 chars | edge | No write; validation error / rules deny | No batch; `ValidationFailure`; rules deny | pass |
+| 12 | T31: collector rename; entry without a company change | failure | Denied | Denied | pass |
+
+Suites:
+- `flutter analyze`: clean.
+- `flutter test`: **1499 passed** (baseline 1441, +58).
+- `npm test` (Firestore emulator): **727 passed** (baseline 674, +53: 45 dev + 8 tester).
+
+**Bugs Found:**
+- None blocking.
+- Observation, low severity, accepted: the `companySettingsChanged` rule requires only *some* change to the company doc in the same batch. An owner could pair the entry with a `nextLoanNo` bump (T8 documents this). Only owners can write it, so it cannot spoof another role. It is accepted as a loose check, and a later settings screen can tighten it to `affectedKeys().hasAny(['name', …])`.
+
+**Sprint Test Summary:** 12 passed, 0 failed.
+
+**Sprint 9b build and status (2026-12-01):**
+- `flutter build apk --release`: built `build/app/outputs/flutter-apk/app-release.apk` (62.4 MB).
+- Nothing was committed, deployed or installed.
+- **Before installing:** deploy the rules and indexes (`firebase deploy --only firestore:rules,firestore:indexes --project microfinance-loan-mgr` from `firebase/`). Wait until the 3 activity indexes show *Enabled*.
+- Section 3 status: **awaiting human verification**.
 ---
+
+**Deploy (2026-12-01):** with the user's approval, the Sprint 9b `firestore.rules` and 3 `activity` indexes were deployed to `microfinance-loan-mgr` (`firebase deploy --only firestore:rules,firestore:indexes`); the deploy completed. I independently re-verified: `flutter analyze` clean, `flutter test` 1499 passed, rules tests 727 passed. The 9b release APK will be installed on the tablet once the emulator is back up. Status: awaiting human verification.
+
+**Sprint 9b device check (2026-12-01, Pixel Tablet, release build, live project):** registered "Retest Finance", then immediately created a new loan (**#01**) and onboarded an existing one (**#02**): the dead-listener / duplicate loan number bug is fixed. Every write under the new rules succeeded (0 PERMISSION_DENIED / write failures): register, add borrower, new loan, onboard (opening total ₹5,000), an offline UPI payment that synced after reconnect ("All changes synced"), a borrower edit (locality Gandhi Nagar → Anna Nagar) and a no-change save. Totals were correct (exposure ₹67,500, lifetime lent ₹75,000, collected ₹7,500). Not yet checked on device: the activity doc contents (needs the Firebase console or an approved read), and the two-device flows (invite, collector payment, role change). UX finding: on Register company, the "Enter a mobile number" error sits below the fold, so tapping Create looks like nothing happened; scroll to the first error.
 
 ## 5. Final Review & Full Regression
 > Filled by: Module Lead (combined review) + Tester (full feature regression)

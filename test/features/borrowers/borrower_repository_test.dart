@@ -38,7 +38,7 @@ void main() {
         phone: '098450 12890',
         locality: ' Anna Nagar ',
         notes: '',
-        createdBy: kOwnerUid,
+        actor: kOwnerActor,
       );
       expect(created.id, matches(_uuidV4));
       expect(created.outcome, WriteOutcome.synced);
@@ -67,7 +67,7 @@ void main() {
           cid: kCid,
           name: 'A',
           phone: '9845012890',
-          createdBy: kOwnerUid,
+          actor: kOwnerActor,
         ),
         throwsA(isA<ValidationFailure>()),
       );
@@ -76,7 +76,7 @@ void main() {
           cid: kCid,
           name: 'Anita',
           phone: '12345',
-          createdBy: kOwnerUid,
+          actor: kOwnerActor,
         ),
         throwsA(isA<ValidationFailure>()),
       );
@@ -91,12 +91,14 @@ void main() {
         cid: kCid,
         name: 'Anita Sharma',
         phone: '9845012890',
-        createdBy: kOwnerUid,
+        actor: kOwnerActor,
       )).id;
       final before = await raw(id);
+      final loaded = (await repo.watchBorrower(kCid, id).first)!;
       final outcome = await repo.updateBorrower(
         cid: kCid,
-        id: id,
+        before: loaded,
+        actor: kOwnerActor,
         name: 'Anita S. Rao',
         phone: '+91 99001 12233',
         locality: 'T. Nagar',
@@ -120,19 +122,23 @@ void main() {
           cid: kCid,
           name: 'Zoya Khan',
           phone: '9845012891',
-          createdBy: kOwnerUid,
+          actor: kOwnerActor,
         )).id;
         final b = (await repo.createBorrower(
           cid: kCid,
           name: 'anil Das',
           phone: '9845012892',
-          createdBy: kOwnerUid,
+          actor: kOwnerActor,
         )).id;
         final first = await repo.watchBorrowers(kCid).first;
         // Ordered by nameLower: "anil das" < "zoya khan".
         expect(first.map((Borrower x) => x.id), <String>[b, a]);
 
-        await repo.archiveBorrower(kCid, a);
+        await repo.archiveBorrower(
+          kCid,
+          (await repo.watchBorrower(kCid, a).first)!,
+          actor: kOwnerActor,
+        );
         final after = await repo.watchBorrowers(kCid).first;
         expect(after.map((Borrower x) => x.id), <String>[b]);
         expect((await raw(a))['archived'], true);
@@ -145,7 +151,7 @@ void main() {
         cid: 'other',
         name: 'Elsewhere',
         phone: '9845012893',
-        createdBy: kOwnerUid,
+        actor: kOwnerActor,
       );
       expect(await repo.watchBorrowers(kCid).first, isEmpty);
       expect(await repo.watchBorrower(kCid, 'missing').first, isNull);

@@ -99,7 +99,7 @@ final class BorrowersProvider
   }
 }
 
-String _$borrowersHash() => r'd17c73d46ddba7ad42c45099d0b7a8bce8cbc5d2';
+String _$borrowersHash() => r'4ea380f267795bed815d7334ed764ee5e0ea24d9';
 
 /// One borrower of the active company (live; null when missing).
 
@@ -156,7 +156,7 @@ final class BorrowerProvider
   }
 }
 
-String _$borrowerHash() => r'e205d5566ff2606d1b83c29f108b4514b2796699';
+String _$borrowerHash() => r'3cc305ecff232a6fb4d85a6de6f084ef83439f96';
 
 /// One borrower of the active company (live; null when missing).
 
@@ -403,7 +403,7 @@ final class BorrowerHistoryContractsProvider
 }
 
 String _$borrowerHistoryContractsHash() =>
-    r'99ddc4d802a4b9613d8ec0fdddc46e0c566158bd';
+    r'8ff6ad81d2c92da4e19cc38982545f7b8fdf2e36';
 
 /// A borrower's closed / rolled-over contracts (on demand).
 
@@ -492,7 +492,7 @@ final class BorrowerHistoryTransactionsProvider
 }
 
 String _$borrowerHistoryTransactionsHash() =>
-    r'698a30888532b951e257e06c5ed4608231ed6716';
+    r'24c6ff99c2511c35ae6d54146d6b80c938c547f1';
 
 /// Transactions of a borrower's inactive contracts (on demand).
 

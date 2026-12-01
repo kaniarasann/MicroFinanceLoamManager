@@ -115,7 +115,7 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
         text = BorrowerCopy.saved(created.outcome, BorrowerCopy.added);
       } else {
         final outcome = await actions.update(
-          id: existing.id,
+          before: existing,
           name: _name.text,
           phone: _phone.text,
           locality: _locality.text,

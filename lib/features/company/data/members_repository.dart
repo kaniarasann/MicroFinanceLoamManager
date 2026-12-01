@@ -2,9 +2,13 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../core/errors/app_failure.dart';
+import '../../../core/firebase/activity_writer.dart';
 import '../../../core/firebase/converters.dart';
+import '../../../core/time/ist_clock.dart';
+import '../../../domain/activity/activity_builder.dart';
 import '../../../domain/models/models.dart';
 
 /// Client mirror of the rules' last-owner guard (`soleOwner` in
@@ -29,16 +33,25 @@ abstract final class LastOwnerGuard {
 /// The company's member list, role changes and removals (owner).
 ///
 /// Role change and removal are single WriteBatches, so they queue offline
-/// like ledger writes.
+/// like ledger writes. Each also writes ONE `activity` entry in the same
+/// batch (Sprint 9b).
 class MembersRepository {
   MembersRepository({
     required FirebaseFirestore firestore,
+    Clock? clock,
+    Uuid uuid = const Uuid(),
     this.commitGrace = const Duration(seconds: 8),
   }) : _db = firestore,
-       _refs = TypedRefs(firestore);
+       _refs = TypedRefs(firestore),
+       _activity = ActivityWriter(firestore),
+       _clock = clock ?? IstClock(),
+       _uuid = uuid;
 
   final FirebaseFirestore _db;
   final TypedRefs _refs;
+  final ActivityWriter _activity;
+  final Clock _clock;
+  final Uuid _uuid;
 
   /// How long to wait for the server ack before treating a batch as queued.
   final Duration commitGrace;
@@ -61,8 +74,15 @@ class MembersRepository {
   /// - `companies/{cid}.ownerUids` arrayUnion (promote) / arrayRemove (demote);
   /// - `users/{uid}/memberships/{cid}.role`.
   ///
+  /// plus a `memberRoleChanged` activity entry by [actor].
+  ///
   /// Throws [ValidationFailure] for the last owner (client guard).
-  Future<void> changeRole(String cid, String uid, Role newRole) async {
+  Future<void> changeRole(
+    String cid,
+    String uid,
+    Role newRole, {
+    required ActivityActor actor,
+  }) async {
     try {
       final company = await _company(cid);
       final member = (await _refs.member(cid, uid).get()).data();
@@ -83,6 +103,17 @@ class MembersRepository {
         ..update(_refs.membership(uid, cid), <String, Object?>{
           'role': newRole.name,
         });
+      _activity.addTo(
+        batch,
+        cid,
+        ActivityBuilder.memberRoleChanged(
+          id: _uuid.v4(),
+          member: member,
+          newRole: newRole,
+          actor: actor,
+          now: _clock.nowIst().toUtc(),
+        ),
+      );
       await _commit(batch, 'role change');
     } on Object catch (e, st) {
       throw mapFirebaseException(e, st);
@@ -94,8 +125,14 @@ class MembersRepository {
   /// - arrayRemove from `companies/{cid}.ownerUids` if they were an owner;
   /// - delete `users/{uid}/memberships/{cid}`.
   ///
+  /// plus a `memberRemoved` activity entry by [actor].
+  ///
   /// Throws [ValidationFailure] for the last owner (client guard).
-  Future<void> removeMember(String cid, String uid) async {
+  Future<void> removeMember(
+    String cid,
+    String uid, {
+    required ActivityActor actor,
+  }) async {
     try {
       final company = await _company(cid);
       if (!LastOwnerGuard.canRemove(company.ownerUids, uid)) {
@@ -111,6 +148,18 @@ class MembersRepository {
         });
       }
       batch.delete(_refs.membership(uid, cid));
+      _activity.addTo(
+        batch,
+        cid,
+        ActivityBuilder.memberRemoved(
+          id: _uuid.v4(),
+          uid: uid,
+          displayName: member?.displayName ?? 'Member',
+          role: wasOwner ? Role.owner : (member?.role ?? Role.collector),
+          actor: actor,
+          now: _clock.nowIst().toUtc(),
+        ),
+      );
       await _commit(batch, 'member removal');
     } on Object catch (e, st) {
       throw mapFirebaseException(e, st);

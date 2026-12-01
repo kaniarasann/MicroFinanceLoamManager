@@ -35,6 +35,11 @@ abstract final class FirestorePaths {
   static String transaction(String cid, String txId) =>
       '${transactions(cid)}/$txId';
 
+  /// Append-only audit feed (Sprint 9b): one doc per user action.
+  static String activity(String cid) => '${company(cid)}/activity';
+  static String activityDoc(String cid, String activityId) =>
+      '${activity(cid)}/$activityId';
+
   static String invite(String code) => '$invitesCollection/$code';
 
   static String user(String uid) => '$usersCollection/$uid';

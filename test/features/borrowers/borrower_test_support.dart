@@ -7,15 +7,26 @@ import 'package:nordic_ledger/core/money/money.dart';
 import 'package:nordic_ledger/core/time/clock_provider.dart';
 import 'package:nordic_ledger/core/time/ist_clock.dart';
 import 'package:nordic_ledger/domain/models/models.dart';
+import 'package:nordic_ledger/features/auth/application/device_id_provider.dart';
 import 'package:nordic_ledger/features/borrowers/application/borrower_providers.dart';
 import 'package:nordic_ledger/features/borrowers/data/contact_launcher.dart';
 import 'package:nordic_ledger/features/company/application/company_providers.dart';
+import 'package:nordic_ledger/features/contracts/application/contract_providers.dart'
+    show ledgerActorNameProvider;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../domain/ledger/ledger_fixtures.dart';
 
 const String kCid = 'co-1';
 const String kOwnerUid = 'uid-owner';
+
+/// The owner as an activity actor (Sprint 9b).
+const ActivityActor kOwnerActor = ActivityActor(
+  uid: kOwnerUid,
+  name: 'Ravi',
+  role: Role.owner,
+  deviceId: 'dev-1',
+);
 
 /// "Today" for every borrower fixture: Tue 7 Nov 2023, 10:00 IST.
 FixedClock fixtureClock() => FixedClock.ist(2023, 11, 7, 10);
@@ -244,6 +255,9 @@ List<Override> borrowerOverrides(
   currentUidProvider.overrideWithValue(kOwnerUid),
   currentRoleProvider.overrideWithValue(role),
   activeCompanyNameProvider.overrideWithValue('Sri Lakshmi Finance'),
+  // Activity entries stamp the device id (Sprint 9b).
+  deviceIdProvider.overrideWith((Ref ref) async => 'dev-1'),
+  ledgerActorNameProvider.overrideWithValue('Ravi'),
   if (launches != null)
     contactLauncherProvider.overrideWithValue(launches.launcher()),
 ];

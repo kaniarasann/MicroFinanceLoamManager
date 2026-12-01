@@ -17,6 +17,7 @@ import '../../../../domain/models/models.dart';
 import '../../../borrowers/application/borrower_providers.dart';
 import '../../../company/application/company_providers.dart';
 import '../../application/contract_providers.dart';
+import '../../application/loan_number.dart';
 import '../../application/onboarding_draft.dart';
 import '../../data/contract_repository.dart';
 import '../widgets/borrower_card.dart';
@@ -278,9 +279,8 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
       _leave('Only owners can onboard loans.');
       return const Scaffold(body: SizedBox.shrink());
     }
-    final company = ref.watch(activeCompanyProvider).value;
     final today = ref.watch(todayProvider);
-    final d = _draft(today, company?.nextLoanNo ?? 0);
+    final d = _draft(today, ref.watch(nextLoanNoPreviewBaseProvider));
     final id = _borrowerId;
     final borrower = id == null ? null : ref.watch(borrowerProvider(id)).value;
     final window = WindowSize.of(context);

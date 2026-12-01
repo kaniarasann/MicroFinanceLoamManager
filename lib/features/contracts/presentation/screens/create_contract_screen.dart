@@ -16,6 +16,7 @@ import '../../../borrowers/application/borrower_providers.dart';
 import '../../../company/application/company_providers.dart';
 import '../../application/contract_draft.dart';
 import '../../application/contract_providers.dart';
+import '../../application/loan_number.dart';
 import '../../data/contract_repository.dart';
 import '../widgets/borrower_card.dart';
 import '../widgets/loan_amount_fields.dart';
@@ -139,8 +140,9 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
       _leave('Only owners can create loans.');
       return const Scaffold(body: SizedBox.shrink());
     }
-    // Keeps the company doc (cached nextLoanNo) loaded for the submit.
-    ref.watch(activeCompanyProvider);
+    // Keeps the company doc and the cached contracts (the loan number
+    // inputs) loaded for the submit.
+    ref.watch(nextLoanNoPreviewBaseProvider);
     final today = ref.watch(todayProvider);
     final draft = _terms.draft(today);
     final id = _borrowerId;

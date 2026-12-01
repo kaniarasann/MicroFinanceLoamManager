@@ -3,12 +3,15 @@ import 'dart:developer' as developer;
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../core/errors/app_failure.dart';
+import '../../../core/firebase/activity_writer.dart';
 import '../../../core/firebase/converters.dart';
 import '../../../core/phone/indian_phone.dart';
 import '../../../core/time/ist_clock.dart';
 import '../../../core/validation/onboarding_validators.dart';
+import '../../../domain/activity/activity_builder.dart';
 import '../../../domain/models/models.dart';
 
 /// What the join screen shows before the user accepts.
@@ -55,15 +58,20 @@ class InviteRepository {
     required FirebaseFirestore firestore,
     required Clock clock,
     Random? random,
+    Uuid uuid = const Uuid(),
     this.timeout = const Duration(seconds: 20),
     this.commitGrace = const Duration(seconds: 8),
   }) : _db = firestore,
        _refs = TypedRefs(firestore),
+       _activity = ActivityWriter(firestore),
        _clock = clock,
+       _uuid = uuid,
        _random = random ?? Random.secure();
 
   final FirebaseFirestore _db;
   final TypedRefs _refs;
+  final ActivityWriter _activity;
+  final Uuid _uuid;
   final Clock _clock;
   final Random _random;
 
@@ -109,6 +117,8 @@ class InviteRepository {
   /// - owner invites also `arrayUnion` the uid into `companies/{cid}.ownerUids`
   ///   (the rules require it in the same transaction).
   ///
+  /// - a `memberJoined` activity entry by the invitee (Sprint 9b).
+  ///
   /// [displayName] / [phoneE164] default to the invite's invitee details.
   /// Returns the accepted invite's preview (company id and name).
   Future<InvitePreview> accept(
@@ -116,6 +126,7 @@ class InviteRepository {
     required String uid,
     String? displayName,
     String? phoneE164,
+    String deviceId = '',
   }) async {
     final code = _checkedCode(rawCode);
     try {
@@ -126,6 +137,9 @@ class InviteRepository {
             final now = _now;
             final cid = invite.companyId;
             final name = displayName?.trim();
+            final memberName = (name == null || name.isEmpty)
+                ? invite.inviteeName
+                : name;
             tx
               ..set(
                 _refs.member(cid, uid),
@@ -133,9 +147,7 @@ class InviteRepository {
                   id: uid,
                   uid: uid,
                   role: invite.role,
-                  displayName: (name == null || name.isEmpty)
-                      ? invite.inviteeName
-                      : name,
+                  displayName: memberName,
                   phoneE164: phoneE164 ?? invite.inviteePhoneE164,
                   inviteCode: code,
                   invitedBy: invite.createdBy,
@@ -162,6 +174,21 @@ class InviteRepository {
                 'ownerUids': FieldValue.arrayUnion(<String>[uid]),
               });
             }
+            _activity.addToTx(
+              tx,
+              cid,
+              ActivityBuilder.memberJoined(
+                id: _uuid.v4(),
+                inviteCode: code,
+                actor: ActivityActor(
+                  uid: uid,
+                  name: memberName,
+                  role: invite.role,
+                  deviceId: deviceId,
+                ),
+                now: now,
+              ),
+            );
             return InvitePreview.fromInvite(invite);
           })
           .timeout(timeout);
@@ -189,7 +216,8 @@ class InviteRepository {
   ///   display name) from the server, which also proves we are online;
   /// - picks a code with `Random.secure()` and checks it is unused with a
   ///   server `get`, retrying up to [maxCodeAttempts] times;
-  /// - writes the invite: pending, `expiresAt = now + 7 days`.
+  /// - writes the invite (pending, `expiresAt = now + 7 days`) and an
+  ///   `inviteSent` activity entry in ONE batch.
   ///
   /// Throws [OfflineRequiredFailure] without a connection.
   Future<Invite> createInvite({
@@ -198,6 +226,25 @@ class InviteRepository {
     required String inviteeName,
     required String inviteePhoneE164,
     required Role role,
+    String deviceId = '',
+  }) => _createChecked(
+    cid: cid,
+    uid: uid,
+    inviteeName: inviteeName,
+    inviteePhoneE164: inviteePhoneE164,
+    role: role,
+    deviceId: deviceId,
+    resend: false,
+  );
+
+  Future<Invite> _createChecked({
+    required String cid,
+    required String uid,
+    required String inviteeName,
+    required String inviteePhoneE164,
+    required Role role,
+    required String deviceId,
+    required bool resend,
   }) async {
     final name = inviteeName.trim();
     final nameError = OnboardingValidators.inviteeName(name);
@@ -213,6 +260,8 @@ class InviteRepository {
         name: name,
         phone: phone,
         role: role,
+        deviceId: deviceId,
+        resend: resend,
       ).timeout(timeout);
     } on TimeoutException {
       throw const OfflineRequiredFailure();
@@ -227,6 +276,8 @@ class InviteRepository {
     required String name,
     required String phone,
     required Role role,
+    required String deviceId,
+    required bool resend,
   }) async {
     const server = GetOptions(source: Source.server);
     final company = (await _refs.company(cid).get(server)).data();
@@ -260,7 +311,24 @@ class InviteRepository {
       createdAt: now,
       expiresAt: now.add(Invite.validity),
     );
-    await _refs.invite(code).set(invite);
+    final batch = _db.batch()..set(_refs.invite(code), invite);
+    _activity.addTo(
+      batch,
+      cid,
+      ActivityBuilder.inviteSent(
+        id: _uuid.v4(),
+        invite: invite,
+        resend: resend,
+        actor: ActivityActor(
+          uid: uid,
+          name: me.displayName,
+          role: Role.owner,
+          deviceId: deviceId,
+        ),
+        now: now,
+      ),
+    );
+    await batch.commit();
     return invite;
   }
 
@@ -277,14 +345,35 @@ class InviteRepository {
           ..sort((Invite a, Invite b) => b.createdAt.compareTo(a.createdAt)),
       );
 
-  /// Revokes a pending invite (owner). Offline-tolerant: the update is
+  /// Revokes a pending invite (owner), with an `inviteRevoked` activity
+  /// entry by [actor] in the same batch. Offline-tolerant: the batch is
   /// queued if the server does not answer within [commitGrace].
-  Future<void> revokeInvite(String code) async {
+  Future<void> revokeInvite(
+    Invite invite, {
+    required ActivityActor actor,
+  }) => _revoke(invite, actor: actor);
+
+  /// [actor] null = resend's internal revoke (no entry: one action, one
+  /// doc; the resend's create batch carries `inviteSent{resend}`).
+  Future<void> _revoke(Invite invite, {ActivityActor? actor}) async {
     try {
-      await _refs
-          .invite(code)
-          .update(<String, Object?>{'status': InviteStatus.revoked.name})
-          .timeout(commitGrace);
+      final batch = _db.batch()
+        ..update(_refs.invite(invite.id), <String, Object?>{
+          'status': InviteStatus.revoked.name,
+        });
+      if (actor != null) {
+        _activity.addTo(
+          batch,
+          invite.companyId,
+          ActivityBuilder.inviteRevoked(
+            id: _uuid.v4(),
+            invite: invite,
+            actor: actor,
+            now: _now,
+          ),
+        );
+      }
+      await batch.commit().timeout(commitGrace);
     } on TimeoutException {
       developer.log('Invite revoke queued', name: 'invites');
     } on Object catch (e, st) {
@@ -295,16 +384,25 @@ class InviteRepository {
   /// Resend: an unexpired invite is returned as is (the screen re-opens its
   /// share message). An expired one is replaced: a fresh code with the same
   /// invitee and role is created (online), then the old code is revoked.
-  Future<Invite> resendInvite(Invite invite, {required String uid}) async {
+  ///
+  /// Activity: one `inviteSent{resend: true}` in the new invite's batch;
+  /// the old code's revoke writes none. An unexpired resend writes nothing.
+  Future<Invite> resendInvite(
+    Invite invite, {
+    required String uid,
+    String deviceId = '',
+  }) async {
     if (!invite.isExpired(_now)) return invite;
-    final fresh = await createInvite(
+    final fresh = await _createChecked(
       cid: invite.companyId,
       uid: uid,
       inviteeName: invite.inviteeName,
       inviteePhoneE164: invite.inviteePhoneE164,
       role: invite.role,
+      deviceId: deviceId,
+      resend: true,
     );
-    await revokeInvite(invite.id);
+    await _revoke(invite);
     return fresh;
   }
 

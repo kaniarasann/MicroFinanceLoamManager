@@ -10,7 +10,10 @@ import '../../../core/firebase/firebase_providers.dart';
 import '../../../core/time/clock_provider.dart';
 import '../../../domain/models/models.dart';
 import '../../auth/application/auth_providers.dart';
+import '../../auth/application/device_id_provider.dart';
 import '../../auth/application/session_controller.dart';
+import '../../contracts/application/contract_providers.dart'
+    show ledgerActorNameProvider;
 import '../../company/application/company_providers.dart';
 import '../../notifications/application/notification_providers.dart';
 import '../../onboarding/application/onboarding_providers.dart';
@@ -22,7 +25,10 @@ part 'settings_providers.g.dart';
 
 @Riverpod(keepAlive: true)
 AccountRepository accountRepository(Ref ref) =>
-    AccountRepository(firestore: ref.watch(firestoreProvider));
+    AccountRepository(
+      firestore: ref.watch(firestoreProvider),
+      clock: ref.watch(clockProvider),
+    );
 
 @Riverpod(keepAlive: true)
 SyncSignals syncSignals(Ref ref) =>
@@ -256,7 +262,15 @@ class SettingsActions {
       if (plan.isBlocked) {
         throw ValidationFailure('account', plan.blocked.first.description);
       }
-      await _ref.read(accountRepositoryProvider).commitExit(uid, plan);
+      final device = await _ref.read(deviceIdProvider.future);
+      await _ref
+          .read(accountRepositoryProvider)
+          .commitExit(
+            uid,
+            plan,
+            actorName: _ref.read(ledgerActorNameProvider),
+            deviceId: device,
+          );
     } on AckPendingFailure catch (p) {
       // Queued, not failed: keep the flag (guard + scheduler stand down) and
       // finish when the server acknowledges the batch.

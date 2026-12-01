@@ -32,6 +32,12 @@ _UserSettings _$UserSettingsFromJson(Map<String, dynamic> json) =>
               json['notifications'] as Map<String, dynamic>,
             ),
       autoLockMinutes: (json['autoLockMinutes'] as num?)?.toInt() ?? 1,
+      lastSeenActivityAt:
+          (json['lastSeenActivityAt'] as Map<String, dynamic>?)?.map(
+            (k, e) =>
+                MapEntry(k, e == null ? null : DateTime.parse(e as String)),
+          ) ??
+          const <String, DateTime?>{},
       updatedAt: json['updatedAt'] == null
           ? null
           : DateTime.parse(json['updatedAt'] as String),
@@ -43,6 +49,9 @@ Map<String, dynamic> _$UserSettingsToJson(_UserSettings instance) =>
       'activeCompanyId': instance.activeCompanyId,
       'notifications': instance.notifications.toJson(),
       'autoLockMinutes': instance.autoLockMinutes,
+      'lastSeenActivityAt': instance.lastSeenActivityAt.map(
+        (k, e) => MapEntry(k, e?.toIso8601String()),
+      ),
       'updatedAt': instance.updatedAt?.toIso8601String(),
       'schemaVersion': instance.schemaVersion,
     };

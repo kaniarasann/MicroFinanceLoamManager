@@ -1,6 +1,7 @@
 /// Barrel for the pure-Dart domain models.
 library;
 
+export 'activity_event.dart';
 export 'app_user.dart';
 export 'borrower.dart';
 export 'company.dart';

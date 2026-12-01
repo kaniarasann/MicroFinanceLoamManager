@@ -100,8 +100,8 @@ void main() {
       expect(r.outcome, WriteOutcome.synced);
       expect(r.closed, isTrue);
       expect(db.batches.length - before, 1);
-      // status + 3 installments + 1 disbursement.
-      expect(db.batches.last.ops, 5);
+      // status + activity (Sprint 9b) + 3 installments + 1 disbursement.
+      expect(db.batches.last.ops, 6);
 
       final c = await rawContract(db, 'c1');
       expect(c['status'], 'cancelled');
@@ -176,8 +176,9 @@ void main() {
       final before = db.batches.length;
       await repo.cancelLoan(cancel(await readSnapshot(db, 'c1')));
       expect(db.batches.length - before, 1);
-      expect(db.batches.last.ops, 368);
-      expect(368, lessThanOrEqualTo(maxOpsPerBatch));
+      // status + activity (Sprint 9b) + 366 installments + 1 disbursement.
+      expect(db.batches.last.ops, 369);
+      expect(369, lessThanOrEqualTo(maxOpsPerBatch));
     });
 
     test('over the batch limit: the status stays in the first batch and '
@@ -192,7 +193,8 @@ void main() {
       final before = db.batches.length;
       await small.cancelLoan(cancel(await readSnapshot(db, 'c1')));
       final sent = db.batches.skip(before).toList();
-      expect(sent.map((RecordingBatch b) => b.ops), <int>[3, 2]);
+      // Batch 1: status + activity (Sprint 9b) + 1 flip; then 3 flips.
+      expect(sent.map((RecordingBatch b) => b.ops), <int>[3, 3]);
       expect((await rawContract(db, 'c1'))['status'], 'cancelled');
       final inst = await rawDocs(db, 'installments', 'c1');
       expect(

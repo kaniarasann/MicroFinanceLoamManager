@@ -337,7 +337,12 @@ final class DelayedAccountRepository extends AccountRepository {
   final Completer<void> ack = Completer<void>();
 
   @override
-  Future<void> commitExit(String uid, AccountExitPlan plan) async {
+  Future<void> commitExit(
+    String uid,
+    AccountExitPlan plan, {
+    String actorName = '',
+    String deviceId = '',
+  }) async {
     throw AckPendingFailure(
       ack.future.then((_) => super.commitExit(uid, plan)),
     );

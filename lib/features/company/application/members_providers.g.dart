@@ -54,7 +54,7 @@ final class MembersRepositoryProvider
   }
 }
 
-String _$membersRepositoryHash() => r'709fad27d12045010cc9266c1798da895e3e84b0';
+String _$membersRepositoryHash() => r'1a5578970d398a9a0aefed12dbaaf1b5bb6feb0f';
 
 @ProviderFor(inviteShareService)
 final inviteShareServiceProvider = InviteShareServiceProvider._();
@@ -146,7 +146,7 @@ final class CompanyMembersProvider
   }
 }
 
-String _$companyMembersHash() => r'8062256b0acfab7d358b59e54aa8a42323c34a6a';
+String _$companyMembersHash() => r'f4e667b1edcccb1605db9eb06e8d2d90fe5f9c7b';
 
 /// The active company's pending invites. Owners only: collectors are not
 /// allowed to list invites, so they get an empty list without a query.
@@ -193,7 +193,7 @@ final class PendingInvitesProvider
   }
 }
 
-String _$pendingInvitesHash() => r'e2812ee8926aacb448de0e9a3ddb30aac4d6b0a3';
+String _$pendingInvitesHash() => r'ca015733fbe3db9de7fbe45bce882de49a2f9549';
 
 /// `companies/{active}.ownerUids` (empty until the company loads).
 

@@ -264,25 +264,27 @@ void main() {
         now: DateTime.utc(2026, 11, 24),
         uuid: const Uuid(),
       );
-      final chunks = plan.layout();
+      // Sprint 9b: onboardContract reserves one op in batch 1 for the
+      // activity doc, so it lays out under 449.
+      final chunks = plan.layout(limit: 450 - 1);
       // Attempt 4: batch 1 = contract + disbursement + nextLoanNo + the
-      // queue doc + 366 installments + 80 payments; the resumer then
-      // writes 100 + 100 + 20, one batch at a time.
+      // queue doc + 366 installments + 79 payments (+ the activity doc =
+      // 450); the resumer then writes 100 + 100 + 21, one at a time.
       expect(chunks.hasQueue, isTrue);
-      expect(chunks.chunkSizes, <int>[80, 100, 100, 20]);
+      expect(chunks.chunkSizes, <int>[79, 100, 100, 21]);
       expect(chunks.batchCount, 4);
-      expect(chunks.opsPerBatch, <int>[450, 101, 101, 21]);
+      expect(chunks.opsPerBatch, <int>[449, 101, 101, 22]);
       expect(Money.sum(chunks.chunkSums), rs(30000));
 
-      // Batch 1 alone: 80 payments, the queue lists the other 220.
+      // Batch 1 alone: 79 payments, the queue lists the other 221.
       final first = await repo.onboardContract(cmd);
-      expect((await contractRaw(first.id))['totalPaidPaise'], 800000);
+      expect((await contractRaw(first.id))['totalPaidPaise'], 790000);
       final q =
           (await db.doc('companies/$kCid/onboardingQueues/${first.id}').get())
               .data()!;
       expect(q['status'], 'pending');
-      expect(q['count'], 220);
-      expect((q['entries'] as List<Object?>), hasLength(220));
+      expect(q['count'], 221);
+      expect((q['entries'] as List<Object?>), hasLength(221));
       final out = await repo.resumeOnboarding(
         ResumeOnboardingCommand(
           cid: kCid,

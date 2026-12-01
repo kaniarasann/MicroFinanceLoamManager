@@ -1,7 +1,11 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/firebase/firebase_providers.dart';
+import '../../../core/time/clock_provider.dart';
 import '../../../domain/models/models.dart';
+import '../../auth/application/device_id_provider.dart';
+import '../../contracts/application/contract_providers.dart'
+    show readActivityActor;
 import '../../onboarding/application/onboarding_providers.dart';
 import '../data/invite_share_service.dart';
 import '../data/members_repository.dart';
@@ -11,7 +15,10 @@ part 'members_providers.g.dart';
 
 @Riverpod(keepAlive: true)
 MembersRepository membersRepository(Ref ref) =>
-    MembersRepository(firestore: ref.watch(firestoreProvider));
+    MembersRepository(
+      firestore: ref.watch(firestoreProvider),
+      clock: ref.watch(clockProvider),
+    );
 
 @Riverpod(keepAlive: true)
 InviteShareService inviteShareService(Ref ref) => InviteShareService();
@@ -19,21 +26,29 @@ InviteShareService inviteShareService(Ref ref) => InviteShareService();
 /// The active company's members (owners first, then by name).
 @riverpod
 Stream<List<Member>> companyMembers(Ref ref) {
-  final cid = ref.watch(activeCompanyIdProvider).value;
-  if (cid == null) return Stream<List<Member>>.value(const <Member>[]);
-  return ref.watch(membersRepositoryProvider).watchMembers(cid);
+  final repo = ref.watch(membersRepositoryProvider);
+  return watchCompanyScoped<List<Member>>(
+    ref,
+    label: 'members',
+    none: const <Member>[],
+    attach: repo.watchMembers,
+  );
 }
 
 /// The active company's pending invites. Owners only: collectors are not
 /// allowed to list invites, so they get an empty list without a query.
 @riverpod
 Stream<List<Invite>> pendingInvites(Ref ref) {
-  final cid = ref.watch(activeCompanyIdProvider).value;
-  final role = ref.watch(currentRoleProvider);
-  if (cid == null || role != Role.owner) {
+  if (ref.watch(currentRoleProvider) != Role.owner) {
     return Stream<List<Invite>>.value(const <Invite>[]);
   }
-  return ref.watch(inviteRepositoryProvider).watchPendingInvites(cid);
+  final repo = ref.watch(inviteRepositoryProvider);
+  return watchCompanyScoped<List<Invite>>(
+    ref,
+    label: 'pending invites',
+    none: const <Invite>[],
+    attach: repo.watchPendingInvites,
+  );
 }
 
 /// `companies/{active}.ownerUids` (empty until the company loads).
@@ -62,29 +77,56 @@ class MembersActions {
     return cid;
   }
 
+  Future<String> get _deviceId => _ref.read(deviceIdProvider.future);
+
   Future<Invite> createInvite({
     required String inviteeName,
     required String inviteePhone,
     required Role role,
-  }) => _ref
-      .read(inviteRepositoryProvider)
-      .createInvite(
-        cid: _cid,
-        uid: _uid,
-        inviteeName: inviteeName,
-        inviteePhoneE164: inviteePhone,
-        role: role,
-      );
+  }) async {
+    final cid = _cid;
+    final uid = _uid;
+    final device = await _deviceId;
+    return _ref
+        .read(inviteRepositoryProvider)
+        .createInvite(
+          cid: cid,
+          uid: uid,
+          inviteeName: inviteeName,
+          inviteePhoneE164: inviteePhone,
+          role: role,
+          deviceId: device,
+        );
+  }
 
-  Future<void> revokeInvite(String code) =>
-      _ref.read(inviteRepositoryProvider).revokeInvite(code);
+  Future<void> revokeInvite(Invite invite) async {
+    final actor = await readActivityActor(_ref);
+    await _ref
+        .read(inviteRepositoryProvider)
+        .revokeInvite(invite, actor: actor);
+  }
 
-  Future<Invite> resendInvite(Invite invite) =>
-      _ref.read(inviteRepositoryProvider).resendInvite(invite, uid: _uid);
+  Future<Invite> resendInvite(Invite invite) async {
+    final uid = _uid;
+    final device = await _deviceId;
+    return _ref
+        .read(inviteRepositoryProvider)
+        .resendInvite(invite, uid: uid, deviceId: device);
+  }
 
-  Future<void> changeRole(String uid, Role role) =>
-      _ref.read(membersRepositoryProvider).changeRole(_cid, uid, role);
+  Future<void> changeRole(String uid, Role role) async {
+    final cid = _cid;
+    final actor = await readActivityActor(_ref);
+    await _ref
+        .read(membersRepositoryProvider)
+        .changeRole(cid, uid, role, actor: actor);
+  }
 
-  Future<void> removeMember(String uid) =>
-      _ref.read(membersRepositoryProvider).removeMember(_cid, uid);
+  Future<void> removeMember(String uid) async {
+    final cid = _cid;
+    final actor = await readActivityActor(_ref);
+    await _ref
+        .read(membersRepositoryProvider)
+        .removeMember(cid, uid, actor: actor);
+  }
 }

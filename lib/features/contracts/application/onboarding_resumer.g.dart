@@ -68,7 +68,7 @@ final class OnboardingQueueProvider
   }
 }
 
-String _$onboardingQueueHash() => r'0b04af54388e7c00d9b52fecd139328b1ce0f2ff';
+String _$onboardingQueueHash() => r'a70c8d6b6fa142f4e30654969e2e7d69a000ff63';
 
 /// One contract's onboarding sync list (live), or null when it has none.
 
@@ -138,7 +138,7 @@ final class PendingOnboardingQueuesProvider
 }
 
 String _$pendingOnboardingQueuesHash() =>
-    r'a43d5eece5b3028e3940f69c58440dd538d6dfdc';
+    r'46a9f8bd6321b8cbfc1038123eb615c7beb4b4f4';
 
 /// Finishes onboardings whose later payments are still in their sync
 /// list. Runs at most once per contract at a time on this device.

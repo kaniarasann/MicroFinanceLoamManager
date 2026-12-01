@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/sync/resilient_stream.dart';
 import '../../../domain/models/models.dart';
+import '../../auth/application/device_id_provider.dart';
 import '../../auth/application/session_controller.dart';
 import '../../onboarding/application/onboarding_providers.dart';
 import '../../onboarding/data/company_repository.dart';
@@ -136,12 +138,53 @@ Membership? activeMembership(Ref ref) {
       .firstOrNull;
 }
 
-/// `companies/{activeCompanyId}`.
+/// `companies/{activeCompanyId}`. Loading while the company's register
+/// batch is pending; re-attaches after a listener error (see
+/// [watchCompanyScoped]).
 @Riverpod(keepAlive: true)
 Stream<Company?> activeCompany(Ref ref) {
+  final repo = ref.watch(companyRepositoryProvider);
+  return watchCompanyScoped<Company?>(
+    ref,
+    label: 'company doc',
+    none: null,
+    attach: repo.watchCompany,
+  );
+}
+
+/// Re-attach delays for company-scoped listeners (overridden in tests).
+@Riverpod(keepAlive: true)
+ListenerBackoff listenerRetryBackoff(Ref ref) => defaultMemberRetryBackoff;
+
+/// The one way to attach a listener scoped to the active company.
+///
+/// - No active company: emits [none] once.
+/// - The company's register batch is still pending
+///   ([PendingRegistrations]): attaches NOTHING and stays loading. The
+///   rules' `member()` needs the company and member docs on the server, so
+///   a listener attached now would only be denied.
+/// - Otherwise: [attach] wrapped in [resilientStream], so a denial or other
+///   listener error re-attaches with [listenerRetryBackoffProvider] instead
+///   of leaving a keepAlive provider dead. A genuine removal is handled by
+///   [CompanyAccessGuard] (it switches the active company, which cancels
+///   this listener).
+Stream<T> watchCompanyScoped<T>(
+  Ref ref, {
+  required String label,
+  required T none,
+  required Stream<T> Function(String cid) attach,
+}) {
   final cid = ref.watch(activeCompanyIdProvider).value;
-  if (cid == null) return Stream<Company?>.value(null);
-  return ref.watch(companyRepositoryProvider).watchCompany(cid);
+  if (cid == null) return Stream<T>.value(none);
+  final pending = ref.watch(
+    pendingRegistrationsProvider.select((Set<String> s) => s.contains(cid)),
+  );
+  if (pending) return neverStream<T>();
+  return resilientStream<T>(
+    attach: () => attach(cid),
+    backoff: ref.watch(listenerRetryBackoffProvider),
+    label: '$label ($cid)',
+  );
 }
 
 /// Company ids whose member doc the server confirmed (exists, not from
@@ -420,6 +463,7 @@ class CompanyActions {
   }) async {
     final uid = _uid;
     final cid = const Uuid().v4();
+    final device = await _ref.read(deviceIdProvider.future);
     final pending = _ref.read(pendingRegistrationsProvider.notifier)..add(cid);
     try {
       await _ref
@@ -432,6 +476,7 @@ class CompanyActions {
             ownerDisplayName: ownerDisplayName,
             ownerPhoneE164: ownerPhone,
             companyId: cid,
+            deviceId: device,
           );
     } finally {
       // Ack or offline timeout: attach the member-doc listener now.
@@ -448,9 +493,10 @@ class CompanyActions {
   /// company (a separate, queued write).
   Future<InvitePreview> acceptInvite(String code) async {
     final uid = _uid;
+    final device = await _ref.read(deviceIdProvider.future);
     final preview = await _ref
         .read(inviteRepositoryProvider)
-        .accept(code, uid: uid);
+        .accept(code, uid: uid, deviceId: device);
     _ref.read(removedCompaniesProvider.notifier).forget(preview.companyId);
     await _ref
         .read(userSettingsRepositoryProvider)

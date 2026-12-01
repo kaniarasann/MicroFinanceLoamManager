@@ -31,6 +31,11 @@ abstract class UserSettings with _$UserSettings {
     @Default(NotificationPrefs()) NotificationPrefs notifications,
     @Default(1) int autoLockMinutes,
 
+    /// Per company: when this user last opened the Activity feed (server
+    /// time; null while that write is pending). Drives the unread badge.
+    @Default(<String, DateTime?>{})
+    Map<String, DateTime?> lastSeenActivityAt,
+
     /// Server-stamped on every write; `null` while the write is pending.
     DateTime? updatedAt,
     @Default(1) int schemaVersion,

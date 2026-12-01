@@ -15,11 +15,13 @@ part 'onboarding_resumer.g.dart';
 /// One contract's onboarding sync list (live), or null when it has none.
 @riverpod
 Stream<OnboardingQueue?> onboardingQueue(Ref ref, String contractId) {
-  final cid = ref.watch(activeCompanyIdProvider).value;
-  if (cid == null) return Stream<OnboardingQueue?>.value(null);
-  return ref
-      .watch(ledgerSnapshotRepositoryProvider)
-      .watchOnboardingQueue(cid, contractId);
+  final repo = ref.watch(ledgerSnapshotRepositoryProvider);
+  return watchCompanyScoped<OnboardingQueue?>(
+    ref,
+    label: 'onboarding queue',
+    none: null,
+    attach: (String cid) => repo.watchOnboardingQueue(cid, contractId),
+  );
 }
 
 /// Contract ids with a pending sync list in the active company. Owners
@@ -29,11 +31,15 @@ Stream<List<String>> pendingOnboardingQueues(Ref ref) {
   final cid = ref.watch(activeCompanyIdProvider).value;
   final isOwner = ref.watch(currentRoleProvider) == Role.owner;
   if (cid == null || !isOwner) return Stream<List<String>>.value(<String>[]);
+  final repo = ref.watch(ledgerSnapshotRepositoryProvider);
   // F5: fire only when the id set changes or local writes reach the server.
   return resumeTriggers(
-    ref
-        .watch(ledgerSnapshotRepositoryProvider)
-        .watchPendingOnboardingQueues(cid),
+    watchCompanyScoped<PendingQueues>(
+      ref,
+      label: 'pending onboarding queues',
+      none: const PendingQueues(<String>{}, hasPendingWrites: false),
+      attach: repo.watchPendingOnboardingQueues,
+    ),
   );
 }
 

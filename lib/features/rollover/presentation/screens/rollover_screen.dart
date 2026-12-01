@@ -17,6 +17,7 @@ import '../../../../domain/models/models.dart';
 import '../../../company/application/company_providers.dart';
 import '../../../contracts/application/contract_draft.dart';
 import '../../../contracts/application/contract_providers.dart';
+import '../../../contracts/application/loan_number.dart';
 import '../../../contracts/application/loan_label.dart';
 import '../../../contracts/presentation/widgets/loan_amount_fields.dart';
 import '../../../contracts/presentation/widgets/loan_schedule_fields.dart';
@@ -126,8 +127,9 @@ class _RolloverScreenState extends ConsumerState<RolloverScreen> {
       _leave('Only owners can roll over loans.');
       return const Scaffold(body: SizedBox.shrink());
     }
-    // Keeps the company doc (cached nextLoanNo) loaded for the submit.
-    ref.watch(activeCompanyProvider);
+    // Keeps the company doc and the cached contracts (the loan number
+    // inputs) loaded for the submit.
+    ref.watch(nextLoanNoPreviewBaseProvider);
     final async = ref.watch(contractViewProvider(widget.contractId));
     final view = async.value;
     if (view == null) {

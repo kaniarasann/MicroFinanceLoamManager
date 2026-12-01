@@ -15,6 +15,7 @@ import '../../auth/application/session_controller.dart';
 import '../../company/application/company_providers.dart';
 import '../data/contract_repository.dart';
 import 'contract_draft.dart';
+import 'loan_number.dart';
 import 'onboarding_resumer.dart';
 import 'ledger_providers.dart';
 
@@ -29,23 +30,25 @@ ContractRepository contractRepository(Ref ref) => ContractRepository(
 /// One contract of the active company, any status (live).
 @riverpod
 Stream<Contract?> contractDoc(Ref ref, String contractId) {
-  final cid = ref.watch(activeCompanyIdProvider).value;
-  if (cid == null) return Stream<Contract?>.value(null);
-  return ref
-      .watch(ledgerSnapshotRepositoryProvider)
-      .watchContract(cid, contractId);
+  final repo = ref.watch(ledgerSnapshotRepositoryProvider);
+  return watchCompanyScoped<Contract?>(
+    ref,
+    label: 'contract',
+    none: null,
+    attach: (String cid) => repo.watchContract(cid, contractId),
+  );
 }
 
 /// One contract's stored installments (live).
 @riverpod
 Stream<List<Installment>> contractInstallments(Ref ref, String contractId) {
-  final cid = ref.watch(activeCompanyIdProvider).value;
-  if (cid == null) {
-    return Stream<List<Installment>>.value(const <Installment>[]);
-  }
-  return ref
-      .watch(ledgerSnapshotRepositoryProvider)
-      .watchContractInstallments(cid, contractId);
+  final repo = ref.watch(ledgerSnapshotRepositoryProvider);
+  return watchCompanyScoped<List<Installment>>(
+    ref,
+    label: 'contract installments',
+    none: const <Installment>[],
+    attach: (String cid) => repo.watchContractInstallments(cid, contractId),
+  );
 }
 
 /// One contract's transactions (live).
@@ -54,24 +57,27 @@ Stream<List<LedgerTransaction>> contractTransactions(
   Ref ref,
   String contractId,
 ) {
-  final cid = ref.watch(activeCompanyIdProvider).value;
-  if (cid == null) {
-    return Stream<List<LedgerTransaction>>.value(const <LedgerTransaction>[]);
-  }
-  return ref
-      .watch(ledgerSnapshotRepositoryProvider)
-      .watchContractTransactions(cid, contractId);
+  final repo = ref.watch(ledgerSnapshotRepositoryProvider);
+  return watchCompanyScoped<List<LedgerTransaction>>(
+    ref,
+    label: 'contract transactions',
+    none: const <LedgerTransaction>[],
+    attach: (String cid) => repo.watchContractTransactions(cid, contractId),
+  );
 }
 
 /// Whether one contract's transactions are server-confirmed on this
 /// device (not from cache, no pending writes). False until known.
 @riverpod
 Stream<bool> contractTransactionsConfirmed(Ref ref, String contractId) {
-  final cid = ref.watch(activeCompanyIdProvider).value;
-  if (cid == null) return Stream<bool>.value(false);
-  return ref
-      .watch(ledgerSnapshotRepositoryProvider)
-      .watchContractTransactionsConfirmed(cid, contractId);
+  final repo = ref.watch(ledgerSnapshotRepositoryProvider);
+  return watchCompanyScoped<bool>(
+    ref,
+    label: 'contract sync state',
+    none: false,
+    attach: (String cid) =>
+        repo.watchContractTransactionsConfirmed(cid, contractId),
+  );
 }
 
 /// Everything the contract detail screen renders.
@@ -206,8 +212,18 @@ Future<LedgerActor> readLedgerActor(Ref ref) async {
   if (uid == null) throw StateError('Not signed in');
   final name = ref.read(ledgerActorNameProvider);
   final device = await ref.read(deviceIdProvider.future);
-  return LedgerActor(uid: uid, name: name, deviceId: device);
+  return LedgerActor(
+    uid: uid,
+    name: name,
+    deviceId: device,
+    role: ref.read(currentRoleProvider) ?? Role.collector,
+  );
 }
+
+/// [readLedgerActor] as an activity actor (non-ledger writes: borrowers,
+/// members, invites).
+Future<ActivityActor> readActivityActor(Ref ref) async =>
+    (await readLedgerActor(ref)).activity;
 
 /// Contract use-cases. Create is owner only; reschedule is owner or
 /// collector (the rules enforce both).
@@ -231,12 +247,13 @@ class ContractActions {
     String? purpose,
   }) async {
     final actor = await _actor();
-    final company = _ref.read(activeCompanyProvider).value;
+    final cid = _cid;
+    final loanBase = await resolveCachedNextLoanNo(_ref, cid);
     return _ref
         .read(contractRepositoryProvider)
         .createContract(
           CreateContractCommand(
-            cid: _cid,
+            cid: cid,
             borrower: borrower,
             sanctioned: draft.sanctioned ?? Money.zero,
             upfrontMode: draft.upfrontMode,
@@ -247,7 +264,7 @@ class ContractActions {
             preferredMonthDay: draft.monthDay,
             firstDueDate: draft.firstDueDate,
             disbursedOn: draft.disbursedOn,
-            cachedNextLoanNo: company?.nextLoanNo ?? 0,
+            cachedNextLoanNo: loanBase,
             actor: actor,
             guarantor: guarantor,
             notes: notes,
@@ -277,12 +294,13 @@ class ContractActions {
     String? purpose,
   }) async {
     final actor = await _actor();
-    final company = _ref.read(activeCompanyProvider).value;
+    final cid = _cid;
+    final loanBase = await resolveCachedNextLoanNo(_ref, cid);
     final r = await _ref
         .read(contractRepositoryProvider)
         .onboardContract(
           OnboardContractCommand(
-            cid: _cid,
+            cid: cid,
             borrower: borrower,
             sanctioned: sanctioned,
             upfrontMode: upfrontMode,
@@ -293,7 +311,7 @@ class ContractActions {
             preferredMonthDay: preferredMonthDay,
             firstDueDate: firstDueDate,
             disbursedOn: disbursedOn,
-            cachedNextLoanNo: company?.nextLoanNo ?? 0,
+            cachedNextLoanNo: loanBase,
             actor: actor,
             role: _ref.read(currentRoleProvider),
             today: _ref.read(todayProvider),

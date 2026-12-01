@@ -7,6 +7,8 @@ import '../../../core/time/today_provider.dart';
 import '../../../domain/ledger/ledger.dart';
 import '../../../domain/models/models.dart';
 import '../../company/application/company_providers.dart';
+import '../../contracts/application/contract_providers.dart'
+    show readActivityActor;
 import '../../contracts/application/ledger_providers.dart';
 import '../data/borrower_repository.dart';
 import '../data/contact_launcher.dart';
@@ -22,17 +24,25 @@ BorrowerRepository borrowerRepository(Ref ref) => BorrowerRepository(
 /// The active company's non-archived borrowers, by name (live).
 @Riverpod(keepAlive: true)
 Stream<List<Borrower>> borrowers(Ref ref) {
-  final cid = ref.watch(activeCompanyIdProvider).value;
-  if (cid == null) return Stream<List<Borrower>>.value(const <Borrower>[]);
-  return ref.watch(borrowerRepositoryProvider).watchBorrowers(cid);
+  final repo = ref.watch(borrowerRepositoryProvider);
+  return watchCompanyScoped<List<Borrower>>(
+    ref,
+    label: 'borrowers',
+    none: const <Borrower>[],
+    attach: repo.watchBorrowers,
+  );
 }
 
 /// One borrower of the active company (live; null when missing).
 @riverpod
 Stream<Borrower?> borrower(Ref ref, String borrowerId) {
-  final cid = ref.watch(activeCompanyIdProvider).value;
-  if (cid == null) return Stream<Borrower?>.value(null);
-  return ref.watch(borrowerRepositoryProvider).watchBorrower(cid, borrowerId);
+  final repo = ref.watch(borrowerRepositoryProvider);
+  return watchCompanyScoped<Borrower?>(
+    ref,
+    label: 'borrower',
+    none: null,
+    attach: (String cid) => repo.watchBorrower(cid, borrowerId),
+  );
 }
 
 /// List filter chips.
@@ -146,11 +156,13 @@ AsyncValue<List<BorrowerListItem>> borrowerSearch(Ref ref) {
 /// A borrower's closed / rolled-over contracts (on demand).
 @riverpod
 Stream<List<Contract>> borrowerHistoryContracts(Ref ref, String borrowerId) {
-  final cid = ref.watch(activeCompanyIdProvider).value;
-  if (cid == null) return Stream<List<Contract>>.value(const <Contract>[]);
-  return ref
-      .watch(ledgerSnapshotRepositoryProvider)
-      .watchBorrowerHistoryContracts(cid, borrowerId);
+  final repo = ref.watch(ledgerSnapshotRepositoryProvider);
+  return watchCompanyScoped<List<Contract>>(
+    ref,
+    label: 'borrower history contracts',
+    none: const <Contract>[],
+    attach: (String cid) => repo.watchBorrowerHistoryContracts(cid, borrowerId),
+  );
 }
 
 /// Transactions of a borrower's inactive contracts (on demand).
@@ -159,13 +171,14 @@ Stream<List<LedgerTransaction>> borrowerHistoryTransactions(
   Ref ref,
   String borrowerId,
 ) {
-  final cid = ref.watch(activeCompanyIdProvider).value;
-  if (cid == null) {
-    return Stream<List<LedgerTransaction>>.value(const <LedgerTransaction>[]);
-  }
-  return ref
-      .watch(ledgerSnapshotRepositoryProvider)
-      .watchBorrowerHistoryTransactions(cid, borrowerId);
+  final repo = ref.watch(ledgerSnapshotRepositoryProvider);
+  return watchCompanyScoped<List<LedgerTransaction>>(
+    ref,
+    label: 'borrower history transactions',
+    none: const <LedgerTransaction>[],
+    attach: (String cid) =>
+        repo.watchBorrowerHistoryTransactions(cid, borrowerId),
+  );
 }
 
 /// Profile aggregates for one borrower. Loading until the active
@@ -226,40 +239,52 @@ class BorrowerActions {
     required String phone,
     String? locality,
     String? notes,
-  }) {
-    final uid = _ref.read(currentUidProvider);
-    if (uid == null) throw StateError('Not signed in');
+  }) async {
+    final cid = _cid;
+    final actor = await readActivityActor(_ref);
     return _ref
         .read(borrowerRepositoryProvider)
         .createBorrower(
-          cid: _cid,
+          cid: cid,
           name: name,
           phone: phone,
           locality: locality,
           notes: notes,
-          createdBy: uid,
+          actor: actor,
         );
   }
 
+  /// [before] is the borrower as the form loaded it (for the activity
+  /// entry's before → after). Nothing is written when nothing changed.
   Future<WriteOutcome> update({
-    required String id,
+    required Borrower before,
     required String name,
     required String phone,
     String? locality,
     String? notes,
-  }) => _ref
-      .read(borrowerRepositoryProvider)
-      .updateBorrower(
-        cid: _cid,
-        id: id,
-        name: name,
-        phone: phone,
-        locality: locality,
-        notes: notes,
-      );
+  }) async {
+    final cid = _cid;
+    final actor = await readActivityActor(_ref);
+    return _ref
+        .read(borrowerRepositoryProvider)
+        .updateBorrower(
+          cid: cid,
+          before: before,
+          name: name,
+          phone: phone,
+          locality: locality,
+          notes: notes,
+          actor: actor,
+        );
+  }
 
-  Future<WriteOutcome> archive(String id) =>
-      _ref.read(borrowerRepositoryProvider).archiveBorrower(_cid, id);
+  Future<WriteOutcome> archive(Borrower borrower) async {
+    final cid = _cid;
+    final actor = await readActivityActor(_ref);
+    return _ref
+        .read(borrowerRepositoryProvider)
+        .archiveBorrower(cid, borrower, actor: actor);
+  }
 }
 
 /// Dialer / WhatsApp launcher (overridden in tests).

@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/errors/app_failure.dart';
+import '../../../core/firebase/activity_writer.dart';
 import '../../../core/firebase/balanced_chunks.dart'
     show maxLedgerItemsPerBatch, maxOpsPerBatch;
 import '../../../core/firebase/converters.dart';
@@ -12,6 +13,7 @@ import '../../../core/firebase/write_outcome.dart';
 import '../../../core/money/money.dart';
 import '../../../core/time/civil_date.dart';
 import '../../../core/time/ist_clock.dart';
+import '../../../domain/activity/activity_builder.dart';
 import '../../../domain/ledger/ledger.dart';
 import '../../../domain/models/models.dart';
 import 'onboarding_plan.dart';
@@ -25,11 +27,20 @@ final class LedgerActor {
     required this.uid,
     required this.name,
     required this.deviceId,
+    this.role = Role.owner,
   });
 
   final String uid;
   final String name;
   final String deviceId;
+
+  /// The writer's role in the active company (stamped on activity docs;
+  /// the rules gate the writes themselves).
+  final Role role;
+
+  /// The same person as an activity actor.
+  ActivityActor get activity =>
+      ActivityActor(uid: uid, name: name, role: role, deviceId: deviceId);
 }
 
 /// Everything needed to create and disburse a contract (owner only).
@@ -368,11 +379,13 @@ class ContractRepository {
     this.resumeGrace = const Duration(seconds: 20),
   }) : _db = firestore,
        _refs = TypedRefs(firestore),
+       _activity = ActivityWriter(firestore),
        _clock = clock,
        _uuid = uuid;
 
   final FirebaseFirestore _db;
   final TypedRefs _refs;
+  final ActivityWriter _activity;
   final Clock _clock;
   final Uuid _uuid;
   final Duration commitGrace;
@@ -398,13 +411,14 @@ class ContractRepository {
       );
     }
     final b = cmd.borrower;
+    final now = _clock.nowIst().toUtc();
     final plan = planNewContract(
       cmd: cmd,
       contractId: _uuid.v4(),
       borrowerId: b.id,
       borrowerName: b.name,
       borrowerPhoneE164: b.phoneE164,
-      now: _clock.nowIst().toUtc(),
+      now: now,
       uuid: _uuid,
     );
     final batch = _db.batch();
@@ -412,6 +426,17 @@ class ContractRepository {
     batch.update(_db.doc(FirestorePaths.company(cmd.cid)), <String, Object?>{
       'nextLoanNo': FieldValue.increment(1),
     });
+    // Sprint 9b: one activity doc in the same batch (≤ 370 ops).
+    _activity.addTo(
+      batch,
+      cmd.cid,
+      ActivityBuilder.loanCreated(
+        id: _uuid.v4(),
+        contract: plan.contract,
+        actor: cmd.actor.activity,
+        now: now,
+      ),
+    );
     return _commit(batch, plan.contract.id, 'contract create');
   }
 
@@ -437,6 +462,7 @@ class ContractRepository {
       );
     }
     final b = cmd.borrower;
+    final now = _clock.nowIst().toUtc();
     final plan = planOnboarding(
       terms: cmd,
       pastPayments: cmd.pastPayments,
@@ -446,14 +472,33 @@ class ContractRepository {
       borrowerId: b.id,
       borrowerName: b.name,
       borrowerPhoneE164: b.phoneE164,
-      now: _clock.nowIst().toUtc(),
+      now: now,
       uuid: _uuid,
     );
+    // Sprint 9b: batch 1 reserves one op for the single activity doc that
+    // summarises the whole onboarding; resumed batches write none.
     final first = plan.firstBatch(
       _db,
       cmd.cid,
-      limit: batchLimit,
+      limit: batchLimit - 1,
       maxItems: batchMaxItems,
+    );
+    _activity.addTo(
+      first,
+      cmd.cid,
+      ActivityBuilder.loanOnboarded(
+        id: _uuid.v4(),
+        contract: plan.contract,
+        paymentCount: plan.payments.length,
+        onboardedTotal: plan.totalCollected,
+        actor: LedgerActor(
+          uid: cmd.actor.uid,
+          name: cmd.actor.name,
+          deviceId: cmd.actor.deviceId,
+          role: cmd.role ?? cmd.actor.role,
+        ).activity,
+        now: now,
+      ),
     );
     return awaitServerAck(
       first.commit(),
@@ -679,6 +724,19 @@ class ContractRepository {
           deviceId: cmd.actor.deviceId,
         ),
       );
+    _activity.addTo(
+      batch,
+      cmd.cid,
+      ActivityBuilder.installmentRescheduled(
+        id: _uuid.v4(),
+        source: src,
+        newInstallmentId: newId,
+        amount: cmd.amount,
+        newDueDate: cmd.newDueDate,
+        actor: cmd.actor.activity,
+        now: now,
+      ),
+    );
     return _commit(batch, newId, 'reschedule');
   }
 

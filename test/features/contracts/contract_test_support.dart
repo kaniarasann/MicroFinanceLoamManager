@@ -4,9 +4,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:nordic_ledger/core/firebase/converters.dart';
 import 'package:nordic_ledger/core/time/ist_clock.dart';
 import 'package:nordic_ledger/domain/models/models.dart';
-import 'package:nordic_ledger/features/auth/application/device_id_provider.dart';
 import 'package:nordic_ledger/features/company/application/company_providers.dart';
-import 'package:nordic_ledger/features/contracts/application/contract_providers.dart';
 import 'package:nordic_ledger/features/contracts/data/contract_repository.dart';
 
 import '../../domain/ledger/ledger_fixtures.dart';
@@ -86,6 +84,4 @@ List<Override> contractOverrides(
   activeCompanyProvider.overrideWith(
     (Ref ref) => Stream<Company?>.value(companyDoc(nextLoanNo: nextLoanNo)),
   ),
-  deviceIdProvider.overrideWith((Ref ref) async => 'dev-1'),
-  ledgerActorNameProvider.overrideWithValue('Ravi'),
 ];

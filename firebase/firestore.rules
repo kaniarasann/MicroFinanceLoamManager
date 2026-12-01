@@ -216,6 +216,98 @@ service cloud.firestore {
 
       allow delete: if false;
 
+      // ---------------------------------------------------------- activity
+      // Sprint 9b: append-only audit feed. One doc per user action, written
+      // in the same batch / transaction as the action. Owners read it;
+      // collectors may only create their own payment / reschedule entries
+      // and can never read the feed. Nobody updates or deletes an entry.
+      match /activity/{activityId} {
+        function activityTypes() {
+          return ['loanCreated', 'loanOnboarded', 'loanRolledOver', 'loanCancelled',
+                  'paymentRecorded', 'paymentReversed', 'waiverRecorded',
+                  'openingBalanceReversed', 'onboardingRepaired',
+                  'borrowerAdded', 'borrowerEdited', 'borrowerArchived', 'installmentRescheduled',
+                  'companyCreated', 'memberJoined', 'memberRoleChanged', 'memberRemoved',
+                  'memberLeft', 'inviteSent', 'inviteRevoked', 'companySettingsChanged'];
+        }
+        function anyMemberTypes() { return ['paymentRecorded', 'installmentRescheduled']; }
+        function selfTypes() { return ['companyCreated', 'memberJoined', 'memberLeft']; }
+        function primaryCategory(t) {
+          return {
+            'loanCreated': 'loans', 'loanOnboarded': 'loans',
+            'loanRolledOver': 'loans', 'loanCancelled': 'loans',
+            'paymentRecorded': 'money', 'paymentReversed': 'money',
+            'waiverRecorded': 'money', 'openingBalanceReversed': 'money',
+            'onboardingRepaired': 'money',
+            'borrowerAdded': 'borrowers', 'borrowerEdited': 'borrowers',
+            'borrowerArchived': 'borrowers', 'installmentRescheduled': 'borrowers',
+            'companyCreated': 'team', 'memberJoined': 'team',
+            'memberRoleChanged': 'team', 'memberRemoved': 'team',
+            'memberLeft': 'team', 'inviteSent': 'team', 'inviteRevoked': 'team',
+            'companySettingsChanged': 'team'
+          }[t];
+        }
+        function validActivity(d) {
+          return d.keys().hasOnly(['type', 'categories', 'actorUid', 'actorName', 'actorRole',
+                   'occurredAt', 'recordedAt', 'deviceId', 'subjectKind', 'subjectId',
+                   'subjectLabel', 'contractId', 'borrowerId', 'loanNo', 'amountPaise', 'mode',
+                   'reason', 'changes', 'meta', 'schemaVersion'])
+              && d.type in activityTypes()
+              && d.categories is list && d.categories.size() >= 1 && d.categories.size() <= 2
+              && d.categories[0] == primaryCategory(d.type)
+              && d.categories.hasOnly(['loans', 'money', 'borrowers', 'team'])
+              && d.actorUid == request.auth.uid
+              && d.recordedAt == request.time
+              && d.occurredAt is timestamp
+              && d.actorName is string && d.actorName.size() <= 80
+              && d.actorRole in roles()
+              && d.subjectKind in ['contract', 'borrower', 'installment', 'member', 'invite', 'company']
+              && d.subjectId is string
+              && d.subjectLabel is string && d.subjectLabel.size() <= 80
+              && (d.get('amountPaise', 0) is int && d.get('amountPaise', 0) >= 0)
+              && (d.get('reason', null) == null
+                  || (d.reason is string && d.reason.trim().size() > 0 && d.reason.size() <= 200))
+              && (d.get('changes', null) == null || (d.changes is list && d.changes.size() <= 12))
+              && (d.get('meta', null) == null || (d.meta is map && d.meta.size() <= 12));
+        }
+
+        // Owners only: collectors can never read the feed (get or list).
+        allow read: if owner(cid);
+
+        allow create: if signedIn() && validActivity(request.resource.data) && (
+          // Payment / reschedule: any member (collectors included).
+          (request.resource.data.type in anyMemberTypes() && member(cid))
+          ||
+          // Register company: the feed's first entry, same batch as the
+          // company and the creator's owner member doc.
+          (request.resource.data.type == 'companyCreated'
+            && !exists(companyPath(cid)) && memberAfter(cid))
+          ||
+          // Invite accept: inside the accept transaction (not a member
+          // before, a member after).
+          (request.resource.data.type == 'memberJoined'
+            && !exists(memberPath(cid, request.auth.uid)) && memberAfter(cid))
+          ||
+          // Account deletion: in the batch that deletes the leaver's member doc.
+          (request.resource.data.type == 'memberLeft'
+            && member(cid) && !existsAfter(memberPath(cid, request.auth.uid)))
+          ||
+          // Task 31: a company-settings entry needs a non-empty change list
+          // and the company doc changed in this same batch.
+          (request.resource.data.type == 'companySettingsChanged'
+            && owner(cid)
+            && request.resource.data.get('changes', []).size() >= 1
+            && getAfter(companyPath(cid)).data != get(companyPath(cid)).data)
+          ||
+          // Every other type: owners only.
+          (!(request.resource.data.type in anyMemberTypes().concat(selfTypes())
+                                            .concat(['companySettingsChanged']))
+            && owner(cid))
+        );
+
+        allow update, delete: if false;
+      }
+
       // ---------------------------------------------------------- members
 
       match /members/{memberUid} {

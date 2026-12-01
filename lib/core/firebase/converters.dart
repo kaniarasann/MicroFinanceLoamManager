@@ -60,9 +60,15 @@ final class ModelCodec<T> {
     return json;
   }
 
+  /// Timestamps become ISO strings, also inside nested maps and lists
+  /// (e.g. `user_settings.lastSeenActivityAt`).
   static Object? _readValue(Object? value) => switch (value) {
     Timestamp() => value.toDate().toUtc().toIso8601String(),
     DateTime() => value.toUtc().toIso8601String(),
+    Map<String, dynamic>() => <String, dynamic>{
+      for (final e in value.entries) e.key: _readValue(e.value),
+    },
+    List<dynamic>() => <dynamic>[for (final v in value) _readValue(v)],
     _ => value,
   };
 }
@@ -122,6 +128,15 @@ abstract final class ModelCodecs {
     fromJson: Installment.fromJson,
     toJson: (Installment v) => v.toJson(),
     timestampFields: const <String>{'createdAt'},
+  );
+
+  /// Activity entries: `recordedAt` is the server time (rules:
+  /// `== request.time`). Written only through `ActivityWriter`.
+  static final ModelCodec<ActivityEvent> activity = ModelCodec<ActivityEvent>(
+    fromJson: ActivityEvent.fromJson,
+    toJson: (ActivityEvent v) => v.toJson(),
+    timestampFields: const <String>{'occurredAt', 'recordedAt'},
+    serverTimestampFields: const <String>{'recordedAt'},
   );
 
   /// `recordedAt` is always the server time (rules: `== request.time`).
@@ -204,6 +219,9 @@ final class TypedRefs {
       _col(FirestorePaths.transactions(cid), ModelCodecs.transaction);
   DocumentReference<LedgerTransaction> transaction(String cid, String txId) =>
       _doc(FirestorePaths.transaction(cid, txId), ModelCodecs.transaction);
+
+  CollectionReference<ActivityEvent> activity(String cid) =>
+      _col(FirestorePaths.activity(cid), ModelCodecs.activity);
 
   // invites/{code}
   CollectionReference<Invite> invites() =>

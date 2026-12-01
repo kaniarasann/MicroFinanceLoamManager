@@ -6,7 +6,7 @@ import '../../../core/time/today_provider.dart';
 import '../../../domain/ledger/ledger.dart';
 import '../../../domain/models/models.dart';
 import '../../company/application/company_providers.dart'
-    show activeCompanyIdProvider;
+    show activeCompanyIdProvider, watchCompanyScoped;
 import '../../contracts/application/ledger_providers.dart';
 
 part 'portfolio_providers.g.dart';
@@ -19,35 +19,39 @@ CivilDate historyWindowStart(Ref ref) =>
 /// The active company's closed and rolled-over contracts (live).
 @Riverpod(keepAlive: true)
 Stream<List<Contract>> historyContracts(Ref ref) {
-  final cid = ref.watch(activeCompanyIdProvider).value;
-  if (cid == null) return Stream<List<Contract>>.value(const <Contract>[]);
-  return ref.watch(ledgerSnapshotRepositoryProvider).watchHistoryContracts(cid);
+  final repo = ref.watch(ledgerSnapshotRepositoryProvider);
+  return watchCompanyScoped<List<Contract>>(
+    ref,
+    label: 'history contracts',
+    none: const <Contract>[],
+    attach: repo.watchHistoryContracts,
+  );
 }
 
 /// Transactions of inactive contracts inside the chart window (live).
 @Riverpod(keepAlive: true)
 Stream<List<LedgerTransaction>> historyTransactions(Ref ref) {
-  final cid = ref.watch(activeCompanyIdProvider).value;
-  if (cid == null) {
-    return Stream<List<LedgerTransaction>>.value(const <LedgerTransaction>[]);
-  }
+  final repo = ref.watch(ledgerSnapshotRepositoryProvider);
   final since = ref.watch(historyWindowStartProvider);
-  return ref
-      .watch(ledgerSnapshotRepositoryProvider)
-      .watchHistoryTransactions(cid, since);
+  return watchCompanyScoped<List<LedgerTransaction>>(
+    ref,
+    label: 'history transactions',
+    none: const <LedgerTransaction>[],
+    attach: (String cid) => repo.watchHistoryTransactions(cid, since),
+  );
 }
 
 /// Installments of inactive contracts inside the chart window (live).
 @Riverpod(keepAlive: true)
 Stream<List<Installment>> historyInstallments(Ref ref) {
-  final cid = ref.watch(activeCompanyIdProvider).value;
-  if (cid == null) {
-    return Stream<List<Installment>>.value(const <Installment>[]);
-  }
+  final repo = ref.watch(ledgerSnapshotRepositoryProvider);
   final since = ref.watch(historyWindowStartProvider);
-  return ref
-      .watch(ledgerSnapshotRepositoryProvider)
-      .watchHistoryInstallments(cid, since);
+  return watchCompanyScoped<List<Installment>>(
+    ref,
+    label: 'history installments',
+    none: const <Installment>[],
+    attach: (String cid) => repo.watchHistoryInstallments(cid, since),
+  );
 }
 
 /// The last [PortfolioMetrics] computed for the active company. Reset on a

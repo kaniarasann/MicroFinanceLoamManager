@@ -15,36 +15,40 @@ part 'ledger_providers.g.dart';
 LedgerSnapshotRepository ledgerSnapshotRepository(Ref ref) =>
     LedgerSnapshotRepository(firestore: ref.watch(firestoreProvider));
 
-/// The active company's active contracts (live).
+/// The active company's active contracts (live; see [watchCompanyScoped]).
 @Riverpod(keepAlive: true)
 Stream<List<Contract>> activeContracts(Ref ref) {
-  final cid = ref.watch(activeCompanyIdProvider).value;
-  if (cid == null) return Stream<List<Contract>>.value(const <Contract>[]);
-  return ref.watch(ledgerSnapshotRepositoryProvider).watchActiveContracts(cid);
+  final repo = ref.watch(ledgerSnapshotRepositoryProvider);
+  return watchCompanyScoped<List<Contract>>(
+    ref,
+    label: 'active contracts',
+    none: const <Contract>[],
+    attach: repo.watchActiveContracts,
+  );
 }
 
 /// The active company's installments of active contracts (live).
 @Riverpod(keepAlive: true)
 Stream<List<Installment>> activeInstallments(Ref ref) {
-  final cid = ref.watch(activeCompanyIdProvider).value;
-  if (cid == null) {
-    return Stream<List<Installment>>.value(const <Installment>[]);
-  }
-  return ref
-      .watch(ledgerSnapshotRepositoryProvider)
-      .watchActiveInstallments(cid);
+  final repo = ref.watch(ledgerSnapshotRepositoryProvider);
+  return watchCompanyScoped<List<Installment>>(
+    ref,
+    label: 'active installments',
+    none: const <Installment>[],
+    attach: repo.watchActiveInstallments,
+  );
 }
 
 /// The active company's transactions of active contracts (live).
 @Riverpod(keepAlive: true)
 Stream<List<LedgerTransaction>> activeTransactions(Ref ref) {
-  final cid = ref.watch(activeCompanyIdProvider).value;
-  if (cid == null) {
-    return Stream<List<LedgerTransaction>>.value(const <LedgerTransaction>[]);
-  }
-  return ref
-      .watch(ledgerSnapshotRepositoryProvider)
-      .watchActiveTransactions(cid);
+  final repo = ref.watch(ledgerSnapshotRepositoryProvider);
+  return watchCompanyScoped<List<LedgerTransaction>>(
+    ref,
+    label: 'active transactions',
+    none: const <LedgerTransaction>[],
+    attach: repo.watchActiveTransactions,
+  );
 }
 
 /// Per-contract memo for [activeProjectionsProvider]: a contract is

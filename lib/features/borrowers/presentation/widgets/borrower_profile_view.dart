@@ -276,7 +276,7 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
     try {
       final outcome = await ref
           .read(borrowerActionsProvider)
-          .archive(borrower.id);
+          .archive(borrower);
       messenger?.showSnackBar(
         SnackBar(
           content: Text(BorrowerCopy.saved(outcome, BorrowerCopy.archived)),

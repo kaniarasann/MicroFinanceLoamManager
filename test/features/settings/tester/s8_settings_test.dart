@@ -99,7 +99,12 @@ final class OfflineAccountRepository extends AccountRepository {
       throw const OfflineRequiredFailure();
 
   @override
-  Future<void> commitExit(String uid, AccountExitPlan plan) async {
+  Future<void> commitExit(
+    String uid,
+    AccountExitPlan plan, {
+    String actorName = '',
+    String deviceId = '',
+  }) async {
     commits++;
   }
 }

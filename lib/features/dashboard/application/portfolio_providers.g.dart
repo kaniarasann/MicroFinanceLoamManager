@@ -97,7 +97,7 @@ final class HistoryContractsProvider
   }
 }
 
-String _$historyContractsHash() => r'01cd06b37003ec05556cc013dfa65f7b51d48c2c';
+String _$historyContractsHash() => r'111b14a4c3377e9ac981fb3ffa0322aaca216c5f';
 
 /// Transactions of inactive contracts inside the chart window (live).
 
@@ -144,7 +144,7 @@ final class HistoryTransactionsProvider
 }
 
 String _$historyTransactionsHash() =>
-    r'b3b243e88c58eec7320720c00747fcb7aabe3253';
+    r'5a4f45b2d4750206dd292cb3b58d97d66ac27ff7';
 
 /// Installments of inactive contracts inside the chart window (live).
 
@@ -191,7 +191,7 @@ final class HistoryInstallmentsProvider
 }
 
 String _$historyInstallmentsHash() =>
-    r'c310f55a6a3335313628a0fea3d3d4190ffcb684';
+    r'99c93e21622f707335490f85e271399fba18d366';
 
 /// One holder per active company (see [portfolioProvider]).
 

@@ -1,9 +1,14 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../core/errors/app_failure.dart';
+import '../../../core/firebase/activity_writer.dart';
 import '../../../core/firebase/firestore_paths.dart';
+import '../../../core/time/ist_clock.dart';
+import '../../../domain/activity/activity_builder.dart';
+import '../../../domain/models/models.dart';
 import '../application/account_exit.dart';
 
 /// Server reads and the single WriteBatch behind "Delete account".
@@ -16,10 +21,18 @@ import '../application/account_exit.dart';
 class AccountRepository {
   AccountRepository({
     required FirebaseFirestore firestore,
+    Clock? clock,
+    Uuid uuid = const Uuid(),
     this.ackTimeout = const Duration(seconds: 20),
-  }) : _db = firestore;
+  }) : _db = firestore,
+       _activity = ActivityWriter(firestore),
+       _clock = clock ?? IstClock(),
+       _uuid = uuid;
 
   final FirebaseFirestore _db;
+  final ActivityWriter _activity;
+  final Clock _clock;
+  final Uuid _uuid;
 
   /// How long to wait for the server to acknowledge the deletion batch.
   final Duration ackTimeout;
@@ -98,9 +111,18 @@ class AccountRepository {
   /// - stale index doc: delete it;
   /// - then `user_settings/{uid}` and `users/{uid}`.
   ///
+  /// Activity (Sprint 9b): one `memberLeft` entry by the leaver for each
+  /// `leave` / `leaveOwner` company ([actorName], [deviceId]). None for
+  /// `close` (nobody can read a closed company) or `stale`.
+  ///
   /// Throws [AckPendingFailure] (an [OfflineRequiredFailure]) when the ack
   /// does not arrive in time: the batch is queued and still lands later.
-  Future<void> commitExit(String uid, AccountExitPlan plan) async {
+  Future<void> commitExit(
+    String uid,
+    AccountExitPlan plan, {
+    String actorName = '',
+    String deviceId = '',
+  }) async {
     if (plan.isBlocked) {
       throw const ValidationFailure(
         'account',
@@ -108,6 +130,21 @@ class AccountRepository {
       );
     }
     final batch = _db.batch();
+    final now = _clock.nowIst().toUtc();
+    void left(String cid, Role role) => _activity.addTo(
+      batch,
+      cid,
+      ActivityBuilder.memberLeft(
+        id: _uuid.v4(),
+        actor: ActivityActor(
+          uid: uid,
+          name: actorName,
+          role: role,
+          deviceId: deviceId,
+        ),
+        now: now,
+      ),
+    );
     for (final e in plan.exits) {
       final cid = e.facts.companyId;
       final member = _db.doc(FirestorePaths.member(cid, uid));
@@ -119,6 +156,7 @@ class AccountRepository {
           batch
             ..delete(member)
             ..delete(membership);
+          left(cid, Role.collector);
         case ExitAction.leaveOwner:
           batch
             ..update(_db.doc(FirestorePaths.company(cid)), <String, Object?>{
@@ -126,6 +164,7 @@ class AccountRepository {
             })
             ..delete(member)
             ..delete(membership);
+          left(cid, Role.owner);
         case ExitAction.close:
           batch.update(_db.doc(FirestorePaths.company(cid)), <String, Object?>{
             'ownerUids': <String>[],

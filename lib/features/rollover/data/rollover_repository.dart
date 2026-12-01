@@ -2,12 +2,14 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/errors/app_failure.dart';
+import '../../../core/firebase/activity_writer.dart';
 import '../../../core/firebase/chunked_batch.dart';
 import '../../../core/firebase/converters.dart';
 import '../../../core/firebase/firestore_paths.dart';
 import '../../../core/money/money.dart';
 import '../../../core/time/civil_date.dart';
 import '../../../core/time/ist_clock.dart';
+import '../../../domain/activity/activity_builder.dart';
 import '../../../domain/ledger/ledger.dart';
 import '../../../domain/models/models.dart';
 import '../../contracts/data/contract_repository.dart';
@@ -99,11 +101,13 @@ class RolloverRepository {
     this.batchLimit = maxOpsPerBatch,
   }) : _db = firestore,
        _refs = TypedRefs(firestore),
+       _activity = ActivityWriter(firestore),
        _clock = clock,
        _uuid = uuid;
 
   final FirebaseFirestore _db;
   final TypedRefs _refs;
+  final ActivityWriter _activity;
   final Clock _clock;
   final Uuid _uuid;
   final Duration commitGrace;
@@ -192,6 +196,21 @@ class RolloverRepository {
         (WriteBatch b) => b.update(
           _db.doc(FirestorePaths.company(cmd.cid)),
           <String, Object?>{'nextLoanNo': FieldValue.increment(1)},
+        ),
+      )
+      // Sprint 9b: one activity doc in the atomic part (≤ 372 ops).
+      ..primary(
+        _activity.asOp(
+          cmd.cid,
+          ActivityBuilder.loanRolledOver(
+            id: _uuid.v4(),
+            old: old,
+            created: plan.contract,
+            settled: settled,
+            netCash: quote.netCash,
+            actor: cmd.actor.activity,
+            now: now,
+          ),
         ),
       );
     const inactive = <String, Object?>{'contractActive': false};

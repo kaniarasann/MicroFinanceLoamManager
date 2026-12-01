@@ -3,9 +3,9 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../core/firebase/firebase_providers.dart';
 import '../../../core/money/money.dart';
 import '../../../core/time/clock_provider.dart';
-import '../../company/application/company_providers.dart';
 import '../../contracts/application/contract_draft.dart';
 import '../../contracts/application/contract_providers.dart';
+import '../../contracts/application/loan_number.dart';
 import '../../payments/application/payment_providers.dart';
 import '../data/rollover_repository.dart';
 
@@ -33,13 +33,14 @@ class RolloverActions {
     required ContractDraft draft,
   }) async {
     final actor = await readLedgerActor(_ref);
-    final company = _ref.read(activeCompanyProvider).value;
+    final cid = requireActiveCid(_ref);
+    final loanBase = await resolveCachedNextLoanNo(_ref, cid);
     final c = view.contract;
     return _ref
         .read(rolloverRepositoryProvider)
         .rollover(
           RolloverCommand(
-            cid: requireActiveCid(_ref),
+            cid: cid,
             old: view.snapshot,
             sanctioned: draft.sanctioned ?? Money.zero,
             upfrontMode: draft.upfrontMode,
@@ -50,7 +51,7 @@ class RolloverActions {
             preferredMonthDay: draft.monthDay,
             firstDueDate: draft.firstDueDate,
             disbursedOn: draft.disbursedOn,
-            cachedNextLoanNo: company?.nextLoanNo ?? 0,
+            cachedNextLoanNo: loanBase,
             actor: actor,
             guarantor: c.guarantor,
             purpose: c.purpose,
