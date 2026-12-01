@@ -19,6 +19,7 @@ import '../../features/contracts/presentation/screens/onboard_contract_screen.da
 import '../../features/company/presentation/members_screen.dart';
 import '../../features/dashboard/presentation/screens/home_screen.dart';
 import '../../features/overdue/presentation/screens/overdue_screen.dart';
+import '../../features/reports/presentation/screens/reports_screen.dart';
 import '../../features/onboarding/application/onboarding_providers.dart';
 import '../../features/onboarding/presentation/screens/join_company_screen.dart';
 import '../../features/onboarding/presentation/screens/register_company_screen.dart';
@@ -61,6 +62,9 @@ abstract final class AppRoutes {
   /// Overdue tracker (dashboard; overdue-nudge notification).
   static const String overdue = '/overdue';
 
+  /// Reports (Sprint 9d): owner only, see [reportsRedirect].
+  static const String reports = '/reports';
+
   /// In-app routes reachable once a company is ready.
   static const Set<String> companyShell = <String>{
     home,
@@ -68,6 +72,7 @@ abstract final class AppRoutes {
     changeMpin,
     deleteAccount,
     overdue,
+    reports,
   };
 
   /// Privacy policy and terms: reachable in every auth stage (sign-in and
@@ -232,6 +237,12 @@ String? appRedirect({
   }
 }
 
+/// `/reports` guard: anyone but an owner goes home. A role that is not
+/// known yet (null) is sent home too; Reports is only opened from Settings,
+/// after the role has loaded.
+String? reportsRedirect(Role? role) =>
+    role == Role.owner ? null : AppRoutes.home;
+
 /// Auth-only view of [appRedirect] for a user whose company is ready (kept
 /// for the Sprint 3 redirect tests).
 String? authRedirect(AuthStage stage, String location) => appRedirect(
@@ -376,6 +387,15 @@ GoRouter appRouter(Ref ref) {
         path: AppRoutes.overdue,
         builder: (BuildContext context, GoRouterState state) =>
             const OverdueScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.reports,
+        // Owner only (an app gate: collectors can read the ledger, so no
+        // rule can block their queries without breaking their screens).
+        redirect: (BuildContext context, GoRouterState state) =>
+            reportsRedirect(ref.read(currentRoleProvider)),
+        builder: (BuildContext context, GoRouterState state) =>
+            const ReportsScreen(),
       ),
       GoRoute(
         path: AppRoutes.members,

@@ -63,6 +63,11 @@ dependencies:
   # as a dev dependency it is dropped from release builds while the
   # generated plugin registrant still references it (build failure).
   flutter_native_splash: ^2.4.7
+  # Reports (Sprint 9d). pdf 3.13 needs Dart >= 3.12; 3.12.0 is the newest
+  # line that resolves on Dart 3.11. archive backs the in-house XLSX writer
+  # (no maintained xlsx package resolves; see the living doc, Section 2).
+  pdf: ^3.12.0
+  archive: ^4.0.9
 
 dev_dependencies:
   flutter_test:
@@ -82,7 +87,12 @@ dev_dependencies:
   mocktail: ^1.0.5
   flutter_launcher_icons: ^0.14.4
   # Brand PNG generation (tool/generate_brand_assets.dart).
-  image: ^4.5.0
+  # Capped below 4.6: pdf 3.12 pins archive < 4.1, and image 4.11 calls
+  # ZLibDecoder.decodeLazy, which archive 4.0.x does not have (compile error
+  # in package:image). image is also a transitive dependency of pdf.
+  image: ">=4.5.0 <4.6.0"
+  # Parses the generated XLSX parts in the exporter tests.
+  xml: ^6.5.0
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -93,6 +103,9 @@ flutter:
 
   assets:
     - assets/brand/
+    # Static font instances for PDF export only: the pdf package cannot
+    # select weights from the variable TTFs that the app UI uses.
+    - assets/fonts/pdf/
 
   # Variable fonts: Google Fonts ships only variable TTFs for these families.
   # The single file covers weights 400/500/600/700 via the wght axis.

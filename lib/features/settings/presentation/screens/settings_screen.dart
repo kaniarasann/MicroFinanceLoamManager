@@ -7,6 +7,7 @@ import '../widgets/account_settings_group.dart';
 import '../widgets/company_settings_group.dart';
 import '../widgets/notification_settings_group.dart';
 import '../widgets/profile_card.dart';
+import '../widgets/reports_settings_group.dart';
 import '../widgets/security_settings_group.dart';
 import '../widgets/sync_status_card.dart';
 
@@ -35,6 +36,7 @@ class SettingsScreen extends StatelessWidget {
       SyncStatusCard(),
       SizedBox(height: AppSpacing.lg),
       CompanySettingsGroup(),
+      ReportsSettingsGroup(),
       NotificationSettingsGroup(),
     ];
     const right = <Widget>[
