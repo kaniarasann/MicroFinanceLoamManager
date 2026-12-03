@@ -10,16 +10,18 @@ import '../../application/attachment_providers.dart';
 import '../attachment_copy.dart';
 import 'attachment_picker_sheet.dart';
 
-/// Attachments picked while recording (or reversing) a payment, before it
-/// is saved: one row per file with Remove, "Add attachment" (disabled at
-/// the 10 cap) and the "n of 10" counter. The files are written in the
-/// payment's own batch; the owner of [files] discards them if the form is
-/// abandoned.
+/// Attachments picked while recording (or reversing) a payment, or while
+/// creating / onboarding a loan, before it is saved: one row per file with
+/// Remove, "Add attachment" (disabled at the 10 cap) and the "n of 10"
+/// counter. The files are written in the payment's (or new contract's) own
+/// batch; the owner of [files] discards them if the form is abandoned.
 class PendingAttachmentsField extends ConsumerWidget {
   const PendingAttachmentsField({
     required this.files,
     required this.onChanged,
     this.enabled = true,
+    this.parentKind = AttachmentParentKind.transaction,
+    this.helperText = AttachmentCopy.recordHelper,
     super.key,
   });
 
@@ -27,10 +29,17 @@ class PendingAttachmentsField extends ConsumerWidget {
   final ValueChanged<List<PreparedAttachment>> onChanged;
   final bool enabled;
 
+  /// What the files will hang off (a payment by default; a new loan's
+  /// contract on the New / Existing loan forms).
+  final AttachmentParentKind parentKind;
+
+  /// The line under the button while there is room.
+  final String helperText;
+
   Future<void> _add(BuildContext context) async {
     final picked = await showAttachmentPickerSheet(
       context,
-      parentKind: AttachmentParentKind.transaction,
+      parentKind: parentKind,
       activeCount: files.length,
     );
     if (picked == null) return;
@@ -143,7 +152,7 @@ class PendingAttachmentsField extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.only(top: AppSpacing.xs),
           child: Text(
-            full ? AttachmentCopy.limitReached : AttachmentCopy.recordHelper,
+            full ? AttachmentCopy.limitReached : helperText,
             key: full
                 ? const ValueKey<String>('pending_attachment_full')
                 : null,

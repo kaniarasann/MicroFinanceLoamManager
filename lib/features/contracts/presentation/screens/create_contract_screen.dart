@@ -12,6 +12,9 @@ import '../../../../core/theme/app_breakpoints.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/today_provider.dart';
 import '../../../../domain/models/models.dart';
+import '../../../attachments/application/attachment_providers.dart'
+    show AttachmentActions, PreparedAttachment, attachmentActionsProvider;
+import '../../../attachments/presentation/widgets/pending_attachments_field.dart';
 import '../../../borrowers/application/borrower_providers.dart';
 import '../../../company/application/company_providers.dart';
 import '../../application/contract_draft.dart';
@@ -34,6 +37,11 @@ const List<String> loanPurposes = <String>[
   'Medical',
   'Personal',
 ];
+
+/// Helper under "Add attachment" on the New / Existing loan forms.
+const String loanAttachmentsHelper =
+    'Signed agreement, promissory note or cash handover photo. They upload '
+    'when you are online.';
 
 /// `/contracts/new?borrowerId=`: create and disburse a loan (Stitch
 /// "4. Create New Loan Contract"). Owner only; collectors are sent away.
@@ -59,9 +67,15 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
   bool _leaving = false;
   String? _error;
 
+  /// Agreement photos / PDFs picked before saving (written in the
+  /// contract's batch; discarded if the form is abandoned).
+  List<PreparedAttachment> _files = const <PreparedAttachment>[];
+  late final AttachmentActions _attachments;
+
   @override
   void initState() {
     super.initState();
+    _attachments = ref.read(attachmentActionsProvider);
     _terms.addListener(_changed);
   }
 
@@ -69,6 +83,7 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
 
   @override
   void dispose() {
+    if (_files.isNotEmpty) unawaited(_attachments.discardPrepared(_files));
     _terms
       ..removeListener(_changed)
       ..dispose();
@@ -111,7 +126,10 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
             guarantor: _guarantor.text,
             notes: _notes.text,
             purpose: _purpose,
+            attachments: _files,
           );
+      // Saved with the contract: nothing left to discard.
+      _files = const <PreparedAttachment>[];
       messenger?.showSnackBar(
         SnackBar(
           content: Text(
@@ -241,6 +259,15 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
                     labelText: 'Notes (optional)',
                     counterText: '',
                   ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                PendingAttachmentsField(
+                  files: _files,
+                  enabled: !_busy,
+                  parentKind: AttachmentParentKind.contract,
+                  helperText: loanAttachmentsHelper,
+                  onChanged: (List<PreparedAttachment> f) =>
+                      setState(() => _files = f),
                 ),
               ],
             ),

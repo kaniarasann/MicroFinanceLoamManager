@@ -53,6 +53,13 @@ final class LocationServicesOff extends LocationResult {
   const LocationServicesOff();
 }
 
+/// Device location is on but no precise fix came back: typically the user
+/// tapped "No thanks" on Google Play services' "Location Accuracy" dialog
+/// and the GPS-only retry failed too. Never shown as "turn on location".
+final class LocationNoPreciseFix extends LocationResult {
+  const LocationNoPreciseFix();
+}
+
 /// No fix within [LocationService.timeLimit] (or the platform failed).
 final class LocationTimeout extends LocationResult {
   const LocationTimeout();
@@ -114,14 +121,25 @@ class GeolocatorLocationService implements LocationService {
         case LocationPermission.always:
           break;
       }
-      final position = await _p
-          .getCurrentPosition(
-            locationSettings: AndroidSettings(
-              accuracy: LocationAccuracy.high,
-              timeLimit: timeLimit,
-            ),
-          )
-          .timeout(timeLimit + grace);
+      Position position;
+      try {
+        position = await _position(forceLocationManager: false);
+      } on LocationServiceDisabledException {
+        // The fused provider reports "disabled" both when location is off
+        // and when the user declines the Play services "Location Accuracy"
+        // dialog ("No thanks"). Only the first is really "off".
+        if (!await _p.isLocationServiceEnabled()) {
+          return const LocationServicesOff();
+        }
+        try {
+          position = await _position(forceLocationManager: true);
+        } on TimeoutException {
+          return const LocationTimeout();
+        } on Object catch (e) {
+          developer.log('GPS-only retry failed', name: 'location', error: e);
+          return const LocationNoPreciseFix();
+        }
+      }
       return LocationFix(
         lat: position.latitude,
         lng: position.longitude,
@@ -140,6 +158,18 @@ class GeolocatorLocationService implements LocationService {
       return const LocationTimeout();
     }
   }
+
+  /// One fix. [forceLocationManager] bypasses the fused provider (and so
+  /// the Play services accuracy dialog) for a plain GPS-only fix.
+  Future<Position> _position({required bool forceLocationManager}) => _p
+      .getCurrentPosition(
+        locationSettings: AndroidSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: timeLimit,
+          forceLocationManager: forceLocationManager,
+        ),
+      )
+      .timeout(timeLimit + grace);
 
   @override
   Future<bool> openAppSettings() => _safe(_p.openAppSettings);

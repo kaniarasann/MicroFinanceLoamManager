@@ -19,6 +19,7 @@ abstract final class LocationCopy {
   static const String denied =
       "Location permission is needed to save the borrower's location.";
   static const String servicesOff = 'Turn on location to capture it.';
+  static const String noPreciseFix = "Couldn't get a precise fix. Try again.";
   static const String timeout =
       "Couldn't get a GPS fix. Step outside and try again.";
   static const String noLocation = 'No location saved';
@@ -55,6 +56,7 @@ abstract final class LocationCopy {
     LocationFix() => null,
     LocationDenied() || LocationDeniedForever() => denied,
     LocationServicesOff() => servicesOff,
+    LocationNoPreciseFix() => noPreciseFix,
     LocationTimeout() => timeout,
   };
 }

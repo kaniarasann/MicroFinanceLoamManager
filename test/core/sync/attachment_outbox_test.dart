@@ -242,6 +242,128 @@ void main() {
     await o.retry('missing'); // no-op
   });
 
+  group('retryFailedOnce (F5, emulator 2026-12-03)', () {
+    /// Enqueues [id] and drives it to failed (3 permission denials), then
+    /// returns a fresh outbox loaded from the manifest (a new session).
+    Future<AttachmentOutbox> failedThenRestarted(String id) async {
+      gateway.uploadFailures[id] = <String>[
+        'unauthorized',
+        'unauthorized',
+        'unauthorized',
+      ];
+      final o = await loaded();
+      await o.enqueueAll(<OutboxFile>[file(id)]);
+      for (var i = 0; i < 3; i++) {
+        await o.process();
+        advance(const Duration(hours: 1));
+      }
+      expect(o.statusOf(id)!.phase, OutboxPhase.failed);
+      await o.dispose();
+      final next = await loaded();
+      expect(next.statusOf(id)!.phase, OutboxPhase.failed);
+      return next;
+    }
+
+    test(
+      'the cause was fixed: the next start uploads it without a tap',
+      () async {
+        final o = await failedThenRestarted('a');
+        final seen = <OutboxPhase>[];
+        final sub = o.changes.listen(
+          (List<OutboxItemStatus> l) => seen.addAll(l.map((s) => s.phase)),
+        );
+        addTearDown(sub.cancel);
+        await o.retryFailedOnce();
+        final s = o.statusOf('a')!;
+        expect(s.phase, OutboxPhase.waiting);
+        expect(s.nextAttemptAt, isNull);
+        expect(s.attempts, 3, reason: 'history kept for diagnostics');
+        await o.process();
+        expect(o.statusOf('a'), isNull);
+        expect(gateway.marked, <String>['a']);
+        expect(seen.first, OutboxPhase.waiting);
+      },
+    );
+
+    test(
+      'still denied: back to failed at once, no loop in the session',
+      () async {
+        final o = await failedThenRestarted('a');
+        gateway.uploadFailures['a'] = <String>['unauthorized', 'unauthorized'];
+        final before = gateway.calls.where((c) => c == 'upload:a').length;
+        await o.retryFailedOnce();
+        await o.process();
+        expect(o.statusOf('a')!.phase, OutboxPhase.failed);
+        expect(
+          gateway.calls.where((c) => c == 'upload:a').length,
+          before + 1,
+          reason: 'exactly one automatic attempt',
+        );
+        // A second start in the same session does not retry it again.
+        await o.retryFailedOnce();
+        advance(const Duration(days: 1));
+        await o.process();
+        expect(o.statusOf('a')!.phase, OutboxPhase.failed);
+        expect(gateway.calls.where((c) => c == 'upload:a').length, before + 1);
+        expect(timers.armed, isNull);
+        // The persisted state is failed too.
+        expect((await loaded()).statusOf('a')!.phase, OutboxPhase.failed);
+        // Manual Retry still works after the automatic one.
+        gateway.uploadFailures['a'] = <String>[];
+        await o.retry('a');
+        await o.process();
+        expect(o.statusOf('a'), isNull);
+      },
+    );
+
+    test('each new session gets its own automatic retry', () async {
+      final o = await failedThenRestarted('a');
+      gateway.uploadFailures['a'] = <String>['unauthorized'];
+      await o.retryFailedOnce();
+      await o.process();
+      expect(o.statusOf('a')!.phase, OutboxPhase.failed);
+      await o.dispose();
+      final next = await loaded(); // app restarted
+      await next.retryFailedOnce();
+      expect(next.statusOf('a')!.phase, OutboxPhase.waiting);
+      await next.process();
+      expect(next.statusOf('a'), isNull);
+    });
+
+    test('nothing failed: a no-op', () async {
+      final o = await loaded();
+      await o.retryFailedOnce();
+      expect(o.pendingCount, 0);
+    });
+
+    test('network errors on the retry back off, not fail', () async {
+      final o = await failedThenRestarted('a');
+      gateway.uploadFailures['a'] = <String>['unavailable'];
+      await o.retryFailedOnce();
+      await o.process();
+      final s = o.statusOf('a')!;
+      expect(s.phase, OutboxPhase.waiting);
+      expect(s.nextAttemptAt, isNotNull);
+      advance(const Duration(hours: 1));
+      await o.process();
+      expect(o.statusOf('a'), isNull);
+    });
+
+    test('waiting entries and lost files are left alone', () async {
+      final o = await loaded();
+      await o.enqueueAll(<OutboxFile>[file('w'), file('lost')]);
+      gateway.uploadFailures['w'] = <String>['unavailable'];
+      File('${root.path}/attachment_outbox/u1/lost').deleteSync();
+      await o.process();
+      final waitingBefore = o.statusOf('w')!;
+      expect(waitingBefore.nextAttemptAt, isNotNull);
+      expect(o.statusOf('lost')!.lastError, 'file-missing');
+      await o.retryFailedOnce();
+      expect(o.statusOf('w')!.nextAttemptAt, waitingBefore.nextAttemptAt);
+      expect(o.statusOf('lost')!.phase, OutboxPhase.failed);
+    });
+  });
+
   test('doc not on the server yet → deferred, not a failure', () async {
     gateway.states['a'] = RemoteAttachmentState.localOnly;
     final o = await loaded();

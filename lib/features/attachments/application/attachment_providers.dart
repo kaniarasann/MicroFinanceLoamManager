@@ -239,6 +239,9 @@ class AttachmentOutboxRunner {
     bool listenLifecycle = true,
   }) {
     dispose();
+    // Failed entries get one automatic retry per session (F5); the reset
+    // is synchronous, so this kick already processes them.
+    unawaited(outbox.retryFailedOnce());
     outbox.kick();
     _online = online.listen((bool on) {
       if (on && !_wasOnline) unawaited(outbox.wake());

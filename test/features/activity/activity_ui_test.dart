@@ -7,6 +7,7 @@ import 'package:nordic_ledger/features/activity/application/activity_providers.d
 import 'package:nordic_ledger/features/activity/presentation/screens/activity_screen.dart';
 import 'package:nordic_ledger/features/activity/presentation/widgets/activity_changes_table.dart';
 import 'package:nordic_ledger/features/activity/presentation/widgets/activity_detail_pane.dart';
+import 'package:nordic_ledger/features/company/presentation/widgets/member_avatar.dart';
 
 import 'activity_test_support.dart';
 
@@ -120,6 +121,20 @@ void main() {
             find.byKey(const ValueKey<String>('activity_list')),
             findsNothing,
           );
+        }
+        // F3 (emulator 2026-12-03): the detail keeps the page margin.
+        final avatar = tester.getTopLeft(
+          find.descendant(
+            of: find.byType(ActivityDetailPane),
+            matching: find.byType(MemberAvatar),
+          ),
+        );
+        expect(avatar.dx, greaterThanOrEqualTo(16));
+        final table = tester.getTopLeft(find.byType(ActivityChangesTable));
+        expect(table.dx, greaterThanOrEqualTo(16));
+        if (width < 600) {
+          final right = tester.getTopRight(find.byType(ActivityChangesTable));
+          expect(right.dx, lessThanOrEqualTo(width - 16));
         }
         expect(tester.takeException(), isNull);
       });

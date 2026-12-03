@@ -220,15 +220,18 @@ class LegalScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (String title, List<LegalSection> sections, String? updated) =
-        switch (document) {
-          LegalDocument.privacy => (
-            'Privacy policy',
-            privacySections,
-            privacyLastUpdated,
-          ),
-          LegalDocument.terms => ('Terms of service', termsSections, null),
-        };
+    final (
+      String title,
+      List<LegalSection> sections,
+      String? updated,
+    ) = switch (document) {
+      LegalDocument.privacy => (
+        'Privacy policy',
+        privacySections,
+        privacyLastUpdated,
+      ),
+      LegalDocument.terms => ('Terms of service', termsSections, null),
+    };
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: SafeArea(

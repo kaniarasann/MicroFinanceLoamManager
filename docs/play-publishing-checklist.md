@@ -235,7 +235,8 @@ Stored only on the device (not "collected", because it never leaves the phone): 
 **Deploy order for the first Play release (Sprint 9e: activity log, reports, attachments):** the first Play build uses Cloud Storage and the new Firestore rules (including the `activity` collection), so the backend must be live before the build ships, in this order:
 1. [x] Storage bucket created (default bucket, **us-east1**). Done 2026-12-02.
 2. [x] `firebase deploy --only firestore:rules,firestore:indexes,storage --project microfinance-loan-mgr` (from `firebase/`; `storage.rules` lives next to `firestore.rules` and is deployed with it). Done 2026-12-02.
-3. [ ] `firebase deploy --only hosting` so the updated privacy and delete-account pages (last updated 3 December 2026: activity log, reports, attachments, location) are live **before** the Data safety form (section 8a) is submitted.
+   - [x] **One-time IAM for cross-service Storage rules** (done 2026-12-03): the Cloud Storage service agent `service-38863526262@gcp-sa-firebasestorage.iam.gserviceaccount.com` must hold **Firebase Rules Firestore Service Agent** (`roles/firebaserules.firestoreServiceAgent`). Without it, every upload and download returns 403 even though the rules are correct; the emulator does not enforce this. Grant it in Cloud console → IAM (tick "Include Google-provided role grants").
+3. [x] (done 2026-12-03) `firebase deploy --only hosting` so the updated privacy and delete-account pages (last updated 3 December 2026: activity log, reports, attachments, location) are live **before** the Data safety form (section 8a) is submitted.
 4. [ ] Build the signed `.aab` (section 2).
 5. [ ] Upload it to internal testing (steps below).
 

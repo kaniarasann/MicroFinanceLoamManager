@@ -8,8 +8,11 @@ import '../../../core/money/money.dart';
 import '../../../core/time/civil_date.dart';
 import '../../../core/time/clock_provider.dart';
 import '../../../core/time/today_provider.dart';
+import '../../../domain/attachments/prepared_attachment.dart';
 import '../../../domain/ledger/ledger.dart';
 import '../../../domain/models/models.dart';
+import '../../attachments/application/attachment_providers.dart'
+    show runWithAttachments;
 import '../../auth/application/device_id_provider.dart';
 import '../../auth/application/session_controller.dart';
 import '../../company/application/company_providers.dart';
@@ -245,32 +248,41 @@ class ContractActions {
     String? guarantor,
     String? notes,
     String? purpose,
+    List<PreparedAttachment> attachments = const <PreparedAttachment>[],
   }) async {
     final actor = await _actor();
     final cid = _cid;
     final loanBase = await resolveCachedNextLoanNo(_ref, cid);
-    return _ref
-        .read(contractRepositoryProvider)
-        .createContract(
-          CreateContractCommand(
-            cid: cid,
-            borrower: borrower,
-            sanctioned: draft.sanctioned ?? Money.zero,
-            upfrontMode: draft.upfrontMode,
-            upfrontInput: draft.upfrontInput ?? 0,
-            installmentAmount: draft.installmentAmount ?? Money.zero,
-            frequency: draft.frequency,
-            preferredWeekday: draft.weekday,
-            preferredMonthDay: draft.monthDay,
-            firstDueDate: draft.firstDueDate,
-            disbursedOn: draft.disbursedOn,
-            cachedNextLoanNo: loanBase,
-            actor: actor,
-            guarantor: guarantor,
-            notes: notes,
-            purpose: purpose,
+    // [attachments] are copied to the outbox first; their docs ride in the
+    // contract's batch (a copy failure writes nothing).
+    return runWithAttachments<LedgerWriteResult>(
+      _ref,
+      cid: cid,
+      files: attachments,
+      commit: () => _ref
+          .read(contractRepositoryProvider)
+          .createContract(
+            CreateContractCommand(
+              cid: cid,
+              borrower: borrower,
+              sanctioned: draft.sanctioned ?? Money.zero,
+              upfrontMode: draft.upfrontMode,
+              upfrontInput: draft.upfrontInput ?? 0,
+              installmentAmount: draft.installmentAmount ?? Money.zero,
+              frequency: draft.frequency,
+              preferredWeekday: draft.weekday,
+              preferredMonthDay: draft.monthDay,
+              firstDueDate: draft.firstDueDate,
+              disbursedOn: draft.disbursedOn,
+              cachedNextLoanNo: loanBase,
+              actor: actor,
+              guarantor: guarantor,
+              notes: notes,
+              purpose: purpose,
+              attachments: attachments,
+            ),
           ),
-        );
+    );
   }
 
   /// Owner only: onboard an existing loan with its original dates and the
@@ -292,36 +304,43 @@ class ContractActions {
     String? guarantor,
     String? notes,
     String? purpose,
+    List<PreparedAttachment> attachments = const <PreparedAttachment>[],
   }) async {
     final actor = await _actor();
     final cid = _cid;
     final loanBase = await resolveCachedNextLoanNo(_ref, cid);
-    final r = await _ref
-        .read(contractRepositoryProvider)
-        .onboardContract(
-          OnboardContractCommand(
-            cid: cid,
-            borrower: borrower,
-            sanctioned: sanctioned,
-            upfrontMode: upfrontMode,
-            upfrontInput: upfrontInput,
-            installmentAmount: installmentAmount,
-            frequency: frequency,
-            preferredWeekday: preferredWeekday,
-            preferredMonthDay: preferredMonthDay,
-            firstDueDate: firstDueDate,
-            disbursedOn: disbursedOn,
-            cachedNextLoanNo: loanBase,
-            actor: actor,
-            role: _ref.read(currentRoleProvider),
-            today: _ref.read(todayProvider),
-            pastPayments: pastPayments,
-            previousRef: previousRef,
-            guarantor: guarantor,
-            notes: notes,
-            purpose: purpose,
+    final r = await runWithAttachments<LedgerWriteResult>(
+      _ref,
+      cid: cid,
+      files: attachments,
+      commit: () => _ref
+          .read(contractRepositoryProvider)
+          .onboardContract(
+            OnboardContractCommand(
+              cid: cid,
+              borrower: borrower,
+              sanctioned: sanctioned,
+              upfrontMode: upfrontMode,
+              upfrontInput: upfrontInput,
+              installmentAmount: installmentAmount,
+              frequency: frequency,
+              preferredWeekday: preferredWeekday,
+              preferredMonthDay: preferredMonthDay,
+              firstDueDate: firstDueDate,
+              disbursedOn: disbursedOn,
+              cachedNextLoanNo: loanBase,
+              actor: actor,
+              role: _ref.read(currentRoleProvider),
+              today: _ref.read(todayProvider),
+              pastPayments: pastPayments,
+              previousRef: previousRef,
+              guarantor: guarantor,
+              notes: notes,
+              purpose: purpose,
+              attachments: attachments,
+            ),
           ),
-        );
+    );
     // Batch 1 is on the server: write the queued payments now (the
     // auto-resumer also catches it later, e.g. after going offline).
     if (r.outcome == WriteOutcome.synced) {

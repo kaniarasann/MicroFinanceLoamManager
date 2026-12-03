@@ -3,37 +3,86 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_card.dart';
+import '../../../attachments/application/attachment_providers.dart'
+    show OutboxItemStatus, outboxItemsProvider;
 import '../../application/settings_providers.dart';
 
-/// Sync status: synced (sage), waiting to sync (amber) or offline (amber).
-/// The colour is always paired with an icon and a label.
+/// Sync status of the ledger writes and of this device's attachment
+/// outbox. In order of precedence: an upload failed (terracotta), offline
+/// (amber), files waiting to upload (amber), changes waiting to sync
+/// (amber), all synced (sage). The colour is always paired with an icon
+/// and a label.
 class SyncStatusCard extends ConsumerWidget {
   const SyncStatusCard({super.key});
+
+  /// "1 file waiting to upload" / "3 files waiting to upload".
+  static String waitingLabel(int n) =>
+      '${n == 1 ? '1 file' : '$n files'} waiting to upload';
+
+  /// "1 upload failed · open the item to retry".
+  static String failedLabel(int n) =>
+      '${n == 1 ? '1 upload' : '$n uploads'} failed · open the item to retry';
+
+  static const String _worksOffline = 'Works offline · syncs automatically';
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(syncStatusProvider);
-    final (IconData icon, Color fg, Color bg, String title) = switch (s.phase) {
-      SyncPhase.synced => (
-        Icons.cloud_done_outlined,
-        AppColors.collected,
-        AppColors.collectedTint,
-        'All changes synced',
-      ),
-      SyncPhase.pending => (
-        Icons.cloud_upload_outlined,
-        AppColors.upcoming,
-        AppColors.upcomingTint,
-        'Changes waiting to sync',
+    final items =
+        ref.watch(outboxItemsProvider).value ?? const <OutboxItemStatus>[];
+    final failed = items.where((OutboxItemStatus i) => i.isFailed).length;
+    final waiting = items.length - failed;
+    final last = s.lastSyncedAt;
+
+    final (
+      String key,
+      IconData icon,
+      Color fg,
+      Color bg,
+      String title,
+      String subtitle,
+    ) = switch (s.phase) {
+      _ when failed > 0 => (
+        'sync_uploads_failed',
+        Icons.error_outline,
+        AppColors.overdue,
+        AppColors.overdueTint,
+        failedLabel(failed),
+        waiting > 0 ? waitingLabel(waiting) : _worksOffline,
       ),
       SyncPhase.offline => (
+        'sync_offline',
         Icons.cloud_off_outlined,
         AppColors.upcoming,
         AppColors.upcomingTint,
         'Offline · changes will sync',
+        waiting > 0 ? waitingLabel(waiting) : _worksOffline,
+      ),
+      _ when waiting > 0 => (
+        'sync_uploads_waiting',
+        Icons.cloud_upload_outlined,
+        AppColors.upcoming,
+        AppColors.upcomingTint,
+        waitingLabel(waiting),
+        _worksOffline,
+      ),
+      SyncPhase.pending => (
+        'sync_pending',
+        Icons.cloud_upload_outlined,
+        AppColors.upcoming,
+        AppColors.upcomingTint,
+        'Changes waiting to sync',
+        _worksOffline,
+      ),
+      SyncPhase.synced => (
+        'sync_synced',
+        Icons.cloud_done_outlined,
+        AppColors.collected,
+        AppColors.collectedTint,
+        'All changes synced',
+        last == null ? _worksOffline : 'Last synced at ${_hhmm(last)}',
       ),
     };
-    final last = s.lastSyncedAt;
     return AppCard(
       key: const ValueKey<String>('settings_sync'),
       child: Semantics(
@@ -54,13 +103,11 @@ class SyncStatusCard extends ConsumerWidget {
                 children: <Widget>[
                   Text(
                     title,
-                    key: ValueKey<String>('sync_${s.phase.name}'),
-                    style: AppTextStyles.titleMd,
+                    key: ValueKey<String>(key),
+                    style: AppTextStyles.titleMdTabular,
                   ),
                   Text(
-                    last == null || s.phase != SyncPhase.synced
-                        ? 'Works offline · syncs automatically'
-                        : 'Last synced at ${_hhmm(last)}',
+                    subtitle,
                     style: AppTextStyles.bodyMdTabular.copyWith(
                       color: AppColors.textSecondary,
                     ),

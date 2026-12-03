@@ -14,8 +14,11 @@ import '../../../core/money/money.dart';
 import '../../../core/time/civil_date.dart';
 import '../../../core/time/ist_clock.dart';
 import '../../../domain/activity/activity_builder.dart';
+import '../../../domain/attachments/prepared_attachment.dart';
 import '../../../domain/ledger/ledger.dart';
 import '../../../domain/models/models.dart';
+import '../../attachments/data/attachment_repository.dart'
+    show AttachmentParent, AttachmentRepository;
 import 'onboarding_plan.dart';
 
 export '../../../core/firebase/write_outcome.dart';
@@ -62,10 +65,16 @@ final class CreateContractCommand implements LoanTermsInput {
     this.guarantor,
     this.notes,
     this.purpose,
+    this.attachments = const <PreparedAttachment>[],
   });
 
   final String cid;
   final Borrower borrower;
+
+  /// Files picked on the New loan form (≤ 10), already in the outbox.
+  /// Their `parentKind: contract` docs ride in the contract's own batch
+  /// and the `loanCreated` entry carries `meta.attachments`.
+  final List<PreparedAttachment> attachments;
   @override
   final Money sanctioned;
   @override
@@ -358,6 +367,12 @@ NewContractPlan planNewContract({
   );
 }
 
+/// The op budget [OnboardingPlan.firstBatch] gets inside a batch of
+/// [batchLimit] ops: one op is reserved for the `loanOnboarded` activity
+/// doc and one per attachment doc saved with the contract (Sprint 10e).
+int onboardingFirstBatchLimit(int batchLimit, int attachments) =>
+    batchLimit - 1 - attachments;
+
 /// Trimmed text, or null when blank.
 String? optionalText(String? value) {
   final v = value?.trim();
@@ -410,6 +425,11 @@ class ContractRepository {
         ValidationFailure(errors.first.field, errors.first.message),
       );
     }
+    try {
+      AttachmentRepository.validateFiles(cmd.attachments);
+    } on ValidationFailure catch (f) {
+      return Future<LedgerWriteResult>.error(f);
+    }
     final b = cmd.borrower;
     final now = _clock.nowIst().toUtc();
     final plan = planNewContract(
@@ -426,7 +446,18 @@ class ContractRepository {
     batch.update(_db.doc(FirestorePaths.company(cmd.cid)), <String, Object?>{
       'nextLoanNo': FieldValue.increment(1),
     });
-    // Sprint 9b: one activity doc in the same batch (≤ 370 ops).
+    // Sprint 10e: the agreement photos / PDFs in the same batch, so the
+    // rules' `existsAfter(contract)` holds (≤ 10 docs).
+    _addContractAttachments(
+      (Attachment doc) => batch.set(_refs.attachment(cmd.cid, doc.id), doc),
+      cmd.cid,
+      plan.contract,
+      cmd.attachments,
+      cmd.actor,
+      now,
+    );
+    // Sprint 9b: one activity doc in the same batch (≤ 370 ops, ≤ 380 with
+    // 10 attachments).
     _activity.addTo(
       batch,
       cmd.cid,
@@ -435,6 +466,7 @@ class ContractRepository {
         contract: plan.contract,
         actor: cmd.actor.activity,
         now: now,
+        attachments: cmd.attachments.length,
       ),
     );
     return _commit(batch, plan.contract.id, 'contract create');
@@ -461,6 +493,11 @@ class ContractRepository {
         ValidationFailure(errors.first.field, errors.first.message),
       );
     }
+    try {
+      AttachmentRepository.validateFiles(cmd.attachments);
+    } on ValidationFailure catch (f) {
+      return Future<LedgerWriteResult>.error(f);
+    }
     final b = cmd.borrower;
     final now = _clock.nowIst().toUtc();
     final plan = planOnboarding(
@@ -477,11 +514,22 @@ class ContractRepository {
     );
     // Sprint 9b: batch 1 reserves one op for the single activity doc that
     // summarises the whole onboarding; resumed batches write none.
+    // Sprint 10e: it also reserves one op per attachment doc, which must
+    // ride with the contract (`existsAfter`); fewer past payments then fit
+    // in batch 1 and the rest go to the sync list.
     final first = plan.firstBatch(
       _db,
       cmd.cid,
-      limit: batchLimit - 1,
+      limit: onboardingFirstBatchLimit(batchLimit, cmd.attachments.length),
       maxItems: batchMaxItems,
+    );
+    _addContractAttachments(
+      (Attachment doc) => first.set(_refs.attachment(cmd.cid, doc.id), doc),
+      cmd.cid,
+      plan.contract,
+      cmd.attachments,
+      cmd.actor,
+      now,
     );
     _activity.addTo(
       first,
@@ -498,6 +546,7 @@ class ContractRepository {
           role: cmd.role ?? cmd.actor.role,
         ).activity,
         now: now,
+        attachments: cmd.attachments.length,
       ),
     );
     return awaitServerAck(
@@ -738,6 +787,29 @@ class ContractRepository {
       ),
     );
     return _commit(batch, newId, 'reschedule');
+  }
+
+  /// One `parentKind: contract` attachment doc per file of the new
+  /// [contract] (no txId), added through [set] to the contract's own batch.
+  static void _addContractAttachments(
+    void Function(Attachment doc) set,
+    String cid,
+    Contract contract,
+    List<PreparedAttachment> files,
+    LedgerActor actor,
+    DateTime now,
+  ) {
+    for (final f in files) {
+      set(
+        AttachmentRepository.buildDoc(
+          cid: cid,
+          parent: AttachmentParent.contract(contract),
+          file: f,
+          actor: actor.activity,
+          now: now,
+        ),
+      );
+    }
   }
 
   Future<LedgerWriteResult> _commit(

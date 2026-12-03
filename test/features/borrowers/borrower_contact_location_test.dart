@@ -385,6 +385,11 @@ void main() {
         'location_open_location_settings',
       ),
       'timeout': (const LocationTimeout(), LocationCopy.timeout, null),
+      'noPreciseFix': (
+        const LocationNoPreciseFix(),
+        LocationCopy.noPreciseFix,
+        null,
+      ),
     };
     failures.forEach((String name, (LocationResult, String, String?) f) {
       testWidgets('$name shows its message and actions', (

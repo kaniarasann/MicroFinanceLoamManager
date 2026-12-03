@@ -75,15 +75,28 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     unawaited(
       Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
-          builder: (BuildContext _) => Scaffold(
+          // A pushed page sits outside AdaptiveScaffold, so it applies the
+          // breakpoint margin (and the side cutout insets) itself; the pane
+          // carries no horizontal padding of its own (the split pane's
+          // margin comes from this screen's body).
+          builder: (BuildContext context) => Scaffold(
             appBar: AppBar(title: const Text('Activity')),
-            body: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  maxWidth: WindowSize.maxContentWidth,
+            body: SafeArea(
+              top: false,
+              bottom: false,
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: WindowSize.maxContentWidth,
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: WindowSize.of(context).margin,
+                    ),
+                    child: ActivityDetailPane(event: e, today: today),
+                  ),
                 ),
-                child: ActivityDetailPane(event: e, today: today),
               ),
             ),
           ),

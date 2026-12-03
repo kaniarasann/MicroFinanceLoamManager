@@ -7,6 +7,14 @@ import 'package:nordic_ledger/core/location/location_service.dart';
 /// Scriptable geolocator platform.
 class _FakePlatform extends GeolocatorPlatform {
   bool servicesOn = true;
+
+  /// Answers for successive service checks; [servicesOn] once empty.
+  final List<bool> serviceChecks = <bool>[];
+
+  /// Thrown by a GPS-only (forceLocationManager) request instead of
+  /// [positionError], which then applies only to the fused request.
+  Object? gpsOnlyError;
+  final List<LocationSettings?> settingsLog = <LocationSettings?>[];
   LocationPermission permission = LocationPermission.whileInUse;
   LocationPermission? afterRequest;
   Object? positionError;
@@ -16,7 +24,8 @@ class _FakePlatform extends GeolocatorPlatform {
   LocationSettings? lastSettings;
 
   @override
-  Future<bool> isLocationServiceEnabled() async => servicesOn;
+  Future<bool> isLocationServiceEnabled() async =>
+      serviceChecks.isEmpty ? servicesOn : serviceChecks.removeAt(0);
 
   @override
   Future<LocationPermission> checkPermission() async => permission;
@@ -32,9 +41,15 @@ class _FakePlatform extends GeolocatorPlatform {
     LocationSettings? locationSettings,
   }) async {
     lastSettings = locationSettings;
+    settingsLog.add(locationSettings);
+    final gpsOnly =
+        locationSettings is AndroidSettings &&
+        locationSettings.forceLocationManager;
+    final gpsError = gpsOnlyError;
+    if (gpsOnly && gpsError != null) throw gpsError;
     if (hang) return Completer<Position>().future;
     final e = positionError;
-    if (e != null) throw e;
+    if (e != null && !gpsOnly) throw e;
     return Position(
       latitude: 13.0827,
       longitude: 80.2707,
@@ -128,7 +143,6 @@ void main() {
     test('platform errors map to results, never throw', () async {
       final cases = <Object, Type>{
         TimeoutException('t'): LocationTimeout,
-        const LocationServiceDisabledException(): LocationServicesOff,
         const PermissionDeniedException('no'): LocationDenied,
         const PermissionRequestInProgressException('busy'): LocationDenied,
         StateError('boom'): LocationTimeout,
@@ -138,6 +152,44 @@ void main() {
         final r = await service.currentLocation();
         expect(r.runtimeType, entry.value, reason: '${entry.key}');
       }
+    });
+
+    test('disabled during the request and really off → services off', () async {
+      platform
+        ..serviceChecks.addAll(<bool>[true, false])
+        ..positionError = const LocationServiceDisabledException();
+      expect(await service.currentLocation(), isA<LocationServicesOff>());
+      expect(platform.settingsLog, hasLength(1));
+    });
+
+    test('"No thanks" on the accuracy dialog (services on) retries '
+        'GPS-only and returns that fix', () async {
+      platform.positionError = const LocationServiceDisabledException();
+      final r = await service.currentLocation();
+      expect(r, isA<LocationFix>());
+      expect(platform.settingsLog, hasLength(2));
+      final first = platform.settingsLog.first! as AndroidSettings;
+      final retry = platform.settingsLog.last! as AndroidSettings;
+      expect(first.forceLocationManager, isFalse);
+      expect(retry.forceLocationManager, isTrue);
+      expect(retry.accuracy, LocationAccuracy.high);
+      expect(retry.timeLimit, const Duration(seconds: 45));
+    });
+
+    test('GPS-only retry fails → no precise fix, never services off', () async {
+      platform
+        ..positionError = const LocationServiceDisabledException()
+        ..gpsOnlyError = const LocationServiceDisabledException();
+      expect(await service.currentLocation(), isA<LocationNoPreciseFix>());
+      platform.gpsOnlyError = StateError('gps');
+      expect(await service.currentLocation(), isA<LocationNoPreciseFix>());
+    });
+
+    test('GPS-only retry times out → timeout', () async {
+      platform
+        ..positionError = const LocationServiceDisabledException()
+        ..gpsOnlyError = TimeoutException('t');
+      expect(await service.currentLocation(), isA<LocationTimeout>());
     });
 
     test('a platform that never answers times out on the Dart side', () async {

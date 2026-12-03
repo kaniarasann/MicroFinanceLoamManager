@@ -23,7 +23,8 @@ import '../time/ist_clock.dart';
 ///   file uploaded and the doc marked uploaded. On success the file moves
 ///   to the view cache `{root}/attachment_cache/{id}`.
 /// - **Retries:** `outbox_backoff.dart` (30 s → 2 min → 10 min → 30 min);
-///   3 permission errors make an entry failed until [retry].
+///   3 permission errors make an entry failed until [retry] (or the one
+///   automatic [retryFailedOnce] of the next session).
 /// - Uploads run only while the process is alive (no WorkManager); a
 ///   killed app resumes on its next launch.
 final class AttachmentOutbox {
@@ -70,6 +71,11 @@ final class AttachmentOutbox {
   bool _disposed = false;
   String? _uploadingId;
   Timer? _timer;
+
+  /// Entries [retryFailedOnce] already retried in this session.
+  final Set<String> _autoRetried = <String>{};
+
+  static const String _fileMissing = 'file-missing';
 
   /// The view cache directory under [root].
   static Directory attachmentCacheDir(Directory root) =>
@@ -223,6 +229,35 @@ final class AttachmentOutbox {
     kick();
   }
 
+  /// The outbox started (app start, sign-in, runner start): every failed
+  /// entry gets ONE automatic retry per outbox instance (one session), so
+  /// it recovers once the server-side cause is fixed (e.g. a missing IAM
+  /// role granted later) without a tap. It becomes due now with one
+  /// permission denial left, so a further denial returns it to failed at
+  /// once (no loop within a session); other errors back off as usual.
+  /// A lost file (`file-missing`) is skipped: no retry can help it.
+  ///
+  /// The in-memory reset happens synchronously, so a [kick] right after
+  /// this call (without awaiting it) already sees the entries due.
+  Future<void> retryFailedOnce() async {
+    var changed = false;
+    for (final e in _entries.values.toList()) {
+      if (!e.retry.failed || e.retry.lastError == _fileMissing) continue;
+      if (!_autoRetried.add(e.attachmentId)) continue;
+      _entries[e.attachmentId] = e.copyWith(
+        retry: OutboxRetryState(
+          attempts: e.retry.attempts,
+          permissionDenials: outboxMaxPermissionDenials - 1,
+          lastError: e.retry.lastError,
+        ),
+      );
+      changed = true;
+    }
+    if (!changed) return;
+    _emit();
+    await _persist();
+  }
+
   /// Connectivity came back: every entry that is not failed becomes due
   /// now (backoff counters kept), then the queue is processed.
   Future<void> wake() async {
@@ -336,7 +371,7 @@ final class AttachmentOutbox {
           (OutboxEntry e) => e.copyWith(
             retry: const OutboxRetryState(
               permissionDenials: outboxMaxPermissionDenials,
-              lastError: 'file-missing',
+              lastError: _fileMissing,
             ),
           ),
         );

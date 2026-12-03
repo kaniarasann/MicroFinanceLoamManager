@@ -6,6 +6,7 @@ import '../../../core/firebase/converters.dart';
 import '../../../core/firebase/firestore_paths.dart';
 import '../../../core/money/money.dart';
 import '../../../core/time/civil_date.dart';
+import '../../../domain/attachments/prepared_attachment.dart';
 import '../../../domain/ledger/ledger.dart';
 import '../../../domain/models/models.dart';
 import 'contract_repository.dart';
@@ -36,10 +37,17 @@ final class OnboardContractCommand implements LoanTermsInput {
     this.guarantor,
     this.notes,
     this.purpose,
+    this.attachments = const <PreparedAttachment>[],
   });
 
   final String cid;
   final Borrower borrower;
+
+  /// Files picked on the Existing loan form (≤ 10), already in the outbox.
+  /// Their `parentKind: contract` docs ride in batch 1 with the contract
+  /// (the batch-1 budget reserves one op each) and the `loanOnboarded`
+  /// entry carries `meta.attachments`.
+  final List<PreparedAttachment> attachments;
   @override
   final Money sanctioned;
   @override

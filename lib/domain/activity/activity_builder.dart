@@ -202,12 +202,15 @@ abstract final class ActivityBuilder {
 
   // ------------------------------------------------------------- loans
 
-  /// A new loan: the headline amount is the net disbursed.
+  /// A new loan: the headline amount is the net disbursed. [attachments]
+  /// is the number of files saved in the same batch (`meta.attachments`,
+  /// omitted when 0).
   static ActivityEvent loanCreated({
     required String id,
     required Contract contract,
     required ActivityActor actor,
     required DateTime now,
+    int attachments = 0,
   }) => _onContract(
     id: id,
     type: ActivityType.loanCreated,
@@ -218,10 +221,13 @@ abstract final class ActivityBuilder {
     meta: <String, dynamic>{
       'sanctionedPaise': contract.sanctioned.paise,
       'disbursedOn': contract.disbursedOn.toString(),
+      if (attachments > 0) 'attachments': attachments,
     },
   );
 
   /// An onboarded existing loan: one summary entry for every batch.
+  /// [attachments] is the number of files saved in batch 1
+  /// (`meta.attachments`, omitted when 0).
   static ActivityEvent loanOnboarded({
     required String id,
     required Contract contract,
@@ -229,6 +235,7 @@ abstract final class ActivityBuilder {
     required Money onboardedTotal,
     required ActivityActor actor,
     required DateTime now,
+    int attachments = 0,
   }) => _onContract(
     id: id,
     type: ActivityType.loanOnboarded,
@@ -240,6 +247,7 @@ abstract final class ActivityBuilder {
       'paymentCount': paymentCount,
       'onboardedTotalPaise': onboardedTotal.paise,
       'disbursedOn': contract.disbursedOn.toString(),
+      if (attachments > 0) 'attachments': attachments,
     },
   );
 

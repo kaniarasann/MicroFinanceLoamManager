@@ -24,11 +24,10 @@ import 'account_exit.dart';
 part 'settings_providers.g.dart';
 
 @Riverpod(keepAlive: true)
-AccountRepository accountRepository(Ref ref) =>
-    AccountRepository(
-      firestore: ref.watch(firestoreProvider),
-      clock: ref.watch(clockProvider),
-    );
+AccountRepository accountRepository(Ref ref) => AccountRepository(
+  firestore: ref.watch(firestoreProvider),
+  clock: ref.watch(clockProvider),
+);
 
 @Riverpod(keepAlive: true)
 SyncSignals syncSignals(Ref ref) =>
