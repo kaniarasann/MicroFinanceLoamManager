@@ -17,5 +17,9 @@
          This Theme is only used starting with V2 of Flutter's Android embedding. -->
     <style name="NormalTheme" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowBackground">?android:colorBackground</item>
+        <!-- Draw into the camera cutout in landscape too (default mode
+             letterboxes beside it on Android < 15); Flutter keeps content
+             clear via SafeArea / MediaQuery padding. -->
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
 </resources>

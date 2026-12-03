@@ -23,7 +23,8 @@ final class BorrowerCreated {
 
 /// `companies/{cid}/borrowers`. Owner-only writes (mirrored by the rules:
 /// create/update if owner, `createdBy == uid`, `createdBy` / `createdAt`
-/// never change, delete never; archive instead).
+/// never change, delete never; archive instead). The one exception is
+/// [BorrowerRepository.setBorrowerLocation], open to any member.
 ///
 /// Every write is ONE 2-op [WriteBatch]: the borrower doc plus its
 /// `activity` entry (Sprint 9b), so both land together and queue offline.
@@ -78,6 +79,7 @@ class BorrowerRepository {
     required String phone,
     String? locality,
     String? notes,
+    BorrowerLocation? location,
     required ActivityActor actor,
   }) async {
     final fields = _validated(name, phone);
@@ -90,6 +92,7 @@ class BorrowerRepository {
       phoneE164: fields.phoneE164,
       locality: _optional(locality),
       notes: _optional(notes),
+      location: location,
       createdBy: actor.uid,
       createdAt: now,
       updatedAt: now,
@@ -113,6 +116,10 @@ class BorrowerRepository {
   /// loaded it) and writes a `borrowerEdited` entry with before → after.
   /// When nothing changed nothing is written (returns
   /// [WriteOutcome.synced]). `createdBy` / `createdAt` are untouched.
+  ///
+  /// Location: a non-null [location] replaces the stored one;
+  /// [clearLocation] removes it (`FieldValue.delete()`); otherwise it is
+  /// kept. A location change shows in the entry as "Location".
   Future<WriteOutcome> updateBorrower({
     required String cid,
     required Borrower before,
@@ -120,6 +127,8 @@ class BorrowerRepository {
     required String phone,
     String? locality,
     String? notes,
+    BorrowerLocation? location,
+    bool clearLocation = false,
     required ActivityActor actor,
   }) async {
     final fields = _validated(name, phone);
@@ -130,6 +139,7 @@ class BorrowerRepository {
       phoneE164: fields.phoneE164,
       locality: _optional(locality),
       notes: _optional(notes),
+      location: clearLocation ? null : (location ?? before.location),
     );
     final event = ActivityBuilder.borrowerEdited(
       id: _uuid.v4(),
@@ -146,10 +156,53 @@ class BorrowerRepository {
         'phoneE164': after.phoneE164,
         'locality': after.locality,
         'notes': after.notes,
+        if (after.location != before.location)
+          'location': locationValue(after.location),
         'updatedAt': Timestamp.fromDate(now),
       });
     _activity.addTo(batch, cid, event);
     return _commit(batch, 'borrower update');
+  }
+
+  /// Sets, replaces or (with null) clears [borrower]'s location, plus one
+  /// `borrowerLocationSet` activity entry, in one batch. Any member may do
+  /// this; it is the only borrower write a collector can make (the rules
+  /// allow a member update that changes only `location` and `updatedAt`,
+  /// with `location.capturedBy` = the caller). [borrower] is the doc as
+  /// last read. Nothing is written when the location is unchanged.
+  Future<WriteOutcome> setBorrowerLocation({
+    required String cid,
+    required Borrower borrower,
+    required BorrowerLocation? location,
+    required ActivityActor actor,
+  }) async {
+    final now = _clock.nowIst().toUtc();
+    final event = ActivityBuilder.borrowerLocationSet(
+      id: _uuid.v4(),
+      borrower: borrower,
+      location: location,
+      actor: actor,
+      now: now,
+    );
+    if (event == null) return WriteOutcome.synced;
+    final batch = _db.batch()
+      ..update(_refs.borrower(cid, borrower.id), <String, Object?>{
+        'location': locationValue(location),
+        'updatedAt': Timestamp.fromDate(now),
+      });
+    _activity.addTo(batch, cid, event);
+    return _commit(batch, 'borrower location');
+  }
+
+  /// The Firestore value of a `location` field update: the map with a
+  /// `Timestamp` `capturedAt`, or `FieldValue.delete()` for null (a
+  /// borrower with no location has no `location` key).
+  static Object locationValue(BorrowerLocation? location) {
+    if (location == null) return FieldValue.delete();
+    return <String, Object?>{
+      ...location.toJson(),
+      'capturedAt': Timestamp.fromDate(location.capturedAt),
+    };
   }
 
   /// Hides a borrower from the list (plus a `borrowerArchived` entry).

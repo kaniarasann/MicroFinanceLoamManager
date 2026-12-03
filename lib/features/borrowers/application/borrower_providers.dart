@@ -2,13 +2,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/firebase/firebase_providers.dart';
+import '../../../core/location/location_service.dart';
 import '../../../core/time/clock_provider.dart';
 import '../../../core/time/today_provider.dart';
+import '../../../domain/activity/activity_feed.dart' show istInstantFromWall;
 import '../../../domain/ledger/ledger.dart';
 import '../../../domain/models/models.dart';
 import '../../company/application/company_providers.dart';
 import '../../contracts/application/contract_providers.dart'
-    show readActivityActor;
+    show ledgerActorNameProvider, readActivityActor;
 import '../../contracts/application/ledger_providers.dart';
 import '../data/borrower_repository.dart';
 import '../data/contact_launcher.dart';
@@ -219,7 +221,17 @@ AsyncValue<BorrowerSummary> borrowerSummary(Ref ref, String borrowerId) {
   );
 }
 
-/// Borrower use-cases (owner only; the rules enforce it too).
+/// The outcome of [BorrowerActions.captureLocation]: [location] is set
+/// exactly when [result] is a [LocationFix].
+final class LocationCapture {
+  const LocationCapture(this.result, this.location);
+
+  final LocationResult result;
+  final BorrowerLocation? location;
+}
+
+/// Borrower use-cases. Create, edit and archive are owner only; setting
+/// the location is open to any member (the rules enforce both).
 @Riverpod(keepAlive: true)
 BorrowerActions borrowerActions(Ref ref) => BorrowerActions(ref);
 
@@ -239,6 +251,7 @@ class BorrowerActions {
     required String phone,
     String? locality,
     String? notes,
+    BorrowerLocation? location,
   }) async {
     final cid = _cid;
     final actor = await readActivityActor(_ref);
@@ -250,6 +263,7 @@ class BorrowerActions {
           phone: phone,
           locality: locality,
           notes: notes,
+          location: location,
           actor: actor,
         );
   }
@@ -262,6 +276,8 @@ class BorrowerActions {
     required String phone,
     String? locality,
     String? notes,
+    BorrowerLocation? location,
+    bool clearLocation = false,
   }) async {
     final cid = _cid;
     final actor = await readActivityActor(_ref);
@@ -274,9 +290,52 @@ class BorrowerActions {
           phone: phone,
           locality: locality,
           notes: notes,
+          location: location,
+          clearLocation: clearLocation,
           actor: actor,
         );
   }
+
+  /// One GPS capture. On a fix, the location is stamped with the current
+  /// user (`capturedBy` must be the writer's uid) and the clock's time.
+  Future<LocationCapture> captureLocation() async {
+    final result = await _ref.read(locationServiceProvider).currentLocation();
+    if (result is! LocationFix) return LocationCapture(result, null);
+    final uid = _ref.read(currentUidProvider);
+    if (uid == null) throw StateError('Not signed in');
+    final location = BorrowerLocation.captured(
+      lat: result.lat,
+      lng: result.lng,
+      accuracyM: result.accuracyM,
+      capturedAt: istInstantFromWall(_ref.read(clockProvider).nowIst()),
+      capturedBy: uid,
+      capturedByName: _ref.read(ledgerActorNameProvider),
+    );
+    return LocationCapture(result, location);
+  }
+
+  /// Sets or replaces [borrower]'s location from the profile (any member).
+  Future<WriteOutcome> setLocation(
+    Borrower borrower,
+    BorrowerLocation? location,
+  ) async {
+    final cid = _cid;
+    final actor = await readActivityActor(_ref);
+    return _ref
+        .read(borrowerRepositoryProvider)
+        .setBorrowerLocation(
+          cid: cid,
+          borrower: borrower,
+          location: location,
+          actor: actor,
+        );
+  }
+
+  Future<bool> openAppSettings() =>
+      _ref.read(locationServiceProvider).openAppSettings();
+
+  Future<bool> openLocationSettings() =>
+      _ref.read(locationServiceProvider).openLocationSettings();
 
   Future<WriteOutcome> archive(Borrower borrower) async {
     final cid = _cid;

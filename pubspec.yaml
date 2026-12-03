@@ -68,6 +68,17 @@ dependencies:
   # (no maintained xlsx package resolves; see the living doc, Section 2).
   pdf: ^3.12.0
   archive: ^4.0.9
+  # Attachments and borrower location (Sprint 10). Camera, gallery and
+  # documents go through system intents/pickers: no CAMERA, READ_MEDIA_* or
+  # storage permission (tool/check_manifest_permissions.dart enforces it).
+  # The contact picker is in-house (MainActivity channel), not a package.
+  firebase_storage: ^14.0.1
+  image_picker: ^1.2.4
+  file_picker: ^13.4.1
+  flutter_image_compress: ^2.5.1
+  geolocator: ^14.0.1
+  open_filex: ^5.0.0
+  path_provider: ^2.1.6
 
 dev_dependencies:
   flutter_test:

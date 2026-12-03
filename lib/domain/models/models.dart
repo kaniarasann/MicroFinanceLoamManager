@@ -3,7 +3,9 @@ library;
 
 export 'activity_event.dart';
 export 'app_user.dart';
+export 'attachment.dart';
 export 'borrower.dart';
+export 'borrower_location.dart';
 export 'company.dart';
 export 'contract.dart';
 export 'enums.dart';

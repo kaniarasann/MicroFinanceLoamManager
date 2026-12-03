@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Firestore security rules tests for Nordic Ledger (emulator only, demo- project).",
   "scripts": {
-    "test": "firebase emulators:exec --only firestore --project demo-nordic \"npx vitest run\"",
+    "test": "firebase emulators:exec --only firestore,storage --project demo-nordic \"npx vitest run\"",
     "test:watch": "vitest"
   },
   "devDependencies": {

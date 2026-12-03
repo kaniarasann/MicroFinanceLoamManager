@@ -53,6 +53,7 @@ class _BorrowerListPaneState extends ConsumerState<BorrowerListPane> {
     final margin = WindowSize.of(context).margin;
     final hasAny = (all.value ?? const <Borrower>[]).isNotEmpty;
 
+    // The rows, or a state that fills the rest of the pane.
     final Widget body;
     if (results.hasValue && !hasAny) {
       body = EmptyState(
@@ -80,7 +81,7 @@ class _BorrowerListPaneState extends ConsumerState<BorrowerListPane> {
               title: 'No matching borrowers',
               message: 'Try another name, number or filter.',
             )
-          : ListView.separated(
+          : SliverPadding(
               key: const ValueKey<String>('borrowers_list'),
               padding: EdgeInsets.fromLTRB(
                 margin,
@@ -88,18 +89,20 @@ class _BorrowerListPaneState extends ConsumerState<BorrowerListPane> {
                 margin,
                 AppSpacing.xl,
               ),
-              itemCount: items.length,
-              separatorBuilder: (BuildContext _, int _) =>
-                  const SizedBox(height: AppSpacing.sm),
-              itemBuilder: (BuildContext context, int i) {
-                final item = items[i];
-                return BorrowerRow(
-                  key: ValueKey<String>('borrower_row_${item.borrower.id}'),
-                  item: item,
-                  selected: item.borrower.id == widget.selectedId,
-                  onTap: () => widget.onSelect(item.borrower.id),
-                );
-              },
+              sliver: SliverList.separated(
+                itemCount: items.length,
+                separatorBuilder: (BuildContext _, int _) =>
+                    const SizedBox(height: AppSpacing.sm),
+                itemBuilder: (BuildContext context, int i) {
+                  final item = items[i];
+                  return BorrowerRow(
+                    key: ValueKey<String>('borrower_row_${item.borrower.id}'),
+                    item: item,
+                    selected: item.borrower.id == widget.selectedId,
+                    onTap: () => widget.onSelect(item.borrower.id),
+                  );
+                },
+              ),
             );
     } else if (results.hasError) {
       body = const EmptyState(
@@ -111,79 +114,96 @@ class _BorrowerListPaneState extends ConsumerState<BorrowerListPane> {
       body = const Center(child: CircularProgressIndicator());
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Padding(
-          padding: EdgeInsets.fromLTRB(margin, AppSpacing.md, margin, 0),
-          child: Row(
-            children: <Widget>[
-              const Expanded(
-                child: Text('Borrowers', style: AppTextStyles.headlineSm),
-              ),
-              if (isOwner)
-                FilledButton.icon(
-                  key: const ValueKey<String>('borrowers_add'),
-                  onPressed: widget.onAdd,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add borrower'),
-                ),
-            ],
-          ),
-        ),
-        if (hasAny) ...<Widget>[
-          Padding(
+    // One scroll view (header, search and chips scroll with the rows), so
+    // a short window — a phone in landscape, 1.3x text — never overflows.
+    return CustomScrollView(
+      key: const ValueKey<String>('borrowers_scroll'),
+      slivers: <Widget>[
+        SliverToBoxAdapter(
+          child: Padding(
             padding: EdgeInsets.fromLTRB(margin, AppSpacing.md, margin, 0),
-            child: TextField(
-              key: const ValueKey<String>('borrowers_search'),
-              controller: _search,
-              textInputAction: TextInputAction.search,
-              onChanged: ref.read(borrowerQueryStateProvider.notifier).setText,
-              style: AppTextStyles.bodyLgTabular,
-              decoration: InputDecoration(
-                hintText: 'Search name or phone',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: query.text.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Clear search',
-                        icon: const Icon(Icons.close),
-                        onPressed: () {
-                          _search.clear();
-                          ref
-                              .read(borrowerQueryStateProvider.notifier)
-                              .setText('');
-                        },
-                      ),
-              ),
-            ),
-          ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: EdgeInsets.fromLTRB(
-              margin,
-              AppSpacing.sm,
-              margin,
-              AppSpacing.sm,
-            ),
-            child: Row(
+            // Wraps the button under the title when a narrow pane (or 1.3x
+            // text) cannot fit both on one line.
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
               children: <Widget>[
-                for (final f in BorrowerFilter.values) ...<Widget>[
-                  ChoiceChip(
-                    key: ValueKey<String>('filter_${f.name}'),
-                    label: Text(f.label),
-                    selected: query.filter == f,
-                    onSelected: (bool _) => ref
-                        .read(borrowerQueryStateProvider.notifier)
-                        .setFilter(f),
+                const Text('Borrowers', style: AppTextStyles.headlineSm),
+                if (isOwner)
+                  FilledButton.icon(
+                    key: const ValueKey<String>('borrowers_add'),
+                    onPressed: widget.onAdd,
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add borrower'),
                   ),
-                  const SizedBox(width: AppSpacing.sm),
-                ],
               ],
             ),
           ),
+        ),
+        if (hasAny) ...<Widget>[
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(margin, AppSpacing.md, margin, 0),
+              child: TextField(
+                key: const ValueKey<String>('borrowers_search'),
+                controller: _search,
+                textInputAction: TextInputAction.search,
+                onChanged: ref
+                    .read(borrowerQueryStateProvider.notifier)
+                    .setText,
+                style: AppTextStyles.bodyLgTabular,
+                decoration: InputDecoration(
+                  hintText: 'Search name or phone',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: query.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear search',
+                          icon: const Icon(Icons.close),
+                          onPressed: () {
+                            _search.clear();
+                            ref
+                                .read(borrowerQueryStateProvider.notifier)
+                                .setText('');
+                          },
+                        ),
+                ),
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.fromLTRB(
+                margin,
+                AppSpacing.sm,
+                margin,
+                AppSpacing.sm,
+              ),
+              child: Row(
+                children: <Widget>[
+                  for (final f in BorrowerFilter.values) ...<Widget>[
+                    ChoiceChip(
+                      key: ValueKey<String>('filter_${f.name}'),
+                      label: Text(f.label),
+                      selected: query.filter == f,
+                      onSelected: (bool _) => ref
+                          .read(borrowerQueryStateProvider.notifier)
+                          .setFilter(f),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                  ],
+                ],
+              ),
+            ),
+          ),
         ],
-        Expanded(child: body),
+        if (body is SliverPadding)
+          body
+        else
+          SliverFillRemaining(hasScrollBody: false, child: body),
       ],
     );
   }

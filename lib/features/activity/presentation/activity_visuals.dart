@@ -27,6 +27,9 @@ IconData activityTypeIcon(ActivityType t) => switch (t) {
   ActivityType.inviteSent => Icons.send_outlined,
   ActivityType.inviteRevoked => Icons.block,
   ActivityType.companySettingsChanged => Icons.edit_note_outlined,
+  ActivityType.attachmentAdded => Icons.attach_file,
+  ActivityType.attachmentRemoved => Icons.delete_outline,
+  ActivityType.borrowerLocationSet => Icons.location_on_outlined,
 };
 
 /// Token colours of a tone: navy (neutral), sage (money in), terracotta

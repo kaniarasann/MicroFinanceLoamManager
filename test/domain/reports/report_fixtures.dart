@@ -97,3 +97,28 @@ LedgerTransaction tx(
   clientRecordedAt: noonIst(on),
   deviceId: 'd1',
 );
+
+/// A transaction attachment row (Q4) hanging off [txId].
+Attachment txAttachment(
+  String id, {
+  required String txId,
+  bool removed = false,
+  AttachmentParentKind parentKind = AttachmentParentKind.transaction,
+}) => Attachment(
+  id: id,
+  parentKind: parentKind,
+  parentId: txId,
+  contractId: 'c1',
+  borrowerId: 'b1',
+  txId: parentKind == AttachmentParentKind.transaction ? txId : null,
+  kind: AttachmentKind.image,
+  contentType: 'image/jpeg',
+  fileName: '$id.jpg',
+  sizeBytes: 1000,
+  storagePath: 'companies/co1/attachments/$id',
+  removed: removed,
+  createdBy: 'u-kani',
+  createdByName: 'Kani',
+  clientCreatedAt: DateTime.utc(2026, 11, 5),
+  deviceId: 'dev1',
+);

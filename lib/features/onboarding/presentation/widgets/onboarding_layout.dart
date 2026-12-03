@@ -32,19 +32,27 @@ class OnboardingLayout extends StatelessWidget {
 
     return Scaffold(
       appBar: canPop ? AppBar(leading: const BackButton()) : null,
+      // Side insets (landscape camera cutout) are applied inside each band
+      // so the surface footer still paints edge to edge.
       body: SafeArea(
+        left: false,
+        right: false,
         child: Column(
           children: <Widget>[
             Expanded(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.symmetric(
-                  horizontal: margin,
-                  vertical: AppSpacing.lg,
-                ),
-                child: constrained(
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: children,
+              child: SafeArea(
+                top: false,
+                bottom: false,
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: margin,
+                    vertical: AppSpacing.lg,
+                  ),
+                  child: constrained(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: children,
+                    ),
                   ),
                 ),
               ),
@@ -54,12 +62,16 @@ class OnboardingLayout extends StatelessWidget {
                 color: AppColors.surface,
                 border: Border(top: BorderSide(color: AppColors.border)),
               ),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: margin,
-                  vertical: AppSpacing.md,
+              child: SafeArea(
+                top: false,
+                bottom: false,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: margin,
+                    vertical: AppSpacing.md,
+                  ),
+                  child: constrained(footer),
                 ),
-                child: constrained(footer),
               ),
             ),
           ],

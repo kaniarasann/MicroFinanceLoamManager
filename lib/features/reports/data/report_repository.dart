@@ -33,16 +33,21 @@ class ReportRepository {
         transactions: cached.transactions,
         createdContracts: cached.createdContracts,
         cancelledContracts: cached.cancelledContracts,
+        transactionAttachments: cached.transactionAttachments,
         complete: false,
       );
     }
   }
 
-  /// Runs Q1–Q3 against [source].
+  /// Runs Q1–Q4 against [source]. Q4 shares the server-first / cache
+  /// fallback (and so the "may be incomplete" flag) with Q1–Q3.
   ///
   /// - Q1: `transactions` with `paidOn` in the range (civil-date strings).
   /// - Q2: `contracts` with `createdAt` in [from 00:00 IST, to+1 00:00 IST).
   /// - Q3: `contracts` with `status == 'cancelled'` (few; dated later).
+  /// - Q4: `attachments` with `parentKind == 'transaction'` and
+  ///   `removed == false` (metadata only; equality, no composite index),
+  ///   counted per `txId` by the builder.
   @visibleForTesting
   Future<ReportData> fetch(String cid, ReportRange range, Source source) async {
     final options = GetOptions(source: source);
@@ -68,12 +73,18 @@ class ReportRepository {
         .contracts(cid)
         .where('status', isEqualTo: ContractStatus.cancelled.name)
         .get(options);
+    final q4 = _refs
+        .attachments(cid)
+        .where('parentKind', isEqualTo: AttachmentParentKind.transaction.name)
+        .where('removed', isEqualTo: false)
+        .get(options);
     // In parallel; the first failure is rethrown as-is.
-    await Future.wait(<Future<Object?>>[q1, q2, q3]);
+    await Future.wait(<Future<Object?>>[q1, q2, q3, q4]);
     return ReportData(
       transactions: _docs(await q1),
       createdContracts: _docs(await q2),
       cancelledContracts: _docs(await q3),
+      transactionAttachments: _docs(await q4),
     );
   }
 

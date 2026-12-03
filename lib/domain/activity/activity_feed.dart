@@ -335,7 +335,8 @@ ActivityTone activityTone(ActivityType t) => switch (t) {
   ActivityType.waiverRecorded ||
   ActivityType.openingBalanceReversed ||
   ActivityType.memberRemoved ||
-  ActivityType.inviteRevoked => ActivityTone.destructive,
+  ActivityType.inviteRevoked ||
+  ActivityType.attachmentRemoved => ActivityTone.destructive,
   ActivityType.installmentRescheduled => ActivityTone.schedule,
   _ => ActivityTone.neutral,
 };
@@ -363,6 +364,9 @@ String activityTypeLabel(ActivityType t) => switch (t) {
   ActivityType.inviteSent => 'Invite sent',
   ActivityType.inviteRevoked => 'Invite revoked',
   ActivityType.companySettingsChanged => 'Company renamed',
+  ActivityType.attachmentAdded => 'Attachment added',
+  ActivityType.attachmentRemoved => 'Attachment removed',
+  ActivityType.borrowerLocationSet => 'Location saved',
 };
 
 /// "1 field updated" / "3 fields updated", or null without changes.

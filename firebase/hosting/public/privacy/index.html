@@ -50,7 +50,7 @@ footer .wrap{padding-top:16px;padding-bottom:24px}
 </header>
 <main id="main" class="wrap">
 <h1>Privacy policy</h1>
-<p class="meta">Effective date: 29 November 2026 · Nordic Ledger, developed by Kanini Systems</p>
+<p class="meta">Last updated: 3 December 2026 · Nordic Ledger, developed by Kanini Systems</p>
 <p>This policy explains what the Nordic Ledger Android app ("the app") stores, why, where, and the choices you have. "We" means Kanini Systems, the developer of the app. Contact: <a href="mailto:kaniarasan.n@gmail.com">kaniarasan.n@gmail.com</a>.</p>
 
 <h2>What Nordic Ledger is</h2>
@@ -60,10 +60,27 @@ footer .wrap{padding-top:16px;padding-bottom:24px}
 <ul>
 <li><strong>Your account:</strong> your Google account name, email address and profile photo link, received when you sign in with Google; the display name and mobile number you choose to enter; and a sign-in user ID.</li>
 <li><strong>Your companies:</strong> the lending companies you belong to and your role in each (owner or collector).</li>
-<li><strong>Borrower details you enter:</strong> borrower names, phone numbers, locality and notes. These are entered by you or your company, not by the borrower.</li>
+<li><strong>Borrower details you enter:</strong> borrower names, phone numbers, locality and notes, and, if a member saves one, the borrower's location. These are entered by you or your company, not by the borrower.</li>
 <li><strong>Loan and payment records:</strong> loans, principal and interest, repayment schedules, payments collected, waivers, reschedules and reversals. Every entry records who made it and when.</li>
+<li><strong>Attachments:</strong> photos and PDF documents that members attach to payments, loans and borrowers, with their details (file name, size, type, who added it and when).</li>
 </ul>
-<p>We do not collect your location, your phone's contacts, photos, files, messages, browsing history, analytics, advertising IDs or credit information.</p>
+<p>We do not read your phone's contact book, and we do not collect your messages, browsing history, analytics, advertising IDs or credit information. The app never tracks your location in the background.</p>
+
+<h2>Attachments (photos and documents)</h2>
+<ul>
+<li>Members can attach photos (taken with the camera or chosen from the gallery) and PDF documents to payments, loans and borrowers, for example a receipt or a signed agreement.</li>
+<li>Photos are re-encoded on the phone before upload. This removes embedded information from the photo, including its GPS location.</li>
+<li>The files are stored in Firebase Cloud Storage. Their details are stored with the rest of the company's data in Cloud Firestore.</li>
+<li>Files are visible to all members of the company. Owners can remove an attachment from the app; the file itself is kept with the company's records.</li>
+<li>A file attached while offline stays on the phone until it has been uploaded.</li>
+<li>For Aadhaar, the app asks you to upload only the masked Aadhaar (first 8 digits hidden).</li>
+</ul>
+
+<h2>Borrower location</h2>
+<p>A borrower's location is captured only when a member taps <strong>Use my current location</strong>. The app asks for location permission while you use it and never reads your location in the background. The location is stored with the borrower: the coordinates, their accuracy, the time and who captured it. It is used only to give directions by opening your maps app, and it is visible to the members of the company.</p>
+
+<h2>Contacts</h2>
+<p>The app does not read your contact book. When you choose to pick a borrower's number from your contacts, Android's own contact picker opens and shares only the one contact you pick (its name and number) with the app. Only the phone number is saved, and the name too if the name field was empty.</p>
 
 <h2>What stays on your phone</h2>
 <ul>
@@ -75,19 +92,19 @@ footer .wrap{padding-top:16px;padding-bottom:24px}
 <h2>Why we collect it</h2>
 <ul>
 <li>To sign you in and keep your account secure.</li>
-<li>To let the members of a company keep one shared, accurate ledger of their loans and collections.</li>
-<li>To show dashboards, calendars, overdue lists and reminders inside the app.</li>
+<li>To let the members of a company keep one shared, accurate ledger of their loans and collections, with receipts and documents attached.</li>
+<li>To show dashboards, calendars, overdue lists, reports and reminders inside the app, and directions to a borrower.</li>
 </ul>
 <p>We use the data only to provide the app's features. We do not use it for advertising or profiling.</p>
 
 <h2>Borrowers' information</h2>
-<p>Borrower details are entered by the lending company that uses the app. That company is responsible for having a valid reason to record and keep this information, and for informing its borrowers as the law requires. The app never messages borrowers automatically: calls, SMS and WhatsApp messages open on the user's phone only when the user taps them, and the user sends them personally. Borrowers who want their information corrected or removed should contact the lending company that recorded it.</p>
+<p>Borrower details, documents and locations are entered by the lending company that uses the app. That company is responsible for having a valid reason to record and keep this information, and for informing its borrowers as the law requires. The app never messages borrowers automatically: calls, SMS and WhatsApp messages open on the user's phone only when the user taps them, and the user sends them personally. Borrowers who want their information corrected or removed should contact the lending company that recorded it.</p>
 
 <h2>Where it is stored</h2>
-<p>Data is stored in Google Firebase (Cloud Firestore) in the asia-south1 (Mumbai, India) region, with sign-in handled by Firebase Authentication. An offline copy is kept on your phone so the app works without internet. Only members of a company can read that company's data; this is enforced by the server's security rules, not only by the app.</p>
+<p>App data, including the details of each attachment, is stored in Google Firebase (Cloud Firestore) in the asia-south1 (Mumbai, India) region, with sign-in handled by Firebase Authentication. Attachment files (photos and PDFs) are stored in Firebase Cloud Storage in the United States (Google Cloud region us-east1). An offline copy is kept on your phone so the app works without internet. Only members of a company can read that company's data and files; this is enforced by the server's security rules, not only by the app.</p>
 
 <h2>Security</h2>
-<p>All data sent between the app and Firebase is encrypted in transit (TLS); the app does not allow unencrypted connections. Google encrypts stored data at rest. Access is protected by Google sign-in and your MPIN, with optional fingerprint unlock.</p>
+<p>All data and files sent between the app and Firebase are encrypted in transit (TLS); the app does not allow unencrypted connections. Google encrypts stored data at rest. Access is protected by Google sign-in and your MPIN, with optional fingerprint unlock.</p>
 
 <h2>Sharing</h2>
 <p>We do not sell your data and the app shows no ads. Your company's data is shared only with the members of that company and with Google, as our hosting provider, which processes it on our behalf.</p>
@@ -96,13 +113,15 @@ footer .wrap{padding-top:16px;padding-bottom:24px}
 <ul>
 <li>Your profile, settings and memberships are kept while your account exists and are deleted when you delete your account.</li>
 <li>Loan and payment records are the lending company's financial records. They are permanent: payments are never edited or deleted, and corrections are recorded as reversals. They stay with the company after a member leaves or deletes their account, and keep the name of the person who recorded each entry.</li>
-<li>Data stored only on your phone (MPIN hash, fingerprint preference, scheduled reminders, offline copy) is removed when you delete your account or uninstall the app.</li>
+<li>Attachments and borrower locations are kept like the company's other records. Removing an attachment hides it in the app; the file is not deleted. Files you attached stay with the company after you leave or delete your account, and keep your name as the person who added them.</li>
+<li>Data stored only on your phone (MPIN hash, fingerprint preference, scheduled reminders, offline copy) is removed when you delete your account or uninstall the app. Files that have not uploaded yet never reach your company if you delete your account or uninstall the app first; the app warns you before you delete your account.</li>
 </ul>
 
 <h2>Your rights and choices</h2>
 <ul>
 <li><strong>Access and correction:</strong> you can view and edit your profile in the app. Ledger entries are corrected with a reversal by a company owner.</li>
 <li><strong>Deletion:</strong> you can delete your account in the app or by email. See <a href="/delete-account">Delete your account</a> for what is deleted and what is kept.</li>
+<li><strong>Permissions:</strong> the app asks for location permission only when you tap <strong>Use my current location</strong>, and for notification permission for reminders. It keeps working if you refuse either. Photos, files and contacts are chosen in Android's own camera app and pickers, so the app needs no access to your gallery, storage or contact book.</li>
 <li><strong>Notifications:</strong> you can turn reminders off in Settings or in your phone's settings.</li>
 <li><strong>Questions or requests:</strong> email <a href="mailto:kaniarasan.n@gmail.com">kaniarasan.n@gmail.com</a>. We reply within 30 days.</li>
 </ul>
@@ -111,7 +130,7 @@ footer .wrap{padding-top:16px;padding-bottom:24px}
 <p>The app is meant for adults running a business and is not directed at anyone under 18.</p>
 
 <h2>Changes to this policy</h2>
-<p>If we change this policy, we will update this page and its effective date. Significant changes will also be noted in the app.</p>
+<p>If we change this policy, we will update this page and its "last updated" date. Significant changes will also be noted in the app.</p>
 </main>
 <footer>
 <div class="wrap">

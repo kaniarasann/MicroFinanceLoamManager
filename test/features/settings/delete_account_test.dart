@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:nordic_ledger/core/firebase/firebase_providers.dart';
+import 'package:nordic_ledger/features/attachments/application/attachment_providers.dart';
 import 'package:nordic_ledger/features/company/application/company_providers.dart';
 import 'package:nordic_ledger/features/onboarding/presentation/screens/register_company_screen.dart';
 import 'package:nordic_ledger/features/settings/application/settings_providers.dart';
@@ -326,6 +327,33 @@ void main() {
     expect(await exists(tester, h, 'users/${kAsha.uid}'), isFalse);
     expect(await exists(tester, h, 'user_settings/${kAsha.uid}'), isFalse);
     expect(find.byType(SignInScreen), findsOneWidget);
+  });
+
+  testWidgets('Sprint 10c: files not uploaded yet show a warning', (
+    WidgetTester tester,
+  ) async {
+    await pumpSettingsApp(
+      tester,
+      extraOverrides: <Override>[
+        pendingUploadCountProvider.overrideWith((Ref ref) => 2),
+      ],
+    );
+    await tapSetting(tester, 'settings_delete_account');
+    await settle(tester);
+    expect(key('delete_pending_uploads'), findsOneWidget);
+    expect(
+      find.textContaining('2 files have not uploaded yet'),
+      findsOneWidget,
+    );
+    // A warning only: deletion stays available.
+    expect(key('delete_confirm'), findsOneWidget);
+  });
+
+  testWidgets('Sprint 10c: no warning when the outbox is empty', (
+    WidgetTester tester,
+  ) async {
+    await openDelete(tester);
+    expect(key('delete_pending_uploads'), findsNothing);
   });
 }
 

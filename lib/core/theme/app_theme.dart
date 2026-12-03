@@ -28,6 +28,11 @@ abstract final class AppColors {
   /// Chart tooltip background.
   static const Color tooltip = textPrimary;
 
+  /// Full-screen attachment viewer: the dark backdrop behind a photo and
+  /// the text / icons on it.
+  static const Color viewerBackdrop = textPrimary;
+  static const Color onViewerBackdrop = surface;
+
   static const Color textPrimary = Color(0xFF111827);
   static const Color textSecondary = Color(0xFF6B7280);
   static const Color textTertiary = Color(0xFF9CA3AF);
@@ -238,6 +243,14 @@ abstract final class AppSizes {
   /// of the "As of today" timeline (both lazily built, up to 1,100 / 366+
   /// rows).
   static const double boundedListMaxHeight = 420;
+
+  /// Attachment thumbnail / PDF tile (square), and the decode width of
+  /// its image (2x for sharp thumbnails on dense screens).
+  static const double attachmentThumb = 72;
+  static const int attachmentThumbCacheWidth = 144;
+
+  /// Attachment viewer: the largest pinch-zoom factor.
+  static const double viewerMaxScale = 5;
 }
 
 /// Corner radii.

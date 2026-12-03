@@ -15,7 +15,10 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$Borrower {
 
-@JsonKey(includeToJson: false) String get id; String get name; String get nameLower; String get phoneE164; String? get locality; String? get notes; bool get archived; String get createdBy; DateTime get createdAt; DateTime get updatedAt; int get schemaVersion;
+@JsonKey(includeToJson: false) String get id; String get name; String get nameLower; String get phoneE164; String? get locality; String? get notes; bool get archived;/// Optional (Sprint 10). Older docs read as null; when null the key is
+/// omitted from the written doc rather than stored as null, so
+/// `schemaVersion` stays 1.
+@JsonKey(includeIfNull: false) BorrowerLocation? get location; String get createdBy; DateTime get createdAt; DateTime get updatedAt; int get schemaVersion;
 /// Create a copy of Borrower
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -28,16 +31,16 @@ $BorrowerCopyWith<Borrower> get copyWith => _$BorrowerCopyWithImpl<Borrower>(thi
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Borrower&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.nameLower, nameLower) || other.nameLower == nameLower)&&(identical(other.phoneE164, phoneE164) || other.phoneE164 == phoneE164)&&(identical(other.locality, locality) || other.locality == locality)&&(identical(other.notes, notes) || other.notes == notes)&&(identical(other.archived, archived) || other.archived == archived)&&(identical(other.createdBy, createdBy) || other.createdBy == createdBy)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.schemaVersion, schemaVersion) || other.schemaVersion == schemaVersion));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Borrower&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.nameLower, nameLower) || other.nameLower == nameLower)&&(identical(other.phoneE164, phoneE164) || other.phoneE164 == phoneE164)&&(identical(other.locality, locality) || other.locality == locality)&&(identical(other.notes, notes) || other.notes == notes)&&(identical(other.archived, archived) || other.archived == archived)&&(identical(other.location, location) || other.location == location)&&(identical(other.createdBy, createdBy) || other.createdBy == createdBy)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.schemaVersion, schemaVersion) || other.schemaVersion == schemaVersion));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,name,nameLower,phoneE164,locality,notes,archived,createdBy,createdAt,updatedAt,schemaVersion);
+int get hashCode => Object.hash(runtimeType,id,name,nameLower,phoneE164,locality,notes,archived,location,createdBy,createdAt,updatedAt,schemaVersion);
 
 @override
 String toString() {
-  return 'Borrower(id: $id, name: $name, nameLower: $nameLower, phoneE164: $phoneE164, locality: $locality, notes: $notes, archived: $archived, createdBy: $createdBy, createdAt: $createdAt, updatedAt: $updatedAt, schemaVersion: $schemaVersion)';
+  return 'Borrower(id: $id, name: $name, nameLower: $nameLower, phoneE164: $phoneE164, locality: $locality, notes: $notes, archived: $archived, location: $location, createdBy: $createdBy, createdAt: $createdAt, updatedAt: $updatedAt, schemaVersion: $schemaVersion)';
 }
 
 
@@ -48,11 +51,11 @@ abstract mixin class $BorrowerCopyWith<$Res>  {
   factory $BorrowerCopyWith(Borrower value, $Res Function(Borrower) _then) = _$BorrowerCopyWithImpl;
 @useResult
 $Res call({
-@JsonKey(includeToJson: false) String id, String name, String nameLower, String phoneE164, String? locality, String? notes, bool archived, String createdBy, DateTime createdAt, DateTime updatedAt, int schemaVersion
+@JsonKey(includeToJson: false) String id, String name, String nameLower, String phoneE164, String? locality, String? notes, bool archived,@JsonKey(includeIfNull: false) BorrowerLocation? location, String createdBy, DateTime createdAt, DateTime updatedAt, int schemaVersion
 });
 
 
-
+$BorrowerLocationCopyWith<$Res>? get location;
 
 }
 /// @nodoc
@@ -65,7 +68,7 @@ class _$BorrowerCopyWithImpl<$Res>
 
 /// Create a copy of Borrower
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? nameLower = null,Object? phoneE164 = null,Object? locality = freezed,Object? notes = freezed,Object? archived = null,Object? createdBy = null,Object? createdAt = null,Object? updatedAt = null,Object? schemaVersion = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? nameLower = null,Object? phoneE164 = null,Object? locality = freezed,Object? notes = freezed,Object? archived = null,Object? location = freezed,Object? createdBy = null,Object? createdAt = null,Object? updatedAt = null,Object? schemaVersion = null,}) {
   return _then(_self.copyWith(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -74,14 +77,27 @@ as String,phoneE164: null == phoneE164 ? _self.phoneE164 : phoneE164 // ignore: 
 as String,locality: freezed == locality ? _self.locality : locality // ignore: cast_nullable_to_non_nullable
 as String?,notes: freezed == notes ? _self.notes : notes // ignore: cast_nullable_to_non_nullable
 as String?,archived: null == archived ? _self.archived : archived // ignore: cast_nullable_to_non_nullable
-as bool,createdBy: null == createdBy ? _self.createdBy : createdBy // ignore: cast_nullable_to_non_nullable
+as bool,location: freezed == location ? _self.location : location // ignore: cast_nullable_to_non_nullable
+as BorrowerLocation?,createdBy: null == createdBy ? _self.createdBy : createdBy // ignore: cast_nullable_to_non_nullable
 as String,createdAt: null == createdAt ? _self.createdAt : createdAt // ignore: cast_nullable_to_non_nullable
 as DateTime,updatedAt: null == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
 as DateTime,schemaVersion: null == schemaVersion ? _self.schemaVersion : schemaVersion // ignore: cast_nullable_to_non_nullable
 as int,
   ));
 }
+/// Create a copy of Borrower
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$BorrowerLocationCopyWith<$Res>? get location {
+    if (_self.location == null) {
+    return null;
+  }
 
+  return $BorrowerLocationCopyWith<$Res>(_self.location!, (value) {
+    return _then(_self.copyWith(location: value));
+  });
+}
 }
 
 
@@ -163,10 +179,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function(@JsonKey(includeToJson: false)  String id,  String name,  String nameLower,  String phoneE164,  String? locality,  String? notes,  bool archived,  String createdBy,  DateTime createdAt,  DateTime updatedAt,  int schemaVersion)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function(@JsonKey(includeToJson: false)  String id,  String name,  String nameLower,  String phoneE164,  String? locality,  String? notes,  bool archived, @JsonKey(includeIfNull: false)  BorrowerLocation? location,  String createdBy,  DateTime createdAt,  DateTime updatedAt,  int schemaVersion)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Borrower() when $default != null:
-return $default(_that.id,_that.name,_that.nameLower,_that.phoneE164,_that.locality,_that.notes,_that.archived,_that.createdBy,_that.createdAt,_that.updatedAt,_that.schemaVersion);case _:
+return $default(_that.id,_that.name,_that.nameLower,_that.phoneE164,_that.locality,_that.notes,_that.archived,_that.location,_that.createdBy,_that.createdAt,_that.updatedAt,_that.schemaVersion);case _:
   return orElse();
 
 }
@@ -184,10 +200,10 @@ return $default(_that.id,_that.name,_that.nameLower,_that.phoneE164,_that.locali
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function(@JsonKey(includeToJson: false)  String id,  String name,  String nameLower,  String phoneE164,  String? locality,  String? notes,  bool archived,  String createdBy,  DateTime createdAt,  DateTime updatedAt,  int schemaVersion)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function(@JsonKey(includeToJson: false)  String id,  String name,  String nameLower,  String phoneE164,  String? locality,  String? notes,  bool archived, @JsonKey(includeIfNull: false)  BorrowerLocation? location,  String createdBy,  DateTime createdAt,  DateTime updatedAt,  int schemaVersion)  $default,) {final _that = this;
 switch (_that) {
 case _Borrower():
-return $default(_that.id,_that.name,_that.nameLower,_that.phoneE164,_that.locality,_that.notes,_that.archived,_that.createdBy,_that.createdAt,_that.updatedAt,_that.schemaVersion);case _:
+return $default(_that.id,_that.name,_that.nameLower,_that.phoneE164,_that.locality,_that.notes,_that.archived,_that.location,_that.createdBy,_that.createdAt,_that.updatedAt,_that.schemaVersion);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -204,10 +220,10 @@ return $default(_that.id,_that.name,_that.nameLower,_that.phoneE164,_that.locali
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function(@JsonKey(includeToJson: false)  String id,  String name,  String nameLower,  String phoneE164,  String? locality,  String? notes,  bool archived,  String createdBy,  DateTime createdAt,  DateTime updatedAt,  int schemaVersion)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function(@JsonKey(includeToJson: false)  String id,  String name,  String nameLower,  String phoneE164,  String? locality,  String? notes,  bool archived, @JsonKey(includeIfNull: false)  BorrowerLocation? location,  String createdBy,  DateTime createdAt,  DateTime updatedAt,  int schemaVersion)?  $default,) {final _that = this;
 switch (_that) {
 case _Borrower() when $default != null:
-return $default(_that.id,_that.name,_that.nameLower,_that.phoneE164,_that.locality,_that.notes,_that.archived,_that.createdBy,_that.createdAt,_that.updatedAt,_that.schemaVersion);case _:
+return $default(_that.id,_that.name,_that.nameLower,_that.phoneE164,_that.locality,_that.notes,_that.archived,_that.location,_that.createdBy,_that.createdAt,_that.updatedAt,_that.schemaVersion);case _:
   return null;
 
 }
@@ -219,7 +235,7 @@ return $default(_that.id,_that.name,_that.nameLower,_that.phoneE164,_that.locali
 @JsonSerializable()
 
 class _Borrower implements Borrower {
-  const _Borrower({@JsonKey(includeToJson: false) required this.id, required this.name, required this.nameLower, required this.phoneE164, this.locality, this.notes, this.archived = false, required this.createdBy, required this.createdAt, required this.updatedAt, this.schemaVersion = 1});
+  const _Borrower({@JsonKey(includeToJson: false) required this.id, required this.name, required this.nameLower, required this.phoneE164, this.locality, this.notes, this.archived = false, @JsonKey(includeIfNull: false) this.location, required this.createdBy, required this.createdAt, required this.updatedAt, this.schemaVersion = 1});
   factory _Borrower.fromJson(Map<String, dynamic> json) => _$BorrowerFromJson(json);
 
 @override@JsonKey(includeToJson: false) final  String id;
@@ -229,6 +245,10 @@ class _Borrower implements Borrower {
 @override final  String? locality;
 @override final  String? notes;
 @override@JsonKey() final  bool archived;
+/// Optional (Sprint 10). Older docs read as null; when null the key is
+/// omitted from the written doc rather than stored as null, so
+/// `schemaVersion` stays 1.
+@override@JsonKey(includeIfNull: false) final  BorrowerLocation? location;
 @override final  String createdBy;
 @override final  DateTime createdAt;
 @override final  DateTime updatedAt;
@@ -247,16 +267,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Borrower&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.nameLower, nameLower) || other.nameLower == nameLower)&&(identical(other.phoneE164, phoneE164) || other.phoneE164 == phoneE164)&&(identical(other.locality, locality) || other.locality == locality)&&(identical(other.notes, notes) || other.notes == notes)&&(identical(other.archived, archived) || other.archived == archived)&&(identical(other.createdBy, createdBy) || other.createdBy == createdBy)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.schemaVersion, schemaVersion) || other.schemaVersion == schemaVersion));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Borrower&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.nameLower, nameLower) || other.nameLower == nameLower)&&(identical(other.phoneE164, phoneE164) || other.phoneE164 == phoneE164)&&(identical(other.locality, locality) || other.locality == locality)&&(identical(other.notes, notes) || other.notes == notes)&&(identical(other.archived, archived) || other.archived == archived)&&(identical(other.location, location) || other.location == location)&&(identical(other.createdBy, createdBy) || other.createdBy == createdBy)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.schemaVersion, schemaVersion) || other.schemaVersion == schemaVersion));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,name,nameLower,phoneE164,locality,notes,archived,createdBy,createdAt,updatedAt,schemaVersion);
+int get hashCode => Object.hash(runtimeType,id,name,nameLower,phoneE164,locality,notes,archived,location,createdBy,createdAt,updatedAt,schemaVersion);
 
 @override
 String toString() {
-  return 'Borrower(id: $id, name: $name, nameLower: $nameLower, phoneE164: $phoneE164, locality: $locality, notes: $notes, archived: $archived, createdBy: $createdBy, createdAt: $createdAt, updatedAt: $updatedAt, schemaVersion: $schemaVersion)';
+  return 'Borrower(id: $id, name: $name, nameLower: $nameLower, phoneE164: $phoneE164, locality: $locality, notes: $notes, archived: $archived, location: $location, createdBy: $createdBy, createdAt: $createdAt, updatedAt: $updatedAt, schemaVersion: $schemaVersion)';
 }
 
 
@@ -267,11 +287,11 @@ abstract mixin class _$BorrowerCopyWith<$Res> implements $BorrowerCopyWith<$Res>
   factory _$BorrowerCopyWith(_Borrower value, $Res Function(_Borrower) _then) = __$BorrowerCopyWithImpl;
 @override @useResult
 $Res call({
-@JsonKey(includeToJson: false) String id, String name, String nameLower, String phoneE164, String? locality, String? notes, bool archived, String createdBy, DateTime createdAt, DateTime updatedAt, int schemaVersion
+@JsonKey(includeToJson: false) String id, String name, String nameLower, String phoneE164, String? locality, String? notes, bool archived,@JsonKey(includeIfNull: false) BorrowerLocation? location, String createdBy, DateTime createdAt, DateTime updatedAt, int schemaVersion
 });
 
 
-
+@override $BorrowerLocationCopyWith<$Res>? get location;
 
 }
 /// @nodoc
@@ -284,7 +304,7 @@ class __$BorrowerCopyWithImpl<$Res>
 
 /// Create a copy of Borrower
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? nameLower = null,Object? phoneE164 = null,Object? locality = freezed,Object? notes = freezed,Object? archived = null,Object? createdBy = null,Object? createdAt = null,Object? updatedAt = null,Object? schemaVersion = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? nameLower = null,Object? phoneE164 = null,Object? locality = freezed,Object? notes = freezed,Object? archived = null,Object? location = freezed,Object? createdBy = null,Object? createdAt = null,Object? updatedAt = null,Object? schemaVersion = null,}) {
   return _then(_Borrower(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -293,7 +313,8 @@ as String,phoneE164: null == phoneE164 ? _self.phoneE164 : phoneE164 // ignore: 
 as String,locality: freezed == locality ? _self.locality : locality // ignore: cast_nullable_to_non_nullable
 as String?,notes: freezed == notes ? _self.notes : notes // ignore: cast_nullable_to_non_nullable
 as String?,archived: null == archived ? _self.archived : archived // ignore: cast_nullable_to_non_nullable
-as bool,createdBy: null == createdBy ? _self.createdBy : createdBy // ignore: cast_nullable_to_non_nullable
+as bool,location: freezed == location ? _self.location : location // ignore: cast_nullable_to_non_nullable
+as BorrowerLocation?,createdBy: null == createdBy ? _self.createdBy : createdBy // ignore: cast_nullable_to_non_nullable
 as String,createdAt: null == createdAt ? _self.createdAt : createdAt // ignore: cast_nullable_to_non_nullable
 as DateTime,updatedAt: null == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
 as DateTime,schemaVersion: null == schemaVersion ? _self.schemaVersion : schemaVersion // ignore: cast_nullable_to_non_nullable
@@ -301,7 +322,19 @@ as int,
   ));
 }
 
+/// Create a copy of Borrower
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$BorrowerLocationCopyWith<$Res>? get location {
+    if (_self.location == null) {
+    return null;
+  }
 
+  return $BorrowerLocationCopyWith<$Res>(_self.location!, (value) {
+    return _then(_self.copyWith(location: value));
+  });
+}
 }
 
 // dart format on

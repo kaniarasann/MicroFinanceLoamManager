@@ -45,6 +45,15 @@ void main() {
       });
     }
 
+    test('no bundled PDF font has a paperclip, so the column is text', () {
+      // The Attachments column prints "Files" + a number; a 📎 (U+1F4CE)
+      // would render as a tofu box with these fonts.
+      for (final path in PdfFontAssets.all) {
+        final ttf = TtfParser(ByteData.sublistView(_asset(path)));
+        expect(ttf.charToGlyphIndexMap[0x1F4CE], isNull, reason: path);
+      }
+    });
+
     test('the PDF fonts are bundled as assets', () {
       final pubspec = File('pubspec.yaml').readAsStringSync();
       expect(pubspec, contains('- assets/fonts/pdf/'));

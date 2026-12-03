@@ -20,8 +20,9 @@ final class ModelCodec<T> {
   final T Function(Map<String, dynamic> json) fromJson;
   final Map<String, dynamic> Function(T value) toJson;
 
-  /// Top-level keys whose domain value is a `DateTime` (ISO string in JSON)
-  /// and whose Firestore value is a `Timestamp`.
+  /// Keys whose domain value is a `DateTime` (ISO string in JSON) and whose
+  /// Firestore value is a `Timestamp`. A dotted key (`location.capturedAt`)
+  /// names a field inside a nested map; a missing parent map is skipped.
   final Set<String> timestampFields;
 
   /// Server-owned timestamps: always written as
@@ -49,15 +50,28 @@ final class ModelCodec<T> {
   Map<String, Object?> toFirestore(T value, SetOptions? options) {
     final json = Map<String, Object?>.of(toJson(value))..remove('id');
     for (final field in timestampFields) {
-      final raw = json[field];
-      if (raw is String) {
-        json[field] = Timestamp.fromDate(DateTime.parse(raw));
-      }
+      _writeTimestamp(json, field.split('.'));
     }
     for (final field in serverTimestampFields) {
       json[field] = FieldValue.serverTimestamp();
     }
     return json;
+  }
+
+  /// Converts the ISO string at [path] inside [map] to a `Timestamp`.
+  static void _writeTimestamp(Map<String, Object?> map, List<String> path) {
+    final raw = map[path.first];
+    if (path.length == 1) {
+      if (raw is String) {
+        map[path.first] = Timestamp.fromDate(DateTime.parse(raw));
+      }
+      return;
+    }
+    if (raw is Map<String, dynamic>) {
+      final nested = Map<String, Object?>.of(raw);
+      _writeTimestamp(nested, path.sublist(1));
+      map[path.first] = nested;
+    }
   }
 
   /// Timestamps become ISO strings, also inside nested maps and lists
@@ -115,7 +129,11 @@ abstract final class ModelCodecs {
   static final ModelCodec<Borrower> borrower = ModelCodec<Borrower>(
     fromJson: Borrower.fromJson,
     toJson: (Borrower v) => v.toJson(),
-    timestampFields: const <String>{'createdAt', 'updatedAt'},
+    timestampFields: const <String>{
+      'createdAt',
+      'updatedAt',
+      'location.capturedAt',
+    },
   );
 
   static final ModelCodec<Contract> contract = ModelCodec<Contract>(
@@ -147,6 +165,21 @@ abstract final class ModelCodecs {
         timestampFields: const <String>{'recordedAt', 'clientRecordedAt'},
         serverTimestampFields: const <String>{'recordedAt'},
       );
+
+  /// Attachment metadata (Sprint 10). `createdAt` is the server time;
+  /// `uploadedAt` / `removedAt` are set later by raw updates with
+  /// `serverTimestamp()`, so they are only converted here.
+  static final ModelCodec<Attachment> attachment = ModelCodec<Attachment>(
+    fromJson: Attachment.fromJson,
+    toJson: (Attachment v) => v.toJson(),
+    timestampFields: const <String>{
+      'createdAt',
+      'clientCreatedAt',
+      'uploadedAt',
+      'removedAt',
+    },
+    serverTimestampFields: const <String>{'createdAt'},
+  );
 }
 
 extension _TypedCollection on CollectionReference<Map<String, dynamic>> {
@@ -222,6 +255,11 @@ final class TypedRefs {
 
   CollectionReference<ActivityEvent> activity(String cid) =>
       _col(FirestorePaths.activity(cid), ModelCodecs.activity);
+
+  CollectionReference<Attachment> attachments(String cid) =>
+      _col(FirestorePaths.attachments(cid), ModelCodecs.attachment);
+  DocumentReference<Attachment> attachment(String cid, String id) =>
+      _doc(FirestorePaths.attachment(cid, id), ModelCodecs.attachment);
 
   // invites/{code}
   CollectionReference<Invite> invites() =>

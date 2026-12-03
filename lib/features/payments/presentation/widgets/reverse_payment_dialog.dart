@@ -8,6 +8,9 @@ import '../../../../core/money/inr_format.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/civil_date.dart';
 import '../../../../domain/models/models.dart';
+import '../../../attachments/application/attachment_providers.dart'
+    show AttachmentActions, PreparedAttachment, attachmentActionsProvider;
+import '../../../attachments/presentation/widgets/pending_attachments_field.dart';
 import '../../../company/application/company_providers.dart';
 import '../../../contracts/application/contract_providers.dart';
 import '../../application/payment_providers.dart';
@@ -43,8 +46,19 @@ class _ReversePaymentDialogState extends ConsumerState<ReversePaymentDialog> {
   bool _busy = false;
   String? _error;
 
+  /// The reversal's own files (a reversal can carry attachments).
+  List<PreparedAttachment> _files = const <PreparedAttachment>[];
+  late final AttachmentActions _attachments;
+
+  @override
+  void initState() {
+    super.initState();
+    _attachments = ref.read(attachmentActionsProvider);
+  }
+
   @override
   void dispose() {
+    if (_files.isNotEmpty) unawaited(_attachments.discardPrepared(_files));
     _reason.dispose();
     super.dispose();
   }
@@ -63,6 +77,7 @@ class _ReversePaymentDialogState extends ConsumerState<ReversePaymentDialog> {
             view: widget.view,
             transactionId: widget.tx.id,
             reason: _reason.text,
+            attachments: _files,
           );
       messenger?.showSnackBar(
         SnackBar(
@@ -75,6 +90,7 @@ class _ReversePaymentDialogState extends ConsumerState<ReversePaymentDialog> {
           ),
         ),
       );
+      _files = const <PreparedAttachment>[];
       if (mounted) navigator.pop(true);
     } on AppFailure catch (f) {
       if (mounted) setState(() => _error = f.userMessage);
@@ -96,47 +112,56 @@ class _ReversePaymentDialogState extends ConsumerState<ReversePaymentDialog> {
     return AlertDialog(
       key: const ValueKey<String>('reverse_dialog'),
       title: Text(waiver ? 'Reverse waiver?' : 'Reverse payment?'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Text(
-            !isOwner
-                ? 'Only owners can reverse payments.'
-                : waiver
-                ? '${formatInr(tx.amount)} waived ${formatCivilDate(tx.paidOn)} '
-                      'will be reversed and the loan reopens. The original '
-                      'entry stays in the history.'
-                : '${formatInr(tx.amount)} received ${formatCivilDate(tx.paidOn)} '
-                      'will be reversed. The original entry stays in the '
-                      'history.',
-            style: AppTextStyles.bodyMdTabular,
-          ),
-          if (isOwner) ...<Widget>[
-            const SizedBox(height: AppSpacing.md),
-            TextField(
-              key: const ValueKey<String>('reverse_reason'),
-              controller: _reason,
-              autofocus: true,
-              maxLength: 200,
-              textCapitalization: TextCapitalization.sentences,
-              onChanged: (String _) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Reason (required)',
-                hintText: 'e.g. Duplicate entry',
-                counterText: '',
-              ),
-            ),
-          ],
-          if (_error != null) ...<Widget>[
-            const SizedBox(height: AppSpacing.sm),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
             Text(
-              _error!,
-              key: const ValueKey<String>('reverse_error'),
-              style: AppTextStyles.bodyMd.copyWith(color: AppColors.overdue),
+              !isOwner
+                  ? 'Only owners can reverse payments.'
+                  : waiver
+                  ? '${formatInr(tx.amount)} waived ${formatCivilDate(tx.paidOn)} '
+                        'will be reversed and the loan reopens. The original '
+                        'entry stays in the history.'
+                  : '${formatInr(tx.amount)} received ${formatCivilDate(tx.paidOn)} '
+                        'will be reversed. The original entry stays in the '
+                        'history.',
+              style: AppTextStyles.bodyMdTabular,
             ),
+            if (isOwner) ...<Widget>[
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                key: const ValueKey<String>('reverse_reason'),
+                controller: _reason,
+                autofocus: true,
+                maxLength: 200,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (String _) => setState(() {}),
+                decoration: const InputDecoration(
+                  labelText: 'Reason (required)',
+                  hintText: 'e.g. Duplicate entry',
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              PendingAttachmentsField(
+                files: _files,
+                enabled: !_busy,
+                onChanged: (List<PreparedAttachment> f) =>
+                    setState(() => _files = f),
+              ),
+            ],
+            if (_error != null) ...<Widget>[
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                _error!,
+                key: const ValueKey<String>('reverse_error'),
+                style: AppTextStyles.bodyMd.copyWith(color: AppColors.overdue),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
       actions: <Widget>[
         TextButton(

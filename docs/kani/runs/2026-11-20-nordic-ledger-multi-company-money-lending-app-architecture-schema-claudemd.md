@@ -54,6 +54,38 @@ Project "Micro-Finance Loan Manager UI", design system "Nordic Ledger". Fonts: P
 7. **Contract Installment Schedule** — header tiles Sanctioned / Disbursed / Upfront Fee, principal-cleared bar, overdue banner; chips All/Missed/Upcoming/Paid; timeline cards: paid (mode, cleared date, ref), overdue (terracotta rail, "Overdue by N days", Collect + Reschedule), upcoming, planned, maturity.
 8. **Overdue Tracker** — Total Overdue card (n loans, highest delay), risk % card; chips All / Critical >3d / Recent 1–3d; cards with "N days late", scheduled date, phone, overdue ₹, Call / WhatsApp / Record.
 
+### Addendum 2026-12-02: Contact picker, attachments and borrower location (Feasibility)
+
+**Approach Assessed:** Pick a borrower's phone number from the contact book, attach images and PDFs to transactions, and record the borrower's geo-location.
+
+**Completeness Check:** The user confirmed:
+- **Contacts:** manual typing remains the fallback when the person is not in the contact book.
+- **Attachment scope:** payments (while recording **and** later), borrower profile, and loan contract.
+- **Sources:** camera, gallery and PDF.
+- **Actions:** view in the app, share, owner-only remove (soft-hide), and a "has attachment" column in Reports.
+- **Contact picker and location:** available on borrower add **and** edit.
+- **Roles:** owners and collectors may add attachments and set a location.
+- Nothing else to add.
+
+**Concerns Raised:**
+- Firebase Cloud Storage uploads do **not** queue offline the way Firestore writes do. An upload started offline is lost if the app is killed or the phone restarts.
+- Full Aadhaar copies should not be stored by an unlicensed lender (UIDAI guidance). ID images also add privacy-policy and Play Data-safety obligations.
+- The repo has no `storage.rules` and no Storage emulator in the rules tests, and the default bucket (`microfinance-loan-mgr.firebasestorage.app`) may not be provisioned yet.
+
+**Alternatives Proposed:**
+- **Upload outbox:**
+  - copy the file into app-private storage;
+  - write its Firestore metadata doc (`status: pending`) in the action's `WriteBatch`;
+  - a persistent outbox uploads it when online, with retries across restarts;
+  - other members see "Waiting for upload from {name}'s phone".
+- **Masked-Aadhaar hint** on borrower attachments.
+
+**Outcome:**
+- **Upload outbox:** adopted. Accepted residual risk: a phone lost or wiped before it syncs loses the files.
+- **Masked-Aadhaar hint:** adopted.
+- **Contacts:** the Android system contact picker, which needs no READ_CONTACTS permission, with manual entry still available.
+- **Location:** a GPS capture button that works offline and stores the accuracy, plus a Directions link that opens Google Maps. There is no in-app map and no Maps API key.
+
 ---
 
 ## 1. Business Requirements
@@ -658,6 +690,179 @@ Out of scope:
 - [ ] A collector cannot rename the company (rules), and a collector's `companySettingsChanged` activity doc is denied.
 - [ ] A rename to the same name after trimming writes nothing. A name shorter than 2 or longer than 80 characters is rejected in the UI and by the rules.
 - [ ] Every screen that shows the company name shows the new name after sync.
+
+### Addendum 2026-12-02: Contact picker, attachments and borrower location
+
+**Knowledge Sources Consulted:**
+- `CLAUDE.md`, `.claude/CLAUDE.md`, and project memory (`nordic-ledger-project`, `firestore-batch-ordering`).
+- `docs/kani/knowledge/KNOWLEDGE_BASE.md`: an empty index with no completed runs.
+- `README.md`: the Flutter template, nothing relevant.
+- `docs/play-publishing-checklist.md`, §8a Data safety. It currently declares location, contacts and photos/files as **not collected**.
+- This living doc: Section 0 (including today's feasibility addendum) and the 2026-11-30 addendum.
+- `pubspec.yaml`: no Storage, picker, location or image packages yet.
+- `lib/firebase_options.dart`: the bucket `microfinance-loan-mgr.firebasestorage.app` is configured.
+- `firebase/firebase.json`: no `storage` section and no Storage emulator.
+- `firebase/firestore.rules`: borrower create and update are **owner-only** today; transactions are immutable.
+- `android/app/src/main/AndroidManifest.xml`: no location permission.
+- `lib/domain/models/borrower.dart` and `ledger_transaction.dart`.
+- `lib/features/borrowers/presentation/widgets/borrower_form.dart`: `PhoneField`, the duplicate-phone check.
+- `lib/features/payments/presentation/screens/record_payment_sheet.dart`.
+- `lib/features/reports/**`.
+
+**Request Summary:** Staff in the field don't remember borrower phone numbers, have paper or UPI-screenshot receipts with nowhere to keep them, and need to find a borrower's house again. The feature makes borrower entry faster and less error-prone, keeps proof documents with the records they belong to, and lets any member navigate to a borrower.
+
+**Stakeholder Impact:**
+- **Owners and collectors** can fill the phone number from contacts, attach receipts and documents, and capture or navigate to a borrower's location.
+- **Collectors gain one new write on borrowers:** setting the location. They gain nothing else, because borrower create and edit stay owner-only.
+- **Owners alone** can remove attachments, and each removal is audited in Recent activity.
+- **Data and ops:**
+  - a new Firebase Cloud Storage bucket holding company files;
+  - new Firestore attachment metadata;
+  - new `storage.rules` with their own test suite;
+  - storage costs a few rupees a month at expected volume.
+- **Play and legal:** the Data safety form gains **Photos**, **Files and docs** and **Precise location**. The privacy policy (hosted page and in-app `privacySections`) and the Play listing are updated.
+
+**Acceptance Criteria:**
+
+*Contact picker*
+- [ ] The borrower add and edit form shows a contacts icon button (≥ 48 dp, with a tooltip and semantics label) in the phone field. Tapping it opens Android's system contact picker, and the app requests **no** contacts permission (no READ_CONTACTS in the merged manifest).
+- [ ] Picking a contact fills the phone field with the selected number, normalised to Indian 10-digit national display and stored as +91 E.164. These forms are all accepted: `+91 98450 12890`, `098450 12890`, `9845012890`, and numbers with spaces or dashes.
+- [ ] If the contact has several numbers, the user picks one, either in the system picker or in an in-app chooser listing the numbers.
+- [ ] A picked number that isn't a valid Indian mobile number fills the field and shows the existing validation error, so the user can correct it.
+- [ ] The name field is filled from the contact **only if it is empty**. A typed name is never overwritten.
+- [ ] The existing duplicate-phone warning fires for picked numbers exactly as for typed ones.
+- [ ] Cancelling the picker changes nothing.
+- [ ] Manual typing works unchanged, and the form never requires the picker.
+
+*Borrower location*
+- [ ] The borrower add and edit form has a "Use my current location" action. The first time, it asks for location permission (while-in-use only, never background).
+- [ ] The location is captured from GPS with **no internet**. The form shows "Location captured · ±N m" and the capture time.
+- [ ] Accuracy worse than 100 m shows a warning with a "Try again" option, but can still be saved.
+- [ ] Permission denied, permanently denied, or location services off each show a plain message. Permanently denied offers "Open settings". The borrower can always be saved without a location.
+- [ ] The stored fields are lat/lng (degrees, 6 decimals), accuracy in metres, captured-at time, and captured-by (uid and name). Location is optional, and the user can clear or recapture it.
+- [ ] The borrower profile shows a Location row: the captured date, the accuracy, who captured it, and a **Directions** button that opens Google Maps (any maps app as fallback) at those coordinates. With no location set, it shows "No location saved" and, to members allowed to set one, a "Set location" action.
+- [ ] **Collectors** can set or replace a borrower's location from the profile, and the rules permit a collector update that changes **only** the location fields. Every other borrower field stays owner-only, enforced by the rules.
+- [ ] Setting, replacing or clearing a location writes one `borrowerEdited` activity entry in the same batch, showing before → after as "Location: none → set (±N m)". Raw coordinates never appear in the feed text.
+
+*Attachments: adding*
+- [ ] Attachments can be added in these places:
+  - in the **Record Payment** sheet, before confirming (the dialog or side sheet on tablets);
+  - on an **existing payment** in the ledger;
+  - on the **borrower profile**;
+  - on a **loan contract**.
+- [ ] Three sources: **Take photo** (system camera), **Choose from gallery**, **Choose PDF**. None of them adds a CAMERA or storage permission.
+- [ ] Photos are resized to ≤ 1600 px on the long edge and re-encoded as JPEG (quality about 80) before saving, which typically gives 150–400 KB. PDFs are stored as-is.
+- [ ] A PDF over **10 MB**, or a file that isn't a JPEG, PNG, HEIC, WebP or PDF, is rejected with a clear message.
+- [ ] Each item holds at most **10** attachments (active ones).
+- [ ] An optional caption is allowed (≤ 80 characters).
+- [ ] **Offline:**
+  - adding an attachment succeeds with no internet;
+  - the record (payment, borrower or contract) saves immediately;
+  - the attachment shows "Waiting to upload" on this device;
+  - the file uploads automatically once online, including after an app restart or phone reboot, with retries.
+- [ ] Until the upload completes, other members see the attachment as "Waiting for upload from {name}'s phone". They see it as available once it has uploaded.
+- [ ] Recording a payment never fails or blocks because an attachment hasn't uploaded. The payment's ledger transaction stays **immutable**: attachments are separate linked records, never a field edit of the transaction.
+- [ ] Adding an attachment writes one activity entry (`attachmentAdded`) naming the parent (payment, loan or borrower) in the same batch as the attachment record.
+- [ ] Owners and collectors of the company can add attachments. Non-members cannot read or write any file or attachment record (Firestore **and** Storage rules, both tested).
+
+*Attachments: viewing, sharing, removing*
+- [ ] A paperclip count shows on each payment row in the ledger, and an Attachments section on the borrower profile and the contract screen lists thumbnails (photos) or a PDF tile with the file name, size, who added it and when.
+- [ ] Tapping a photo opens a full-screen viewer with pinch-zoom. Tapping a PDF opens it in the device's PDF viewer.
+- [ ] Opened files are cached on the device, so files viewed once and files added on this device open offline.
+- [ ] **Share** sends the file through the Android share sheet.
+- [ ] **Remove** (owner only) asks for confirmation with an optional reason. The attachment then disappears from the app for everyone, and one `attachmentRemoved` activity entry is written.
+- [ ] Removal is a soft-hide: the file and the record are kept and never hard-deleted.
+- [ ] Collectors see no Remove action, and the rules reject a removal by a collector.
+- [ ] A reversed payment keeps its attachments visible, and the reversal can carry its own attachments.
+
+*Borrower document guidance*
+- [ ] The borrower attachment picker shows the hint "For Aadhaar, upload only the masked Aadhaar (first 8 digits hidden)."
+
+*Reports*
+- [ ] The Excel Collections sheet (itemised payments and reversals) has an **Attachments** column with the count of active attachments, 0 if none. The PDF collections table shows a paperclip marker or count.
+- [ ] Report totals are unchanged.
+
+*Content and compliance*
+- [ ] Privacy policy (hosted page **and** in-app `privacySections`):
+  - photos and PDFs that members attach are stored in Firebase Cloud Storage for the company;
+  - borrower locations are captured only when a member taps the button;
+  - the app does not read the contact book: the user picks one contact in Android's picker;
+  - attachments are kept like other company records.
+- [ ] Checklist §8a gains **Photos and videos → Photos**, **Files and docs**, and **Location → Precise location** (collected, not shared, required, purpose App functionality). The "Not collected" line is updated to match.
+- [ ] The Play listing mentions receipt and document attachments and borrower directions, and keeps the bookkeeping-only positioning.
+
+*Quality bar (CLAUDE.md)*
+- [ ] Layouts work at compact and expanded widths and survive 1.3× text scale.
+- [ ] Every status (Waiting to upload, Uploaded, Failed, retrying) pairs a colour with an icon and a label.
+- [ ] All numbers use tabular figures.
+- [ ] `flutter analyze` is clean.
+- [ ] Domain logic (phone normalisation, attachment validation, outbox retry state) is unit-tested.
+- [ ] Firestore and Storage rules tests cover every new path × role.
+
+**Scope:**
+
+In scope:
+- the system contact picker and phone normalisation on borrower add and edit;
+- GPS capture, display and Directions on borrower add, edit and profile;
+- a collector location-only update rule;
+- attachments (camera, gallery, PDF) on payments (while recording and later), borrowers and contracts;
+- the offline upload outbox, viewer, share and owner soft-remove;
+- Storage bucket rules, rules tests and emulator setup;
+- activity events (`attachmentAdded`, `attachmentRemoved`, location within `borrowerEdited`);
+- the Reports attachment column;
+- the privacy policy, Data safety and listing updates.
+
+Out of scope:
+- reading or syncing the whole contact book, and contact suggestions while typing;
+- an in-app map, map pins, a Google Maps SDK or API key, geofencing, background or continuous location tracking, and a route planner across borrowers;
+- OCR or auto-reading of receipt amounts, editing or annotating photos, and video or audio attachments;
+- attachments on activity entries, installments or members;
+- hard-deleting files, retention trimming, and recovering files from a lost phone before they sync;
+- verifying documents (no KYC or Aadhaar verification).
+
+**Risks & Dependencies:**
+- **Firebase setup (user action):**
+  - provision the default Cloud Storage bucket (the region is an open question below);
+  - deploy `storage.rules` **before** shipping a build that uploads.
+  - The Firestore rules changes (attachments, collector location update, new activity types) must also be deployed before the build, or the batches are rejected at sync. The deploy order is the same lesson as in 9b.
+- **Storage rules depend on Firestore:** the cross-service `firestore.get()` membership check. Each upload or download costs one extra Firestore read.
+- **Package compatibility:** this project is pinned to Dart 3.11.5, and xml/archive/meta constraints have already blocked packages (Sprint 9d). The Tech Lead must confirm with `flutter pub add --dry-run` that these resolve:
+  - `firebase_storage`;
+  - a contact picker that needs no permission;
+  - `geolocator`;
+  - `image_picker`;
+  - `file_picker`;
+  - an image compressor;
+  - a background or retry mechanism for the outbox.
+- **Batch ordering (memory):** an attachment doc plus its activity doc must not depend on another doc landing first. A "record payment with attachment" batch must stay a single batch.
+- **APK size:** the new native plugins add to the current 69.7 MB.
+- **Residual offline risk:** files on a phone that is lost or wiped before syncing are gone (accepted at Gate 0).
+- **Play review:** precise location plus photos increases the Data safety scope. The declaration must match the app's behaviour, or the release is rejected.
+
+**Open questions for the user (with recommendations):**
+1. **Storage bucket region.**
+   - Firestore runs in `asia-south1` (Mumbai).
+   - **Recommendation:** put the bucket in `asia-south1` too, which keeps borrower documents in India and makes access faster.
+   - Trade-off: Firebase's always-free Storage tier (5 GB) applies only to some US regions. In Mumbai, the expected volume (around 1–2 GB a year per active company) costs only a few rupees a month.
+2. **Upload over mobile data.** **Recommendation:** upload on any connection by default. Files are compressed to a few hundred KB, and collectors may rarely be on Wi-Fi.
+3. **Who sees borrower documents.** **Recommendation:** all company members, like the rest of the borrower record. An owner-only variant would need rules on both Firestore and Storage, and collectors could no longer show documents in the field.
+
+**User answers (final, Gate 1 approved 2026-12-02):**
+1. **Bucket region:** `asia-south1` (Mumbai), accepted as recommended. **Superseded 2026-12-02 (user):**
+   - the default bucket was created in **`us-east1`**, to use the no-cost Storage tier;
+   - attachment files are therefore stored in the US, while Firestore data (including attachment metadata) stays in `asia-south1`;
+   - the privacy policy (Task 39) must say that.
+
+**Added 2026-12-02 (user, during Sprint 10 verification): landscape camera cutout.**
+
+In landscape, the app leaves a blank strip beside the camera notch or punch-hole. The app background must fill that strip, while text and controls stay clear of the cutout.
+
+*Acceptance criteria:*
+- [ ] On a device with a display cutout, in landscape (cutout on the left or the right), the app background extends into the cutout area. No black or blank letterbox strip remains on any screen: the splash, sign-in and MPIN, the Dashboard with the NavigationRail, the sheets and dialogs, and the full-screen attachment viewer from 10c.
+- [ ] No tappable control, text or number sits under the cutout. The NavigationRail, app bars, FABs and list content are inset by the safe-area padding.
+- [ ] Portrait behaviour is unchanged, and so are the status and navigation bar colours.
+2. **Upload connection:** any connection, including mobile data. Accepted as recommended.
+3. **Borrower document visibility:** all company members. Accepted as recommended.
 
 ---
 
@@ -1690,6 +1895,306 @@ Owner: `kani-orchestrator:role-ui-team`. Text only; no app logic.
 | 30 | **Content:**<br>- `docs/play-publishing-checklist.md` §4 / §8a / screenshots / deploy-order note;<br>- `firebase/hosting/public/privacy/index.html` + `legal_screen.dart` `privacySections` (identical, "Last updated" 2026-11-30 or the ship date);<br>- confirm there is no mock-error copy;<br>- CLAUDE.md: add the activity rule ("every user action writes one `activity` doc in the same batch, via `ActivityWriter`").<br>Test: a **new** parity test checks that the `privacySections` headings equal the hosted page's `<h2>` headings. | `kani-orchestrator:role-ui-team` | Tasks 26, 29 (final wording) |
 | 31 | **Edit company name (owner) — added 2026-11-30 (BA open question 6).**<br>**Write path (Sprint 9b, so the 9b rules deploy covers it):**<br>- `CompanyRepository.renameCompany(cid, before, after, actor)`: one `WriteBatch` holding the company `update({name, nameLower})`, the editor's own `users/{uid}/memberships/{cid}` `companyName` update, and `ActivityWriter.addTo` with `ActivityBuilder.companyRenamed` → type `companySettingsChanged`, categories `['team']`, `subjectKind: company`, `changes: [{field: 'Company name', before, after}]`;<br>- the name is trimmed, and a no-op when unchanged (no write);<br>- rules: `companySettingsChanged` is owner-only, needs `changes` of size 1–12, and needs `getAfter(company) != get(company)` (the company changed in the same batch). The company `update` rule is unchanged: owner only, name 2–80.<br>**UI (Sprint 9c):** an owner-only "Company name" row in Settings → Company, an edit dialog (2–80 characters, same-name disables Save), and read-only for collectors.<br>Tests: the builder; the repository writes exactly one activity doc in the same batch, and none for a no-op; rules for owner allowed, collector denied, and an activity without the company change denied; a widget test for the dialog. | `kani-orchestrator:role-ui-team` | Task 23 (write path); Task 26 (UI) |
 
+### Addendum 2026-12-02: Contact picker, attachments and borrower location (Technical Design)
+
+**Tech Stack Detected:**
+- Flutter 3.41.9 / Dart 3.11.5, Android only.
+- Riverpod 3 (code-gen), go_router 17, freezed 3.
+- `cloud_firestore` 7.1.0 (offline persistence, `WriteBatch` + `ChunkedBatch`), `firebase_core` 5.1.0.
+- `url_launcher`, `share_plus` 13, `connectivity_plus` 7.
+- Firestore rules tests: vitest + `@firebase/rules-unit-testing` in `firebase/test`.
+
+**New packages:** all resolve with `flutter pub add --dry-run`, verified 2026-12-02. No existing package changes version beyond `path_provider` becoming a direct dependency.
+
+| Package | Version | Purpose |
+|---|---|---|
+| `firebase_storage` | ^14.0.1 | file upload and download |
+| `image_picker` | ^1.2.4 | camera and gallery, through system intents (no CAMERA permission) |
+| `file_picker` | ^13.4.1 | PDF selection (Storage Access Framework, no storage permission) |
+| `flutter_image_compress` | ^2.5.1 | resize and re-encode to JPEG; converts HEIC, PNG and WebP; strips EXIF, including the photo's GPS |
+| `geolocator` | ^14.0.1 | GPS fix |
+| `open_filex` | ^5.0.0 | open a PDF in the device viewer |
+| `path_provider` | ^2.1.6 | app-private outbox and cache directories |
+
+**Contact picker: in-house, not a package.** `flutter_native_contact_picker` resolves at 0.0.12, but it is a pre-1.0 single-maintainer package. A ~60-line Kotlin `MethodChannel` gives a hard guarantee of no READ_CONTACTS permission and no transitive risk:
+- the channel is `com.nordicledger.app/contact_picker`;
+- `Intent(ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)` gives a temporary read grant on the one returned row;
+- the system picker lists **each number separately**, which covers the multiple-numbers case with no in-app chooser.
+
+**Architecture Decision:**
+
+*1. Contact picker*
+- `core/platform/contact_picker.dart`: `abstract interface class ContactPicker { Future<PickedContact?> pickPhone(); }` with `PickedContact(name, rawNumber)`. `MethodChannelContactPicker` is the implementation and `contactPickerProvider` makes it injectable, so widget tests use a fake.
+- Kotlin: `android/app/src/main/kotlin/.../ContactPickerHandler.kt`, registered in `MainActivity.configureFlutterEngine`. It uses `registerForActivityResult(ActivityResultContracts.PickContact)`, or an `ACTION_PICK` with a request code if `MainActivity` is a `FlutterFragmentActivity` (it is, for `local_auth`). It queries `Phone.NUMBER` and `Phone.DISPLAY_NAME` on the returned URI, and returns null on cancel.
+- `core/phone/indian_phone.dart`: extend `IndianPhone.toE164` (or add `fromContact`) to strip spaces, dashes, brackets and dots, and to accept `+91`, `0091`, `91` + 10 digits and `0` + 10 digits. Anything else stays invalid and surfaces the existing message.
+- `core/widgets/phone_field.dart`: an optional `onPickContact` callback renders a trailing `IconButton` (`Icons.contacts_outlined`, 48 dp, tooltip and semantics "Pick from contacts"). `borrower_form.dart` wires it: it sets `_phone.text` to the national display, and sets the name only when `_name.text.trim().isEmpty`. The existing listener runs the duplicate check.
+
+*2. Borrower location*
+- `domain/models/borrower.dart` gains `BorrowerLocation? location`.
+  - Freezed `BorrowerLocation(lat: double, lng: double, accuracyM: int, capturedAt: DateTime, capturedBy: String, capturedByName: String)`.
+  - Coordinates are rounded to 6 dp at capture. They are not money, so `double` is allowed here.
+  - The `schemaVersion` stays 1, because the field is optional and older docs read as null.
+- `core/location/location_service.dart`: an injectable `LocationService` wrapping geolocator. It returns a sealed `LocationResult` of four kinds:
+  - `fix(lat, lng, accuracyM)`;
+  - `denied`;
+  - `deniedForever`;
+  - `servicesOff`;
+  - `timeout`.
+
+  It calls `getCurrentPosition(locationSettings: AndroidSettings(accuracy: LocationAccuracy.high, timeLimit: 45s))`. GPS works offline. Accuracy over 100 m is flagged in the UI, and the domain helper is `isPoorAccuracy`.
+- **`BorrowerRepository`:**
+  - `createBorrower` / `updateBorrower` accept `BorrowerLocation? location` plus a `clearLocation` flag. The owner path's edit diff adds a "Location" change, `none → set (±12 m)` / `set → updated (±8 m)` / `set → removed`, through `ActivityBuilder.borrowerDiff`. Raw coordinates never go into activity text.
+  - New `setBorrowerLocation({cid, borrower, BorrowerLocation? location, actor})`: one `WriteBatch` holding `update({location | FieldValue.delete(), updatedAt})` plus a new `borrowerLocationSet` activity. Any member may do this, and it is the **only** borrower write a collector can make.
+- **Profile:** a `BorrowerLocationRow` widget in `borrower_profile_view.dart` shows "Saved 2 Dec · ±12 m · by Ravi", or "No location saved".
+  - **Directions** goes through `core/platform/maps_launcher.dart`: `https://www.google.com/maps/dir/?api=1&destination=<lat>,<lng>` as an external application, with fallback `geo:<lat>,<lng>?q=<lat>,<lng>`. It sits next to the existing `contact_launcher.dart`.
+  - "Set location" / "Update location" goes through `setBorrowerLocation`, for any member.
+- **Form:** `borrower_form.dart` gets a `LocationCaptureField`, a new widget showing the state, "Use my current location", Try again, Clear and "Open settings" when permanently denied.
+
+*3. Attachments: data and the offline outbox*
+- **Firestore:** `companies/{cid}/attachments/{attachmentId}`, a new top-level company collection.
+  - It is **separate from transactions**, which stay immutable.
+  - It is one flat collection, so the Reports query and the rules stay simple.
+  - Each doc carries `contractId` and `borrowerId`, so screens query by those.
+- **Storage object:** `companies/{cid}/attachments/{attachmentId}`, with no extension. The `contentType` metadata is `image/jpeg` or `application/pdf`, plus `customMetadata {cid, attachmentId}`.
+- **Write paths, all in the action's batch:**
+  - **Record Payment with attachments:** `RecordPaymentCommand` gains `List<NewAttachment> attachments` (≤ 10). Each adds one `attachments` doc op in the **primary** part of the same `ChunkedBatch` as the transaction (≤ 14 ops total). The `paymentRecorded` activity gets `meta.attachments: n`, and **no separate `attachmentAdded` entry** is written for them: one action, one activity doc, per the 9b rule. The same parameter goes on `reversePayment` for the AC "a reversal can carry its own attachments".
+  - **Add later** (payment, contract, borrower): `AttachmentRepository.addAttachments(...)` writes one batch of n attachment docs plus **one** `attachmentAdded` activity (`meta.count`, `meta.parentKind`).
+  - **Remove** (owner): one batch with `update({removed: true, removedBy, removedByName, removedAt: serverTimestamp, removeReason?})` plus `attachmentRemoved` activity.
+  - **Upload done:** the uploader updates `{status: 'uploaded', uploadedAt: serverTimestamp}`. This is not a user action, so no activity is written.
+- **Outbox (`core/sync/attachment_outbox.dart`):** a persistent local queue. It is the only code that calls `FirebaseStorage.putFile`.
+  - **Enqueue:**
+    1. The picker output is processed: images are compressed to ≤ 1600 px long edge, JPEG q80, EXIF stripped; PDFs are size-checked.
+    2. The file is copied to `getApplicationSupportDirectory()/attachment_outbox/{attachmentId}`.
+    3. An entry `{cid, attachmentId, contentType, sizeBytes, attempts, nextAttemptAt, lastError}` is appended to `attachment_outbox/manifest.json`, written atomically (temp file + rename).
+    4. Only then is the Firestore batch committed. If the copy fails, the action shows an error and nothing is written.
+  - **Triggers:** app start (after auth and the active company resolve), connectivity regained (`connectivity_plus`), `AppLifecycleState.resumed`, and right after enqueue.
+  - **Processing:**
+    - One file at a time, serialised by a lock.
+    - It first confirms the metadata doc is on the server, via `get(GetOptions(source: Source.server))` exists. That is needed because the Storage rule reads it; if the doc is not there yet, the entry is retried later.
+    - Then `putFile(file, SettableMetadata(contentType, customMetadata))`, then the status update.
+    - On success, the file **moves** to the view cache `attachment_cache/{attachmentId}`, and the manifest entry is removed.
+  - **Backoff:** 30 s → 2 min → 10 min → 30 min (cap), with `nextAttemptAt` persisted. A `permission-denied` or `unauthorized` error is retried 3 times (the rules may not have propagated). After that the entry becomes `failed`, and the UI shows "Upload failed · Retry".
+  - **Limit:** uploads run while the process is alive, in the foreground or recently backgrounded. A killed app resumes on its next launch. That satisfies "after an app restart or phone reboot" once the app is opened. **WorkManager background upload is out of scope**; a follow-up can add it.
+  - **Sign-out and account deletion:** the outbox is per uid (`attachment_outbox/{uid}/`). Signing out keeps pending files and resumes when the same uid signs in again. Account deletion warns "n files have not uploaded yet" before proceeding.
+- **Viewing:** `AttachmentFileCache.open(att)` returns the local `File`, from the outbox, the cache, or `ref.writeToFile` when online. Offline and uncached, it shows "Available when online".
+  - Images open in `AttachmentViewerScreen` (`InteractiveViewer`, pinch-zoom).
+  - PDFs open with `OpenFilex.open(path, type: 'application/pdf')`. If no viewer app is installed, a message is shown and Share is offered.
+  - Share uses `SharePlus.instance.share(ShareParams(files: [XFile(path, mimeType)]))`.
+- **Queries** (each needs a composite index):
+
+  | Screen | Query | Index |
+  |---|---|---|
+  | Contract detail and its payment rows | `attachments.where('contractId', ==).orderBy('clientCreatedAt')`, grouped client-side by `parentKind`/`parentId`, `removed` filtered client-side | (contractId ASC, clientCreatedAt ASC) |
+  | Borrower profile | `where('borrowerId', ==).where('parentKind', ==, 'borrower').orderBy('clientCreatedAt')` | (borrowerId, parentKind, clientCreatedAt) |
+  | Reports | `where('parentKind', ==, 'transaction').where('removed', ==, false)`, server-first, counted per `txId` in the domain | equality only, merged single-field indexes; no composite needed |
+
+  Reports read all transaction attachments for the company: the metadata only, about 300 bytes per doc. This is acceptable now. Scoping it by `txId`-in chunks is a later optimisation if counts grow past about 10k.
+
+*4. Security rules*
+- **`firebase/firestore.rules`:**
+  - **Borrowers:** the owner branch is unchanged, plus `validLocation(d.get('location', null))`. A new member branch:
+
+    ```
+    member(cid) && onlyChanged(['location', 'updatedAt']) && validLocation(request.resource.data.get('location', null))
+    ```
+
+    `validLocation(l)` is `l == null` or all of the following:
+    - `keys().hasOnly(['lat', 'lng', 'accuracyM', 'capturedAt', 'capturedBy', 'capturedByName'])`;
+    - lat is a number in −90..90 and lng a number in −180..180;
+    - `accuracyM` is an int ≥ 0;
+    - `capturedAt` is a timestamp;
+    - `capturedBy == request.auth.uid` **when the location changed**;
+    - `capturedByName` is a string of ≤ 80 characters.
+  - **`match /attachments/{attachmentId}`:**
+    - **read:** `member(cid)`.
+    - **create:** `member(cid)`, and the doc is valid:
+      - `parentKind` is one of `transaction`, `contract`, `borrower`;
+      - `kind` is one of `image`, `pdf`;
+      - `contentType` is one of `image/jpeg`, `application/pdf`, and matches `kind`;
+      - `sizeBytes` is an int, 1..10 485 760, and ≤ 3 145 728 for images;
+      - `fileName` has ≤ 120 characters, and `caption` is null or has ≤ 80 characters;
+      - `storagePath == 'companies/' + cid + '/attachments/' + attachmentId`;
+      - `status == 'pending'` and `removed == false`;
+      - `createdBy == auth.uid`, `createdAt == request.time`, `clientCreatedAt` is a timestamp, and `deviceId` is present.
+
+      The parent must exist **or** be created in this batch, as `exists() || existsAfter()` on `transactions/{parentId}`, `contracts/{parentId}` or `borrowers/{parentId}`. `contractId` and `borrowerId` must match the parent: `getAfter(parent).data.contractId` for a transaction; the doc id and `.borrowerId` for a contract; the id for a borrower.
+    - **update, two branches only:**
+      - the uploader marks it uploaded: `resource.data.createdBy == auth.uid`, `onlyChanged(['status', 'uploadedAt'])`, `pending → uploaded`, `uploadedAt == request.time`;
+      - an **owner** removes it: `onlyChanged(['removed', 'removedBy', 'removedByName', 'removedAt', 'removeReason'])`, `false → true`, `removedBy == auth.uid`, `removedAt == request.time`, and the reason is null or 1–200 characters.
+    - **delete:** `false`.
+  - **Activity:**
+    - `activityTypes()` adds `attachmentAdded`, `attachmentRemoved` and `borrowerLocationSet`;
+    - `anyMemberTypes()` adds `attachmentAdded` and `borrowerLocationSet`;
+    - `primaryCategory`: `attachmentAdded` / `attachmentRemoved` → `money` (second category `loans` or `borrowers` per parent), and `borrowerLocationSet` → `borrowers`;
+    - `subjectKind` is unchanged: a payment attachment uses `contract` with `meta.txId`.
+- **New `firebase/storage.rules`:**
+
+  ```
+  rules_version = '2';
+  service firebase.storage {
+    match /b/{bucket}/o {
+      function memberDoc(cid) { return /databases/(default)/documents/companies/$(cid)/members/$(request.auth.uid); }
+      function attDoc(cid, id) { return /databases/(default)/documents/companies/$(cid)/attachments/$(id); }
+      match /companies/{cid}/attachments/{id} {
+        allow read: if request.auth != null && firestore.exists(memberDoc(cid));
+        allow create: if request.auth != null && firestore.exists(memberDoc(cid))
+          && firestore.get(attDoc(cid, id)).data.createdBy == request.auth.uid
+          && firestore.get(attDoc(cid, id)).data.status == 'pending'
+          && request.resource.contentType == firestore.get(attDoc(cid, id)).data.contentType
+          && request.resource.size <= firestore.get(attDoc(cid, id)).data.sizeBytes + 1024
+          && request.resource.size <= 10 * 1024 * 1024;
+        allow update, delete: if false;
+      }
+      match /{all=**} { allow read, write: if false; }
+    }
+  }
+  ```
+
+  Cross-service reads are billed as Firestore reads, about 2 per upload and 1 per download.
+- **`firebase/firebase.json`:** add `"storage": {"rules": "storage.rules"}` and the emulator `"storage": {"port": 9199}`.
+- **`firestore.indexes.json`:** add the 2 composite indexes from §3.
+
+*5. Reports*
+- `domain/reports/report_model.dart`: `CollectionItem.attachmentCount` (int, default 0).
+- `ReportRepository` runs Q4, the transaction-attachments query, server-first with the existing cache fallback. The builder fills the counts.
+- `xlsx_report_renderer.dart` adds an **Attachments** numeric column on the itemised Collections sheet, and `pdf_report_renderer.dart` adds a narrow "📎 n" column, with a text fallback "n" if the glyph isn't in the bundled font.
+- Totals are untouched, and a test asserts it.
+
+*6. UI components (feature `attachments`, new)*
+- `features/attachments/data/attachment_repository.dart`
+- `features/attachments/application/attachment_providers.dart`:
+  - `attachmentsForContractProvider`;
+  - `attachmentsForBorrowerProvider`;
+  - `outboxStatusProvider(attachmentId)`, a stream from the outbox;
+  - `attachmentActionsProvider`.
+- `features/attachments/presentation/widgets/`:
+  - `attachment_picker_sheet.dart`: Take photo / Choose from gallery / Choose PDF, an optional caption, and the masked-Aadhaar hint when the parent is a borrower;
+  - `attachment_strip.dart`: thumbnails, PDF tiles, a "+ Add" tile and a 10-cap counter;
+  - `attachment_tile.dart`;
+  - `attachment_status_pill.dart`: Waiting to upload (amber + `cloud_upload_outlined`), Uploaded (no pill), Upload failed · Retry (terracotta + `error_outline`), and "Waiting for upload from {name}'s phone" for others' pending files;
+  - `remove_attachment_dialog.dart`;
+  - `attachment_count_badge.dart`: a paperclip and tabular count.
+- `features/attachments/presentation/screens/attachment_viewer_screen.dart`
+- **Integration points:**
+  - `record_payment_sheet.dart`: an Attachments row above the confirm footer;
+  - `payment_ledger_list.dart` / `past_payments_section.dart` `_PaymentRow`: a paperclip count and an "Attachments" action in the row's menu;
+  - `contract_detail_screen.dart` and `borrower_profile_view.dart`: an "Attachments" section with an `AttachmentStrip`;
+  - `activity_visuals.dart`: icons and labels for the 3 new types.
+- **Tokens:** all from `app_theme.dart`. Add `AppSizes.attachmentThumb = 72` if no suitable token exists, and never hard-code it.
+
+**Component Breakdown:**
+
+| Component | Responsibility | Owner (skill) | Depends On |
+|-----------|---------------|-------|------------|
+| Domain + models | `BorrowerLocation`, `Attachment` + enums, new `ActivityType`s and builder factories, phone normalisation, attachment validators, outbox backoff state machine | `kani-orchestrator:role-ui-team` | none |
+| Rules + indexes + config | `firestore.rules` delta, new `storage.rules`, `firebase.json` storage + emulator, 2 indexes, rules tests for both | `kani-orchestrator:role-database-admin` | Domain (field names) |
+| Android platform | Kotlin contact picker channel, location permissions in the manifest, merged-manifest permission audit, package adds | `kani-orchestrator:role-ui-team` | none |
+| Borrower contact + location | `ContactPicker`, `LocationService`, `MapsLauncher`, repository location writes, form field, profile row | `kani-orchestrator:role-ui-team` | Domain, Android platform, Rules |
+| Attachment data + outbox | `AttachmentRepository`, `AttachmentOutbox`, `AttachmentFileCache`, payment and reversal command integration | `kani-orchestrator:role-ui-team` | Domain, Rules |
+| Attachment UI | picker sheet, strip, viewer, status pill, remove dialog, 4 integration points, activity visuals | `kani-orchestrator:role-ui-team` | Attachment data + outbox |
+| Reports column | `attachmentCount` in the model, repository query, XLSX and PDF columns | `kani-orchestrator:role-ui-team` | Attachment data |
+| Content | privacy policy (web + in-app), checklist §8a / §4, CLAUDE.md rules | `kani-orchestrator:role-ui-team` | all |
+
+**API Contracts:** none; there is no backend. The platform channel contract:
+
+Channel: `com.nordicledger.app/contact_picker`, method `pickPhone`, no args.
+Response (success):
+```json
+{ "name": "string|null", "number": "string" }
+```
+Response (cancelled): `null`. Error codes: `no_activity` and `query_failed` (the UI shows "Couldn't read that contact. Type the number instead.").
+
+**Data Models:**
+
+Collection: `companies/{cid}/borrowers/{id}`, new optional field:
+- `location`: map | absent:
+  - `lat`: number;
+  - `lng`: number;
+  - `accuracyM`: int;
+  - `capturedAt`: timestamp;
+  - `capturedBy`: string (uid);
+  - `capturedByName`: string.
+
+Collection: `companies/{cid}/attachments/{attachmentId}` (uuid v4, client id). Freezed `Attachment`.
+
+| Field | Type | Notes |
+|---|---|---|
+| `parentKind` | string | `transaction` \| `contract` \| `borrower` |
+| `parentId` | string | tx, contract or borrower id |
+| `contractId` | string? | set for `transaction` and `contract` parents |
+| `borrowerId` | string | always |
+| `txId` | string? | `transaction` parent only; mirrors `parentId` |
+| `kind` | string | `image` \| `pdf` |
+| `contentType` | string | `image/jpeg` \| `application/pdf` |
+| `fileName` | string | ≤ 120; original PDF name, or `Photo 2026-12-02 14:05.jpg` |
+| `sizeBytes` | int | after compression |
+| `caption` | string? | ≤ 80 |
+| `storagePath` | string | `companies/{cid}/attachments/{id}` |
+| `status` | string | `pending` \| `uploaded` (the outbox-local `failed` is never stored) |
+| `uploadedAt` | timestamp? | server time |
+| `removed` | bool | soft-hide |
+| `removedBy`, `removedByName`, `removedAt`, `removeReason` | | owner remove only |
+| `createdBy`, `createdByName` | string | the `recordedBy` equivalent per CLAUDE.md |
+| `createdAt` | timestamp | serverTimestamp |
+| `clientCreatedAt` | timestamp | ordering, works offline |
+| `deviceId` | string | |
+| `schemaVersion` | int | 1 |
+
+Local (device only): `attachment_outbox/{uid}/manifest.json` plus files; `attachment_cache/{attachmentId}`.
+
+Activity: new types and their payload:
+
+| Type | Categories | Who can write | Payload |
+|---|---|---|---|
+| `attachmentAdded` | `money` + `loans` / `borrowers` | any member | `meta: {count, parentKind, txId?}`, subject contract or borrower |
+| `attachmentRemoved` | `money` + … | owner | `reason?`, `meta: {attachmentId, fileName, parentKind}` |
+| `borrowerLocationSet` | `borrowers` | any member | `changes: [{field: 'Location', before, after}]` |
+
+**Non-Functional Requirements:**
+- **Security:**
+  - Storage and Firestore rules both gate on membership.
+  - The Storage create is bound to a pending metadata doc by the same uid, with content type and size matching. There is no Storage update or delete.
+  - Clients cannot change `storagePath`.
+  - EXIF is stripped from photos.
+  - The outbox files live in app-private storage (not shared/external).
+  - Merged manifest audit: **must not contain** `READ_CONTACTS`, `CAMERA`, `READ_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`, `ACCESS_BACKGROUND_LOCATION` or `REQUEST_INSTALL_PACKAGES`. Add `tools:node="remove"` for any a plugin injects, and add a CI-able test script (`tool/check_manifest_permissions.dart`) that runs on `build/app/intermediates/merged_manifests/release/AndroidManifest.xml`.
+  - **Must contain** `ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION`.
+- **Error handling:**
+  - picker cancel → no-op;
+  - contact query failure → a snackbar asking the user to type the number;
+  - location `denied` / `deniedForever` / `servicesOff` / `timeout`, each with its own copy and action;
+  - oversize or wrong type → an inline message in the picker sheet;
+  - outbox copy failure → the action is aborted with an error;
+  - upload failure → a retry with backoff, then "Upload failed · Retry";
+  - viewing offline and uncached → "Available when online".
+  - The 10-per-item cap is enforced in the UI and repository; the rules can't count, which is accepted.
+- **Performance:**
+  - image compression runs on the plugin's native thread, so it's off the UI isolate;
+  - uploads go one at a time to spare mobile data;
+  - thumbnails are rendered with `cacheWidth: 144` from the local file;
+  - contract and borrower queries are bounded by the parent;
+  - the Reports query is metadata-only;
+  - APK growth is estimated at +3–5 MB, and the Tester records the actual figure.
+- **Batch ordering (memory):** the payment and attachment docs sit in the primary chunk of one batch. The attachment rule's `existsAfter(transaction)` reads in-batch state, so it doesn't depend on another batch landing first.
+- **Deploy order (user action, before installing the build):**
+  1. Firebase console → Storage → create the default bucket. **Done 2026-12-02, in `us-east1`, the no-cost tier.** The privacy policy states that files are stored in the US.
+  2. Deploy with `firebase deploy --only firestore:rules,firestore:indexes,storage`.
+  3. Install the build.
+
+**Assignable Tasks (next free number: 32):**
+
+| # | Task Name | Owner (skill) | Depends On |
+|---|-----------|-------|------------|
+| 32 | **Domain:**<br>- `BorrowerLocation` on `Borrower`;<br>- `Attachment` model + enums (`AttachmentParentKind`, `AttachmentKind`, `AttachmentStatus`), JSON lowercase;<br>- `ActivityType` += `attachmentAdded`, `attachmentRemoved`, `borrowerLocationSet` (category map, `anyMember`);<br>- `ActivityBuilder.attachmentAdded` / `attachmentRemoved` / `borrowerLocationSet`, and "Location" in `borrowerDiff` (no raw coordinates);<br>- `IndianPhone` contact-number normalisation (`+91`, `0091`, `91`, `0`, separators);<br>- `domain/attachments/attachment_rules.dart`: allowed types, size caps 3 MB image / 10 MB PDF, max 10 active, caption ≤ 80, file-name synthesis;<br>- `domain/attachments/outbox_backoff.dart`: next attempt and the failed-after-3-denials state.<br>Tests: 100% branch coverage on the new domain, and JSON round-trips. | `kani-orchestrator:role-ui-team` | none |
+| 33 | **Rules, config and tests:**<br>- the `firestore.rules` delta (borrower member-location branch + `validLocation`; `attachments` create/update/delete; activity types);<br>- new `storage.rules`;<br>- `firebase.json` storage + emulator 9199;<br>- 2 composite indexes.<br>Tests: `sprint10_attachments.test.js` (owner/collector/non-member × create/read/upload-mark/remove/delete; parent missing; parent created in the same batch; mismatched `contractId`/`borrowerId`; wrong `storagePath`; collector remove denied; collector location-only update allowed and collector name change denied) and `sprint10_storage.test.js` (member upload with a matching pending doc allowed; non-member, no doc, other uid's doc, wrong content type, oversize, overwrite and delete denied; member read allowed, non-member denied). Update the vitest config for the storage emulator. | `kani-orchestrator:role-database-admin` | Task 32 (field names) |
+| 34 | **Android platform + packages:**<br>- add the 7 packages from the table;<br>- `ContactPickerHandler.kt` + `MainActivity` registration;<br>- `core/platform/contact_picker.dart` (interface, channel impl, provider);<br>- manifest `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION`;<br>- `tool/check_manifest_permissions.dart` (forbidden/required lists above) run on a release build; `tools:node="remove"` for anything forbidden.<br>Verify `flutter build apk --release` and record the APK size delta. | `kani-orchestrator:role-ui-team` | none |
+| 35 | **Borrower contact + location:**<br>- `PhoneField.onPickContact`, wired in `borrower_form.dart` (name filled only if empty; duplicate check runs);<br>- `core/location/location_service.dart` (sealed results, 45 s timeout, injectable);<br>- `LocationCaptureField`;<br>- `BorrowerRepository` create/update with location + `setBorrowerLocation` (any member, own activity);<br>- `BorrowerLocationRow` on the profile with Directions through `core/platform/maps_launcher.dart`, and Set/Update for any member.<br>Widget tests at compact and expanded widths and at 1.3×: picked number fills and normalises; name not overwritten; cancel is a no-op; invalid picked number shows the error; each location result state; poor accuracy warning; collector sees Set location but no Edit borrower. Repository tests (`fake_cloud_firestore`): exactly one activity per location write, none for a no-op. | `kani-orchestrator:role-ui-team` | Tasks 32, 33, 34 |
+| 36 | **Attachment data + outbox:**<br>- `AttachmentRepository` (watch by contract / borrower, `addAttachments`, `remove`, `markUploaded`);<br>- `core/sync/attachment_outbox.dart` (atomic manifest, per-uid dir, triggers, serialised processing, server-existence precheck, backoff, failed state, `retry(id)`, `pendingCount`);<br>- `AttachmentFileCache` (outbox → cache → `writeToFile`);<br>- `ImageCompressor` wrapper (injectable);<br>- `RecordPaymentCommand.attachments` and `ReversePaymentCommand.attachments`, as ops in the primary chunk + `meta.attachments`;<br>- outbox start in bootstrap after auth/company resolve;<br>- the account-deletion pending-files warning.<br>Tests: the outbox against a fake `StorageGateway` and a fake clock (enqueue survives a "restart" by re-reading the manifest; order; backoff times; denied ×3 → failed; retry; doc-not-on-server defers); a payment with 3 attachments writes 1 tx + 3 attachment docs + 1 activity in one commit; add-later writes n docs + 1 activity; remove writes the update + 1 activity; copy failure writes nothing. | `kani-orchestrator:role-ui-team` | Tasks 32, 33 |
+| 37 | **Attachment UI:**<br>- the picker sheet (3 sources, caption, Aadhaar hint for borrowers, inline validation), strip, tile, status pill, count badge, viewer screen (pinch-zoom), PDF open through `open_filex` with a share fallback, share, owner remove dialog;<br>- integration in the Record Payment sheet (dialog/side sheet on expanded), the payment rows (count + menu action), contract detail and borrower profile;<br>- `activity_visuals.dart` for the 3 new types.<br>Widget tests at compact and expanded widths and at 1.3×: add flow per source (fakes); 10-cap disables Add; collector has no Remove; others' pending shows "Waiting for upload from {name}'s phone"; failed shows Retry; offline uncached shows "Available when online"; status never colour-only. | `kani-orchestrator:role-ui-team` | Task 36 |
+| 38 | **Reports attachment column:**<br>- `CollectionItem.attachmentCount`;<br>- `ReportRepository` Q4 (server-first, cache fallback flag shared);<br>- the builder;<br>- the XLSX "Attachments" column on the itemised sheet and the PDF column.<br>Tests: counts exclude removed; reversal items count their own attachments; totals unchanged (the PDF == XLSX == preview parity test still passes); XLSX cell is numeric. | `kani-orchestrator:role-ui-team` | Tasks 32, 36 |
+| 39 | **Content:**<br>- privacy policy (`firebase/hosting/public/privacy/index.html` + `legal_screen.dart` `privacySections`, identical headings; covers attachments in Cloud Storage, on-tap location capture, single-contact picker, retention like company records);<br>- checklist §8a: add Photos, Files and docs, Precise location; fix the "Not collected" line;<br>- checklist §4 listing copy; deploy-order note (bucket → rules → build);<br>- CLAUDE.md: "files go through `AttachmentOutbox` only; attachment metadata is written in the action's batch; transactions stay immutable".<br>The parity test must still pass. | `kani-orchestrator:role-ui-team` | Tasks 35, 37, 38 |
+| 40 | **Landscape camera cutout (added 2026-12-02).**<br>Root cause: `android/app/src/main/res/values/styles.xml` sets `android:windowLayoutInDisplayCutoutMode=shortEdges` on `LaunchTheme` only. `NormalTheme`, the theme in use after the first frame, uses the default mode, which letterboxes landscape beside the cutout.<br>- Set the mode on `NormalTheme` in every `values*` variant (`values`, `values-night`, `values-v31`, `values-night-v31`). Use `shortEdges`; if the device check still shows a strip on a long-edge cutout, use `always`.<br>- Audit the safe-area handling: `core/widgets/adaptive_scaffold.dart` (SafeArea around the rail and body, left and right insets in landscape), the adaptive sheets and dialogs, and any full-screen route. Content must use `MediaQuery.paddingOf` / `SafeArea` and never sit under the cutout.<br>- Keep the token backgrounds (`background` / `surface`) drawn into the inset area.<br>Tests: widget tests at a landscape size with `MediaQueryData(padding: EdgeInsets.only(left: 48), viewPadding: …)` for the Dashboard (compact and expanded) and the borrower list-detail. Assert the rail and first content are offset by ≥ 48 and the scaffold background fills x = 0. On a device or emulator with a cutout (Pixel 9 Pro), check both landscape rotations. | `kani-orchestrator:role-ui-team` | none |
+
 ---
 
 ## 3. Sprint Plan
@@ -1714,8 +2219,12 @@ Owner: `kani-orchestrator:role-ui-team`. Text only; no app logic.
 | 9c | 26 Activity UI: bell, unread badge, Activity screen phone + tablet, filters, pagination · 31 Edit company name, owner UI (added 2026-11-30; its write path and rules ship in 9b). User decision 2026-12-01: the company switcher must read the live company doc name, so other members see a rename after sync | `kani-orchestrator:role-ui-team` | 9b | awaiting human verification | Owner A renames the company in Settings, and both devices show the new name. With two owners on two devices, owner B records a payment and edits a borrower. Owner A's bell shows the unread count after sync. The Activity screen lists both entries under Today, with before → after for the edit. The category, date and person filters and "Load older" work. Opening the screen clears the badge. A collector sees no bell and cannot open `/activity`. The tablet shows the 40/60 split. |
 | 9d | 27 Report data + domain · 28 PDF and XLSX exporters · 29 Reports screen + share (added 2026-11-30) | `kani-orchestrator:role-ui-team` | 9 | awaiting human verification | On a device, as owner:<br>- pick This month, Last month or a custom range;<br>- the preview totals match the dashboard for the same data (new vs onboarded loans, disbursed, collections by mode net of reversals, rollovers, cancellations with reason);<br>- Export PDF and Export Excel each open the Android share sheet;<br>- the PDF shows `₹` with Indian grouping, and the .xlsx opens in Sheets with numeric rupee cells and the same totals;<br>- offline shows the "may be incomplete" banner;<br>- a collector cannot reach Reports. |
 | 9e | 30 Content: Play listing, privacy policy (hosted + in-app), checklist Data safety · 17 (closing step) Release rebuild + internal-testing upload (added 2026-11-30) | `kani-orchestrator:role-ui-team` | 9c, 9d | pending | The checklist and the privacy policy (web page and in-app Legal screen, identical headings) describe the activity log and the reports, and the Data safety table lists App activity. The rules, indexes and hosting are deployed. A signed release `.aab` that includes both features builds and is ready for the internal-testing upload. |
+| 10 | 32 Domain (location, attachments, activity types, phone normalisation, outbox backoff) · 33 Firestore + Storage rules, config, indexes, rules tests · 34 Android platform + packages (contact-picker channel, location permissions, manifest audit). Added 2026-12-02 | `kani-orchestrator:role-ui-team`, `kani-orchestrator:role-database-admin` | 9d | passed | Verifiable through automated suites and one release build, with no new UI:<br>- the domain tests pass at 100% branch coverage;<br>- the emulator rules tests show a member can create attachment metadata and upload a matching file;<br>- they also show a non-member, a mismatched content type or size, an overwrite, a delete, or a collector removal is denied;<br>- a collector can change only a borrower's location;<br>- the release APK builds, and the manifest check script passes (no READ_CONTACTS / CAMERA / media / background-location permissions; fine and coarse location present).<br>Then create the `asia-south1` bucket and deploy the Firestore rules, indexes and Storage rules. |
+| 10b | 35 Borrower contact picker + location capture, profile Location row and Directions, collector location write · 40 Landscape camera cutout (added during Sprint 10 verification). Added 2026-12-02 | `kani-orchestrator:role-ui-team` | 10 | passed | On a device, adding or editing a borrower:<br>- the contacts button opens Android's picker with no permission prompt;<br>- the picked number fills as `98450 12890` and saves as +91 E.164;<br>- a typed name is kept;<br>- cancel changes nothing;<br>- manual typing still works.<br>"Use my current location" works in airplane mode and shows ±N m. Denying permission still lets the borrower save. The profile's Directions button opens Google Maps at the point. A collector can set a location but not edit the borrower. The owner's Activity feed shows the location change, without coordinates. On a phone with a camera cutout, both landscape rotations show no blank strip, and no control sits under the cutout. |
+| 10c | 36 Attachment data + offline outbox (payment/reversal integration, file cache) · 37 Attachment UI (picker sheet, strip, viewer, status pill, remove; Record Payment, payment rows, contract, borrower). Added 2026-12-02 | `kani-orchestrator:role-ui-team` | 10 | passed | On a device in airplane mode, record a payment with a camera photo and a PDF, and add a gallery photo to the borrower and the contract:<br>- each shows "Waiting to upload";<br>- force-close the app, go online and reopen: all upload and show in the Firebase Storage console;<br>- the second device shows "Waiting for upload from {name}'s phone" until then, and the files after.<br>Then:<br>- photos zoom, PDFs open in the phone's viewer, and Share works;<br>- a 12 MB PDF is rejected, and the 11th attachment is blocked;<br>- the owner removes one, which disappears on both devices and appears in Activity;<br>- a collector sees no Remove;<br>- the tablet shows the payment dialog with attachments. |
+| 10d | 38 Reports attachment column · 39 Content: privacy policy (web + in-app), Data safety §8a, listing copy, CLAUDE.md rules. Added 2026-12-02 | `kani-orchestrator:role-ui-team` | 10c | passed | Exported Excel has an Attachments count on the itemised Collections sheet, and the PDF has a marker. Totals equal those before the feature. The privacy policy (web and Legal screen, same headings) and the checklist's Data safety table cover photos, files, precise location and the contact picker. |
 
-**Total sprints:** 9 (originally) + 7b and 7c (added 2026-11-24) + 9b, 9c, 9d and 9e (added 2026-11-30) = 15
+**Total sprints:** 9 (originally) + 7b and 7c (added 2026-11-24) + 9b, 9c, 9d and 9e (added 2026-11-30) + 10, 10b, 10c and 10d (added 2026-12-02) = 19
 
 **Testing Strategy:** per-sprint
 
@@ -1742,6 +2251,15 @@ Owner: `kani-orchestrator:role-ui-team`. Text only; no app logic.
   - **9d (Reports)** has no dependency on 9b or 9c: Task 27 reads only existing collections. It can run in parallel with 9b/9c if capacity allows; otherwise it runs after 9c.
   - **9e** pairs the content update (Task 30) with the closing release step of Task 17, because the policy wording must describe the finished features and must be live before upload.
   - **Phone Activity Stitch ID:** copy it from the Stitch canvas into the Section 2 design table before 9c starts (see Section 2 §8).
+- **Contact picker, attachments and location (added 2026-12-02).**
+  - **Naming:** eight tasks (32–39), with a cap of 3 per sprint, give four sprints: **10, 10b, 10c, 10d**.
+  - **Sprint 10 (foundation)** mirrors 7b and 9b: domain, rules and platform are all verifiable by automated suites plus a release-build manifest check. It must land first, because every later sprint writes data the new rules govern.
+    - Deploy the rules and create the bucket **before** installing the 10b build. Otherwise the borrower and attachment batches are rejected at sync.
+    - Inside 10, Task 32 lands first; Tasks 33 and 34 can then run in parallel.
+  - **10b (borrower contact + location)** is one task, so its on-device check stays focused. It doesn't depend on attachments.
+  - **10c pairs the outbox (36) with its UI (37):** the outbox has no user-visible behaviour alone, so splitting them would leave an untestable sprint. 10b and 10c both depend only on 10, so they can run in either order.
+  - **10d** holds the Reports column, which needs attachment data from 10c, plus the content update, whose wording must describe the finished behaviour.
+  - **Release:** Sprint 9e (content + Play upload) is still `pending`. The internal-testing upload should now come **after 10d**, so the first Play build carries the new Data safety declarations. Task 39 and Task 30 both edit the privacy policy and checklist, and 39 builds on 30's text.
 
 ---
 
@@ -4927,14 +5445,764 @@ Tests are in `test/features/reports/tester/s9d_reports_test.dart`. No emulator, 
 - the share-sheet file name;
 - a reversal showing as a negative amount in the Collections sheet.
 
+### Sprint 10
+**Sprint Goal:** Verifiable through automated suites and one release build, with no new UI:
+- the domain tests pass at 100% branch coverage;
+- the emulator rules tests show a member can create attachment metadata and upload a matching file;
+- they also show a non-member, a mismatched content type or size, an overwrite, a delete, or a collector removal is denied;
+- a collector can change only a borrower's location;
+- the release APK builds, and the manifest check script passes (no READ_CONTACTS / CAMERA / media / background-location permissions; fine and coarse location present).
+
+Then create the `asia-south1` bucket and deploy the Firestore rules, indexes and Storage rules.
+
+**kani-orchestrator:role-database-admin — Task 33 Rules, config and tests:**
+
+Files created/modified:
+- `firebase/firestore.rules` — borrowers: `validLocation(l, prev)` on owner create/update plus a new any-member branch `onlyChanged(['location', 'updatedAt'])`; new `match /attachments/{attachmentId}` (member read, member create with shape + parent checks, uploader pending→uploaded mark, owner soft remove, no delete); activity `activityTypes()` / `anyMemberTypes()` / `primaryCategory` extended with `attachmentAdded` (money, any member), `attachmentRemoved` (money, owner), `borrowerLocationSet` (borrowers, any member).
+- `firebase/storage.rules` — new; the design's rule text plus a `resource == null` guard on create.
+- `firebase/firebase.json` — `storage.rules` + Storage emulator on 9199.
+- `firebase/firestore.indexes.json` — attachments (contractId ASC, clientCreatedAt ASC) and (borrowerId ASC, parentKind ASC, clientCreatedAt ASC).
+- `firebase/package.json` — `npm test` now starts `--only firestore,storage`.
+- `firebase/vitest.config.js` — emulator host env for Firestore + Storage, and a note on the shared project id.
+- `firebase/test/sprint10_attachments.test.js` — 37 tests: create × role × parent kind, size/type/field limits, wrong `storagePath`, parent missing, parent in the same batch (payment + 3 attachments + activity; owner borrower + attachment), mismatched `contractId`/`borrowerId`/`txId`, read, upload mark, owner remove (collector denied), delete denied, borrower location (collector location-only allowed, name change denied, `capturedBy`, ranges), the 3 activity types.
+- `firebase/test/sprint10_storage.test.js` — 13 tests: matching pending doc upload allowed (collector image/PDF, owner), size boundary (`sizeBytes + 1 KiB`), oversize, >10 MB, wrong content type, no doc, other uid's doc, already-uploaded doc, non-member/signed-out, overwrite, other path, delete denied, member read allowed, non-member read denied.
+
+Key decisions:
+- `validLocation(l, prev)` takes the stored location: `capturedBy == auth.uid` is enforced only when `l != prev`, so an owner's name edit keeps a collector-captured location valid. Lat/lng accept int or float; `accuracyM` is a non-negative int; missing keys are denied.
+- Attachment create tolerates `uploadedAt` / `removed*` keys only when null/absent (the freezed model omits nulls; either form passes). `removedByName` is required (string ≤ 80) on remove.
+- Parent check is `exists() || existsAfter()` then `getAfter(parent)` for the id match, per the design; for a transaction parent `txId == parentId` is also required, and contract/borrower parents must not carry `txId` (borrower parents no `contractId`).
+- Storage create adds `resource == null`: the Storage emulator evaluates an overwrite as `create`, so without it the "overwrite denied" case passed through. Production behaviour is unchanged (deny either way).
+- The storage test uses project id `demo-nordic` (the emulators' `--project`), because the Storage emulator's cross-service `firestore.get` reads that project's Firestore data.
+
+Known limitations:
+- `env.clearStorage()` in `@firebase/rules-unit-testing` only deletes root-level objects; the storage test uses its own recursive clear.
+- Storage rules gate on member-doc existence only (as designed); they do not check the company's `closedAt` (a closed company has no members left, so this is moot).
+- Rules suite: 727 → 777 tests, 22 → 24 files, all passing. Not deployed.
+
+**kani-orchestrator:role-ui-team — Task 32 Domain:**
+
+Files created/modified:
+- `lib/domain/models/borrower_location.dart` (+ generated) — freezed `BorrowerLocation`; `BorrowerLocation.captured(...)` rounds lat/lng to 6 dp and accuracy up to whole metres; `roundCoordinate`, `isPoorAccuracy` (> 100 m), `accuracyLabel` (`±12 m`).
+- `lib/domain/models/borrower.dart` — optional `location` (`@JsonKey(includeIfNull: false)`: no key written when null; older docs read as null; `schemaVersion` stays 1).
+- `lib/domain/models/attachment.dart` (+ generated) — freezed `Attachment` with the Data Models fields exactly; enums `AttachmentParentKind`, `AttachmentKind`, `AttachmentStatus` (lowercase); `includeIfNull: false`; getters `isActive`, `isImage`, `isUploaded`.
+- `lib/domain/models/models.dart` — exports the two new models.
+- `lib/domain/models/activity_event.dart` — `ActivityType` += `attachmentAdded`, `attachmentRemoved` (money), `borrowerLocationSet` (borrowers); `anyMember` adds `attachmentAdded` and `borrowerLocationSet`.
+- `lib/domain/activity/activity_builder.dart` — `borrowerLocationChange` + "Location" in `borrowerDiff`; factories `borrowerLocationSet` (null on no change), `attachmentAdded`, `attachmentRemoved`; `paymentRecorded` and `paymentReversed` take `attachments` (→ `meta.attachments`, omitted when 0); summaries for the 3 types.
+- `lib/domain/activity/activity_feed.dart` — labels ("Attachment added", "Attachment removed", "Location saved"); `attachmentRemoved` uses the destructive tone.
+- `lib/features/activity/presentation/activity_visuals.dart` — icons (`attach_file`, `delete_outline`, `location_on_outlined`).
+- `lib/domain/attachments/attachment_rules.dart` — allowed input types (MIME, then extension), stored content types, caps (3145728 / 10485760, 10 active, caption 80, file name 120), `AttachmentError` enum with user-facing messages, validators, `clipAttachmentFileName` (keeps the extension), `photoFileName(istWall)`.
+- `lib/domain/attachments/outbox_backoff.dart` — `outboxBackoffDelay` (30 s → 2 min → 10 min → 30 min cap), `outboxFailureKindOf`, immutable `OutboxRetryState` (`afterFailure`, `deferred`, `retried`, `isDue`, `failed` after 3 permission errors, manifest `toJson`/`fromJson`).
+- `lib/core/phone/indian_phone.dart` — `toE164` strips whitespace (including NBSP), dashes, brackets and dots, then accepts `+91`, `0091`, `91`, `0` or no prefix + 10 digits; anything else (letters, `/`, other country codes) is null.
+- `lib/core/firebase/converters.dart` — dotted `timestampFields` (`location.capturedAt` stored as a nested `Timestamp`); `ModelCodecs.attachment` (server `createdAt`); `TypedRefs.attachments` / `attachment`.
+- `lib/core/firebase/firestore_paths.dart` — `attachments(cid)`, `attachment(cid, id)`, `attachmentStoragePath(cid, id)`.
+- Tests: `test/domain/models/sprint10_models_test.dart`, `test/core/firebase/sprint10_converters_test.dart`, `test/domain/attachments/attachment_rules_test.dart`, `test/domain/attachments/outbox_backoff_test.dart`, `test/domain/activity/activity_sprint10_test.dart`; extended `test/core/phone/indian_phone_test.dart` and `test/domain/activity/activity_builder_test.dart` (the any-member list).
+
+Key decisions:
+- Unset optional fields are omitted from both docs, not written as null. A borrower with no location has no `location` key. A create-time attachment has no `contractId`, `txId`, `caption`, `uploadedAt`, `removedBy`, `removedByName`, `removedAt` or `removeReason` key. The rules' `.get(key, null)` handles either form.
+- `attachmentRemoved` meta also carries `txId` when the parent is a transaction (4 keys), so the feed can link the payment. The design listed 3 keys.
+- `borrowerLocationSet` takes the borrower **before** the write and the new location (null = clear). It returns null when nothing changed, so a no-op writes no activity.
+- Location display strings are `none`, `set (±N m)`, `updated (±N m)` and `removed`. Re-capturing with a different `capturedAt` counts as "updated".
+- The storage helper is named `FirestorePaths.attachmentStoragePath`, not `storagePath`, to avoid an ambiguous name in the Firestore paths class.
+- Permission denials are counted in total, not consecutively, and other errors never fail an entry. `deferred()` (the doc is not on the server yet) waits for the next backoff slot without counting a failure.
+- `toE164` is now stricter: characters other than separators make the number invalid, where before every non-digit was dropped. All existing input-form tests still pass.
+
+Known limitations:
+- `BorrowerRepository` still writes through its existing paths. Task 35 must use `FieldValue.delete()` to clear a location on update. A whole-doc `set` without merge would also drop it, because the key is omitted when null.
+- flutter analyze is clean. flutter test: 1706 passed (baseline ≈ 1635). Every line and branch of the new domain files is covered.
+
+**kani-orchestrator:role-ui-team — Task 34 Android platform + packages:**
+
+Files created/modified:
+- `pubspec.yaml` / `pubspec.lock` — adds `firebase_storage ^14.0.1`, `image_picker ^1.2.4`, `file_picker ^13.4.1`, `flutter_image_compress ^2.5.1`, `geolocator ^14.0.1`, `open_filex ^5.0.0`, `path_provider ^2.1.6`, with a comment.
+- `android/app/src/main/kotlin/com/nordicledger/app/ContactPickerHandler.kt` — new; `MethodChannel` handler for `com.nordicledger.app/contact_picker` / `pickPhone`: `ACTION_PICK` on `Phone.CONTENT_URI`, queries `NUMBER` + `DISPLAY_NAME` off the UI thread, replies `{name, number}` / `null` (cancel) / `no_activity` / `query_failed`.
+- `android/app/src/main/kotlin/com/nordicledger/app/MainActivity.kt` — still a `FlutterFragmentActivity`; registers the activity-result launcher and the channel in `configureFlutterEngine`, unregisters in `cleanUpFlutterEngine`.
+- `android/app/src/main/AndroidManifest.xml` — `xmlns:tools`; `ACCESS_FINE_LOCATION` + `ACCESS_COARSE_LOCATION`; `tools:node="remove"` for `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO`.
+- `lib/core/platform/contact_picker.dart` (+ `.g.dart`) — `ContactPicker` interface, `PickedContact(name, rawNumber)`, `MethodChannelContactPicker`, `ContactPickerException` with `ContactPickerErrorCode {noActivity, queryFailed, invalidReply}`, `contactPickerProvider` (keepAlive).
+- `tool/check_manifest_permissions.dart` — new merged-manifest audit. `auditManifest(xml)`, `requestedPermissions(xml)` and `resolveManifestPath(...)` are pure and testable. Exit codes: 0 = clean, 1 = violation, 2 = no manifest found or parse error.
+- `test/core/platform/contact_picker_test.dart` — 19 tests: success, the no-args call, name null/blank/trim, cancel, `no_activity`, `query_failed`, unknown code, missing plugin, 7 malformed replies, the provider default and an override.
+- `test/tool/check_manifest_permissions_test.dart` — 20 tests: a clean manifest, each forbidden permission, `uses-permission-sdk-23`, missing location, comments and other elements ignored, custom permission names, malformed XML, path resolution.
+
+Key decisions:
+- Activity result: `registerForActivityResult(StartActivityForResult())` is a field initializer of `MainActivity`, so it is registered before STARTED (this works with `FlutterFragmentActivity`). The callback forwards to the handler. It avoids the deprecated `startActivityForResult` and request codes. Only one pick can be in flight; a second call gets `no_activity`.
+- No READ_CONTACTS. The picker's temporary URI grant covers the returned row. The merged manifest confirms no contacts permission.
+- A malformed reply (not a map, missing or blank number, non-string name) and an unknown error code map to a third code, `invalidReply`. A `MissingPluginException` (non-Android, or no engine attached) maps to `noActivity`. The UI can treat every exception as "Couldn't read that contact. Type the number instead."
+- Merged manifest path: AGP here writes `build/app/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml`, which is the default. The tool falls back to `merged_manifest/release/processReleaseMainManifest/…`, the task's `merged_manifests/release/AndroidManifest.xml` and `packaged_manifests/…/processReleaseManifestForPackage/…`. Both of the real paths pass.
+- Only `open_filex 5.0.0` injected forbidden permissions: `READ_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO` and `READ_MEDIA_AUDIO`. `WRITE_EXTERNAL_STORAGE` is removed as well, as a defensive measure. The `image_picker` and `open_filex` FileProviders stay; they need no permission. `flutter_image_compress`, `geolocator` (fine/coarse come from our manifest) and `file_picker` inject none.
+- Release build: `flutter build apk --release` succeeded with the real release keystore (`android/key.properties`). The APK went from 73,078,147 B (69.7 MiB) to 73,367,402 B (70.0 MiB), **+289 KB**. `check_manifest_permissions` on the merged release manifest reports **OK**: 12 permissions, fine and coarse location present, no forbidden permission. Before the change, the old manifest correctly failed with MISSING fine/coarse.
+
+Known limitations:
+- The Kotlin handler has no instrumented test, because the repo has no Android test harness. It needs a device check in Task 35: pick a contact, cancel, and a contact with no name.
+- If Android kills the process while the picker is open, the pending Dart future is lost. The relaunched activity ignores the result, and the user picks again. Config changes don't recreate the activity, because `configChanges` covers them.
+- flutter analyze: clean. flutter test: 1745 passed (1706 → +39).
+
+**Module Lead — Sprint 10 Review (attempt 1):**
+Date: 2026-12-02
+
+Checklist:
+- [x] Component alignment with tech design
+- [x] Interface consistency (API contracts match)
+- [x] No hardcoded secrets
+- [x] Input validation present
+- [x] Error handling at integration points
+
+**Findings:**
+- No critical issues. Tasks 32, 33 and 34 match the Section 2 addendum.
+- **Field names agree across tasks.** Task 32 omits unset optional fields, and Task 33's rules accept them as absent or null. The 4th `attachmentRemoved` meta key (`txId`) is within the 12-key cap.
+- **Deviations from the design, all accepted:**
+  - **Storage create** also requires `resource == null`, so an upload can never overwrite a file.
+  - **`validLocation(l, prev)`** enforces `capturedBy == uid` only when the location changes, so owner edits aren't blocked by a collector's earlier capture.
+  - **Tighter attachment parent checks:**
+    - `txId` must equal `parentId` for a transaction parent, and be absent otherwise;
+    - a borrower parent has no `contractId`;
+    - the removed and uploaded fields must be absent on create.
+  - **`invalidReply`** is a new Dart-side contact-picker error code.
+  - **`FirestorePaths.attachmentStoragePath`** is the helper's name.
+- **The storage rules read the attachment doc 4 times.** Firestore bills each distinct document read once per rules evaluation, so the cost is about 2 reads per upload, as designed.
+- **Accepted behaviour:** removed attachments stay readable in Storage by members. This follows from the soft-hide decision: the UI hides them.
+- **Known limitation, carried to Sprint 10b:** if the activity is recreated (rotation or process death) while the system picker is open, the Dart side gets `no_activity` and the pick is lost. Task 35's UI must map `no_activity` and `query_failed` to "Couldn't read that contact. Try again or type the number." and not crash. A tablet rotation during a pick goes on the 10b device checklist.
+- **Unrelated diffs:** the `user_settings.dart` formatter reflow and the `app_router.g.dart` hash both come from the build_runner regeneration. They are harmless.
+- **Manifest:** `open_filex` injected the READ_EXTERNAL_STORAGE and READ_MEDIA_* permissions, and they are removed with `tools:node="remove"`. The check script guards against them returning. PDFs from the app's own storage still open, because `open_filex` uses its FileProvider.
+- **APK size:** +289 KB (73.08 → 73.37 MB). Most new native code lands in 10b and 10c.
+
+**Tester — Sprint 10 Results (attempt 1):**
+Date: 2026-12-02. Commands: `flutter analyze`, `flutter test --coverage --branch-coverage`, `cd firebase && npm test` (Firestore + Storage emulators), `dart run tool/check_manifest_permissions.dart`.
+
+| # | Test Case | Type | Expected | Actual | Result |
+|---|-----------|------|----------|--------|--------|
+| 1 | T32: `flutter analyze` after the sprint (and after the tester's test additions) | happy | No issues | "No issues found!" | pass |
+| 2 | T32: full `flutter test` suite | happy | All pass | 1747 passed (1745 + 2 tester tests), 0 failed | pass |
+| 3 | T32: branch coverage (lcov BRDA) of the new and changed domain files: `attachment_rules`, `outbox_backoff`, `borrower_location`, `attachment`, `activity_builder`, `activity_feed`, `indian_phone`, `contact_picker` | edge | 100% lines and branches | 33/33, 16/16, 6/6, 5/5, 99/99, 91/91, 14/14, 20/20 branches; every line hit. `converters.dart` is 64/66, but both misses are pre-Sprint-10 code (the null-data throw and the `_readValue` `DateTime` arm); the new `_writeTimestamp` is fully covered | pass |
+| 4 | T32 (tester-added): `toE164` accepts `+91 98450 12890`, `098450 12890`, `9845012890`, `0091 98450 12890`, `0091-98450-12890`, `(984) 501-2890`, `984-501-2890`, `+91 (984) 501 2890`, tab/NBSP/newline separated → `+919845012890`, and `nationalDisplay` gives `98450 12890` | happy | All normalise | As expected | pass |
+| 5 | T32 (tester-added): landlines (`022 2345 6789`, `+91 22 2345 6789`, `044-2434 5678`), foreign (`+44 20 …`, `+971 …`, `0044 …`), toll-free `1800 …`, short `0091…`, two numbers in one string | failure | `null` (the form shows the validation error) | `null` for each | pass |
+| 6 | T33: rules suite, run 1 | happy | All pass | 765/777 passed, then "Worker exited unexpectedly" in vitest. Runs 2 and 3 were clean (777/777, then 784/784). This is a flaky harness crash, not a rules failure | pass (flake noted) |
+| 7 | T33: member creates attachment metadata and uploads a matching file (collector image and PDF, owner) | happy | Allowed | Allowed (`sprint10_attachments`, `sprint10_storage`) | pass |
+| 8 | T33: non-member or signed-out, wrong content type, oversize vs doc or > 10 MB, overwrite, delete, collector removal | failure | Denied | Denied in both Firestore and Storage | pass |
+| 9 | T33: a collector can change only the location (set, update, clear); name, archive or name + location are denied | happy/failure | As stated | As expected | pass |
+| 10 | T33 (tester-added): a collector replaces, then clears, a location an **owner** captured | edge | Allowed | Allowed | pass |
+| 11 | T33 (tester-added): with an owner location stored, a collector changing `phoneE164`, `notes`, `address`, `createdBy` or `schemaVersion` (each with `updatedAt`) | failure | Denied | Denied | pass |
+| 12 | T33 (tester-added): a collector rewrites only `location.capturedByName` on an owner's location | failure | Denied (the location changed, so `capturedBy` must be the caller) | Denied | pass |
+| 13 | T33 (tester-added): a collector sets a location on a borrower in another company | auth | Denied | Denied | pass |
+| 14 | T33 (tester-added): company closed (`closedAt` set). The collector tries a location update, an attachment create and an attachment read | edge | Denied | Denied | pass |
+| 15 | T33 (tester-added): an attachment whose `parentKind` disagrees with its `parentId` (contract kind pointing at a borrower id), or a transaction parent from another loan | failure | Denied | Denied | pass |
+| 16 | T33 (tester-added): un-remove (`removed: false`) after an owner's soft remove, by the owner or a collector | failure | Denied | Denied | pass |
+| 17 | T34: `check_manifest_permissions` on the merged release manifest (built 12:16, after the source manifest edit at 12:12) | happy | OK. Fine and coarse location present; no READ_CONTACTS, CAMERA, READ/WRITE_EXTERNAL_STORAGE, READ_MEDIA_*, or ACCESS_BACKGROUND_LOCATION | "OK: no forbidden permissions; location permissions present." 12 permissions | pass |
+| 18 | T34: release APK exists from this sprint's build | edge | `app-release.apk` present | 73,367,402 B, 12:17 today | pass |
+| 19 | T34: the check script pointed at a missing manifest | failure | Clear message, exit 2 | "No merged manifest found at …", exit 2 | pass |
+| 20 | T34: contact-picker Dart channel unit tests (cancel, `no_activity`, `query_failed`, malformed replies, missing plugin) | happy/failure | Pass | 19/19 within the full suite | pass |
+
+**Bugs Found:** none.
+
+**Observations (not Sprint 10 failures):**
+- **For Task 35 (10b):** `IndianMobileInputFormatter` keeps the first 10 digits of a raw paste that doesn't start with `91`. So `098450 12890` would become `09845 01289`, and `0091 98450 12890` would become `00919 84501`. The picker flow must set the field from `IndianPhone.nationalDisplay(toE164(raw))`, never the raw number. Otherwise the AC "`098450 12890` is accepted" fails in the UI.
+- `0` + 10 digits starting 6–9 is accepted, so an STD landline such as `080 2345 6789` (Bengaluru) passes as a mobile. A number can't be told apart from a real `80…` mobile, so this is accepted behaviour.
+- Storage rules don't check the `removed` flag. A pending file the owner removed before it synced still uploads. This is consistent with soft-hide (the file is kept).
+- The rules run can hit a vitest "Worker exited unexpectedly" crash. Rerun before treating it as a regression.
+- Tester-added tests:
+  - `test/core/phone/indian_phone_test.dart`: 1 group, 2 tests;
+  - `firebase/test/sprint10_attachments.test.js`: 1 describe block, 7 tests.
+- No production code changed.
+
+**Sprint Test Summary:** 20 passed, 0 failed. Automated totals: flutter 1747/1747, rules 784/784 (24 files), analyze clean, manifest check OK.
+
+**Human verification (2026-12-02):** approved by the user. Deployed to `microfinance-loan-mgr` at the user's request:
+- `firebase deploy --only firestore:rules,firestore:indexes,storage`;
+- `storage.rules` and `firestore.rules` compiled and released;
+- the 2 attachment indexes deployed;
+- the default bucket is in `us-east1`, created by the user.
+
+Also during verification, the user added the landscape camera-cutout request. It is Task 40 in Sprint 10b.
+
+### Sprint 10b
+**Sprint Goal:** See Section 3, row 10b: the contact picker and location on the borrower form, the profile Location row with Directions, the collector location write, and the landscape camera cutout.
+
+**kani-orchestrator:role-ui-team — Task 40 Landscape camera cutout:**
+
+Files created/modified:
+- `android/app/src/main/res/values/styles.xml`, `values-night/`, `values-v31/`, `values-night-v31/styles.xml`: `NormalTheme` now sets `android:windowLayoutInDisplayCutoutMode=shortEdges`. Before this, only `LaunchTheme` set it.
+- `lib/core/widgets/adaptive_scaffold.dart`: rail layouts wrap the rail's `SafeArea` in a `ColoredBox` with the rail surface colour, so the surface fills the left cutout strip. The content pane removes the left inset (the rail already used it), and the body gets `SafeArea(left: false, top: false, bottom: false)`, so the app bar and the `background` still paint into a right cutout while content stays clear of it. On compact, the body gets a side-only `SafeArea`.
+- `lib/features/onboarding/presentation/widgets/onboarding_layout.dart`: side insets are now applied inside the scroll area and inside the surface footer, so the footer's surface fills the full width. Top and bottom handling is unchanged.
+- `test/responsive/landscape_cutout_test.dart` (new, 7 tests): Dashboard compact landscape (560×360), Dashboard expanded phone landscape (915×412) and the Borrowers list-detail on a tablet (1280×800), each with a 48dp inset on the left and then on the right, plus a portrait check that nothing changed. They assert that the rail and first content sit at ≥ 48 from the cutout, that the shell Scaffold (`background`) spans x = 0 to the full width, that the rail surface starts at x = 0, and that the app bar does not add the left inset a second time.
+
+Key decisions:
+- Root cause confirmed: `NormalTheme`, which applies after the first frame, used the default cutout mode. That mode letterboxes landscape beside a short-edge notch on Android 9–14. `shortEdges` is enough here because phone camera cutouts sit on a short edge, which is the left or right side in landscape; `always` is only needed for long-edge cutouts, and no target device has one. targetSdk is 36: on Android 15+ the system already treats default and `shortEdges` as `always` for edge-to-edge apps. So the XML change fixes older devices, and the Flutter changes fix the strip on all devices. Before them, the rail's `SafeArea` sat outside the rail colour, so a 48dp strip showed `background` next to the white rail, and a right-side cutout put the body under the notch.
+- Portrait and the status/nav bar colours are unchanged. Every change touches only the left and right insets, which are zero in portrait.
+- Sheets and dialogs needed no change. `showAdaptiveSheet` and `AdaptiveSheetPage` already use `useSafeArea: true`, and `showDialog` / `DialogRoute` default to `useSafeArea: true`. Splash, `AuthLayout` (sign-in/MPIN), members, legal and similar screens already use `Scaffold(body: SafeArea(...))`, so the scaffold `background` already paints under the inset. The bottom bars of contract detail, create contract, rollover and reports already put `SafeArea` inside their surface `DecoratedBox`.
+
+Known limitations:
+- I did not check on a device: no emulator was running (`adb devices` was empty).
+- At 915×412 (phone landscape), the Borrowers tab's `borrower_list_pane.dart` Column overflows by 12px at the bottom. This happens with or without an inset, so the cutout change did not cause it. I left it alone because that file belongs to Task 35. The borrower cutout tests use a tablet landscape size for now.
+- `AdaptiveScaffold` assumes LTR, with the rail on the left; the app's locale is en_IN.
+
+**kani-orchestrator:role-ui-team — Task 35 Borrower contact + location:**
+
+Files created/modified:
+- `lib/core/location/location_service.dart` (+ `.g.dart`): new. It has a sealed `LocationResult` with five cases: `LocationFix(lat, lng, accuracyM)`, `LocationDenied`, `LocationDeniedForever`, `LocationServicesOff` and `LocationTimeout`. The `LocationService` interface also has `openAppSettings` and `openLocationSettings`. `GeolocatorLocationService` takes an injectable `GeolocatorPlatform` and uses `AndroidSettings(accuracy: high, timeLimit: 45 s)`, plus a 5 s Dart-side grace timeout. It never throws. `locationServiceProvider` is keepAlive.
+- `lib/core/platform/maps_launcher.dart` (+ `.g.dart`): new. `MapsLauncher.directions(lat, lng)` opens `https://www.google.com/maps/dir/?api=1&destination=lat,lng` as an external application and falls back to `geo:lat,lng?q=lat,lng`. The launch function is injectable, and `mapsLauncherProvider` provides it.
+- `lib/core/widgets/phone_field.dart`: adds `onPickContact`, a trailing 48 dp `contacts_outlined` `IconButton` with the tooltip and semantics label "Pick from contacts" and key `phone_pick_contact`. Also adds an `autovalidateMode` override.
+- `lib/features/borrowers/data/borrower_repository.dart`:
+  - `createBorrower(location:)`;
+  - `updateBorrower(location:, clearLocation:)`, which writes `location` only when it changed, uses `FieldValue.delete()` to clear it, and adds "Location" to the `borrowerEdited` diff;
+  - new `setBorrowerLocation`: one batch with `update({location | delete, updatedAt})` plus one `borrowerLocationSet` activity. Nothing is written for a no-op;
+  - `locationValue()` returns the map with a `Timestamp` `capturedAt`.
+- `lib/features/borrowers/application/borrower_providers.dart`: `BorrowerActions` gains a `location` parameter on create and update, plus `captureLocation()`, `setLocation()`, `openAppSettings()` and `openLocationSettings()`. `captureLocation()` returns `LocationCapture(result, location)` and stamps the location with the current uid and name, using `capturedAt = istInstantFromWall(clock.nowIst())`.
+- `lib/features/borrowers/presentation/location_copy.dart`: new. Holds all the location copy, the IST capture time ("Captured 7 Nov 2023, 10:00") and the profile summary ("Saved 1 Nov 2023 · ±9 m · by Kumar").
+- `lib/features/borrowers/presentation/widgets/location_capture_field.dart`: new. `LocationCaptureField` shows one of these states:
+  - Use my current location;
+  - busy;
+  - "Location captured · ±N m" with the time;
+  - the low-accuracy warning, still savable;
+  - a failure message for denied, deniedForever (+ Open settings), servicesOff (+ Open location settings) or timeout.
+
+  It also has Try again, Recapture and Clear.
+- `lib/features/borrowers/presentation/widgets/location_notice.dart`: new. An icon + text status line, so colour is never the only signal.
+- `lib/features/borrowers/presentation/widgets/borrower_location_row.dart`: new. `BorrowerLocationRow` shows the summary or "No location saved", the low-accuracy warning, **Directions**, and Set location / Update location for every member. A failed capture shows a snackbar with Open settings, Open location settings or Try again.
+- `lib/features/borrowers/presentation/widgets/borrower_form.dart`: wires the contact picker and the `LocationCaptureField`. Adds `BorrowerForm.pickedPhoneText` and `BorrowerCopy.contactUnreadable`.
+- `lib/features/borrowers/presentation/widgets/borrower_profile_view.dart`: adds the Location row under the header.
+- `lib/features/borrowers/presentation/widgets/borrower_list_pane.dart` (Task 40 follow-up): the pane is now a single `CustomScrollView`, with the header, search and chips as slivers and the rows in a `SliverList`. Empty, error and loading states use `SliverFillRemaining`. The title row is a `Wrap`. This fixes the 12 px bottom overflow at 915×412, and a 22 px horizontal title-row overflow at 1.3×.
+- Tests:
+  - `test/core/location/location_service_test.dart` (11);
+  - `test/core/platform/maps_launcher_test.dart` (4);
+  - `test/features/borrowers/borrower_location_repository_test.dart` (11, `fake_cloud_firestore`);
+  - `test/features/borrowers/borrower_contact_location_test.dart` (26 widget tests at 400/1200, and at 360/1200 × 1.3);
+  - `test/responsive/landscape_cutout_test.dart`: Borrowers at phone landscape 915×412 with left and right cutouts, and 915×412 at 1.3×.
+
+Key decisions:
+- **Picked number:**
+  - The field is set via `controller.value`, which bypasses `IndianMobileInputFormatter`. The text is `nationalDisplay(toE164(raw))` when valid.
+  - Otherwise it is the **raw number as stored** (trimmed), not the stripped digits. Raw digits could validate as a different number: `98450 12890 ext` → `9845012890`. The raw text always fails `toE164`, so the error is guaranteed.
+  - The phone field then switches to `AutovalidateMode.always`, so the error shows straight away.
+- **Contact name:** the name is clipped to `BorrowerValidators.nameMax`, and set only when the name field is empty after trimming.
+- **Picker errors:** any exception from the picker shows the snackbar "Couldn't read that contact. Try again or type the number." This covers every `ContactPickerErrorCode` and anything unexpected.
+- **Who builds the location:** the actions layer builds `BorrowerLocation`, not the widget, so `capturedBy` is always the writer's uid (a rules requirement) and the time comes from the injectable `Clock`.
+  - `capturedAt` uses `istInstantFromWall`, which doesn't depend on the device time zone.
+  - The repository's own `updatedAt` keeps its existing `nowIst().toUtc()` pattern.
+- **Location writes from each place:**
+  - **Profile Set/Update** writes through `setBorrowerLocation` and the `borrowerLocationSet` activity (any member).
+  - **The owner's form** writes the location inside the existing create or update batch. The change appears in `borrowerAdded` / `borrowerEdited` ("Location: none → set (±N m)"), so a form save is still one activity entry.
+- **Profile capture:** a fix saves immediately. If it is poor, the snackbar appends "Low accuracy (±N m). Try again for a better fix." and the row keeps a warning line. The profile has no Clear; clearing is in the owner's edit form.
+- **Failure mapping:** a platform failure that isn't a permission or services error maps to `LocationTimeout`, which shows "Couldn't get a GPS fix…". `unableToDetermine` maps to denied.
+- **List pane:** the search field and chips now scroll away with the rows rather than staying pinned. Only a single scroll view survives short landscape heights at 1.3× without fixed-extent headers.
+
+Known limitations:
+- **Device checks are still needed** (no emulator available):
+  - pick a contact, cancel, a contact with no name, and a contact with several numbers;
+  - rotate a tablet mid-pick and confirm the snackbar appears with no crash;
+  - the first location permission prompt (while-in-use), denied → deniedForever → Open settings, and GPS off → Open location settings;
+  - an indoor fix and the timeout;
+  - Directions with Google Maps installed and with it disabled (the `geo:` fallback);
+  - the collector's Set location against the deployed rules.
+- No Android 11+ `<queries>` entry was added for `geo:`/https intents. `launchUrl` with an external application works without one; only `canLaunchUrl` needs it, and it isn't used.
+- flutter analyze: clean. flutter test: 1809 passed, including Task 40's tests (baseline 1747).
+
+**Module Lead — Sprint 10b Review (attempt 1):**
+Date: 2026-12-02
+
+Checklist:
+- [x] Component alignment with tech design
+- [x] Interface consistency (API contracts match)
+- [x] No hardcoded secrets
+- [x] Input validation present
+- [x] Error handling at integration points
+
+**Findings:**
+- No critical issues.
+- **`setBorrowerLocation`** is one 2-op `WriteBatch`: the borrower `update({location | FieldValue.delete(), updatedAt})` plus the `borrowerLocationSet` activity. A no-op writes nothing. This matches the deployed member-location rule (`onlyChanged(['location', 'updatedAt'])`).
+- **Role gating:** the profile Location row's Set/Update action is shown to any member (`currentRoleProvider != null`). Edit borrower stays behind `isOwner`. Both mirror the rules.
+- **Code hygiene:** no `DateTime.now()`, hex colours or literal font sizes in the new borrower, location or platform code.
+- **Accepted decision (Task 35):** an invalid picked number fills the field with the contact's raw text, not just its digits, so that the validation error always shows. Stripping to digits could silently form a different valid-looking number.
+- **Accepted UX change (Task 35, from the Task 40 overflow finding):** the borrower list header, search box and filter chips now scroll with the rows instead of staying pinned. This fixes the 12 px overflow at 915×412 and a 22 px sideways overflow at 1.3× text. Check it on the device; if pinned search is wanted, a `SliverPersistentHeader` follow-up can restore it.
+- **Task 40:** the root cause is confirmed: the cutout mode was missing on `NormalTheme`, plus the rail SafeArea sat outside the rail colour on Android 15+. The rail and body inset handling in `adaptive_scaffold.dart` is centralised, with no per-screen `MediaQuery` maths, per CLAUDE.md.
+- **No emulator or device check yet** for either task. The device checklist goes to the human gate.
+
+**Tester — Sprint 10b Results (attempt 1):**
+Date: 2026-12-03. `flutter analyze`: clean. `flutter test`: 1811 passed, 0 failed (1809 from the team plus 2 tester tests in `test/features/borrowers/sprint10b_tester_test.dart`). No production code changed. No rules changes, so `firebase npm test` was not rerun; the existing `sprint10_attachments.test.js` borrower-location cases already cover owner create/full update with a location, a collector location-only update, and capturedBy = caller. **Device checks were not possible:** `adb devices` listed no device or emulator.
+
+| # | Test Case | Type | Expected | Actual | Result |
+|---|-----------|------|----------|--------|--------|
+| 1 | Task 35: the contacts button in the phone field (≥ 48 dp, tooltip/semantics "Pick from contacts") fills `098450 12890` as `98450 12890`, fills an empty name, runs the duplicate warning, and saves as `+919123456780` (400 and 1200 wide) | happy | Fill, normalise, warn, save as E.164 | As expected (`borrower_contact_location_test`) | pass |
+| 2 | Task 35: picked forms `+91 98450 12890`, `098450 12890`, `9845012890`, `0091-98450-12890`, `98450-12890` | edge | All give `98450 12890` | As expected (`pickedPhoneText` test; the input formatter is bypassed) | pass |
+| 3 | Task 35: a typed name is not overwritten; cancel is a no-op; an invalid picked number (`+44 …`) fills the field and shows the validation error | edge | Name kept, field unchanged on cancel, error shown | As expected | pass |
+| 4 | Task 35: every picker error code (`no_activity`, `query_failed`, invalid reply) | failure | "Couldn't read that contact…" snackbar, no crash, field empty | As expected | pass |
+| 5 | Task 35: no READ_CONTACTS, CAMERA, storage or background-location permission in the merged release manifest (`dart run tool/check_manifest_permissions.dart`) | edge | Clean; FINE/COARSE location present | "OK: no forbidden permissions; location permissions present." | pass |
+| 6 | Task 35: `LocationService` maps a fix (high accuracy, 45 s limit), denied → ask once, deniedForever, services off (no prompt), and platform errors/hang → timeout; it never throws | happy/failure | Sealed results, no throw | As expected (`location_service_test`, 11 tests) | pass |
+| 7 | Task 35: form capture shows "Location captured · ±N m" plus the capture time and saves with the borrower; > 100 m warns but still saves (100 m is not poor, 101 m is); each failure shows its message (deniedForever → Open settings, services off → Open location settings); Clear in edit removes it | happy/edge/failure | As per the ACs | As expected (widget and model tests) | pass |
+| 8 | Task 35: the profile Location row shows "No location saved" with Set location; Directions opens `google.com/maps/dir/?api=1&destination=lat,lng` externally and falls back to `geo:` | happy/failure | As per the ACs | As expected (`maps_launcher_test`, profile widget tests) | pass |
+| 9 | Task 35: a collector sees Set location but no Edit borrower; `setBorrowerLocation` is one batch with exactly one `borrowerLocationSet` entry; nothing is written for a no-op | happy/edge | Location-only write; one activity entry | As expected (repository tests, rules tests `sprint10_attachments`) | pass |
+| 10 | Tester: an owner form edit after a Firestore round trip, where the stored location was captured by a collector and the form passes the loaded location back | edge | No Location change, `capturedBy` stays the collector (deployed rule `l == prev`), activity has only Name | As expected | pass |
+| 11 | Tester: `borrowerLocationSet` (set, replace, clear) and `borrowerEdited` with a location have no raw coordinates in the feed summary or the stored JSON | edge | Only "none → set (±12 m)", "updated (±150 m)", "removed" | As expected | pass |
+| 12 | Task 35: 1.3× text scale at 360 and 1200 wide on the form states and the profile row; borrower list at 915×412 (single `CustomScrollView`) | edge | No overflow | As expected | pass |
+| 13 | Task 40: `NormalTheme` sets `windowLayoutInDisplayCutoutMode=shortEdges` in `values`, `values-night`, `values-v31` and `values-night-v31` | happy | Present in all 4 | Present in all 4 | pass |
+| 14 | Task 40: left and right 48 dp cutout at 560×360, 915×412 and 1280×800 (Dashboard and Borrowers list-detail) | edge | Rail and content offset ≥ 48; scaffold background spans from x = 0; app bar not double-inset | As expected (`landscape_cutout_test`) | pass |
+| 15 | Task 40: portrait without insets | failure (regression) | Unchanged | Unchanged | pass |
+| 16 | On-device checklist (picker with no permission prompt, airplane-mode GPS, Maps, collector against the deployed rules, both landscape rotations on a cutout phone, tablet rotation mid-pick) | happy | Verified on a device | **Not run:** no device or emulator attached. Carried to the human gate. | n/a |
+
+**Bugs Found:** None.
+
+**Sprint Test Summary:** 15 passed, 0 failed (plus 1 device checklist not run, carried to the human gate). The full suite has 1811 tests and 0 failures.
+
+**Human verification (2026-12-03):** the user approved Sprint 10b.
+
+### Sprint 10c
+**Sprint Goal:** See Section 3, row 10c: attachments on payments (while recording and later), contracts and borrowers. Files go through the offline upload outbox. Also: viewer, share, owner remove, and others' "Waiting for upload" state.
+
+**kani-orchestrator:role-ui-team — Task 36 Attachment data + outbox:**
+
+Files created/modified:
+- `lib/core/sync/attachment_outbox.dart` (new): `AttachmentOutbox`, the per-uid persistent upload queue. It has an atomic manifest (temp file + rename), `enqueueAll` / `discard` / `retry` / `wake` / `kick` / `process`, serialised processing, the server-existence precheck, backoff with an armed timer, the failed state, and `items` / `changes` / `statusOf` / `pendingCount` / `localFile`. The file also holds the `StorageGateway` interface, `StorageGatewayException`, `RemoteAttachmentState`, `OutboxFile`, `OutboxEntry`, `OutboxPhase` and `OutboxItemStatus`.
+- `lib/domain/attachments/prepared_attachment.dart` (new, pure Dart): `AttachmentSource`, `PickedAttachmentFile` (picker output) and `PreparedAttachment` (validated and processed, with a client uuid that becomes the doc id and Storage name; `withCaption`).
+- `lib/features/attachments/data/attachment_repository.dart` (new):
+  - `AttachmentParent.transaction/contract/borrower`;
+  - `watchForContract` / `watchForBorrower` (active only, ordered by `clientCreatedAt`);
+  - static `buildDoc` / `validateFiles`, and `docOp`;
+  - `addAttachments` (n docs + 1 `attachmentAdded`, one batch);
+  - `remove` (owner; the update + 1 `attachmentRemoved`, one batch);
+  - `markUploaded`, `remoteState`.
+- `lib/features/attachments/data/firebase_storage_gateway.dart` (new): `FirebaseStorageGateway`, which runs `putFile` with `SettableMetadata(contentType, customMetadata {cid, attachmentId})`, `getMetadata` as the existence check, `writeToFile`, and maps Firebase codes to `StorageGatewayException`.
+- `lib/features/attachments/data/image_compressor.dart` (new): the injectable `ImageCompressor`, its `FlutterImageCompressor` implementation (JPEG q80, EXIF stripped, long edge ≤ 1600 px) and the `shortEdgeTarget` helper.
+- `lib/features/attachments/data/attachment_preparer.dart` (new): `AttachmentPreparer.prepare` checks the type, compresses photos into a staging dir, checks the size cap, the 10 cap and the caption, and names photos `Photo yyyy-MM-dd HH:mm.jpg`. Errors are `ValidationFailure`s carrying inline copy. `discard` deletes the staging files.
+- `lib/features/attachments/data/attachment_file_cache.dart` (new): `AttachmentFileCache` with `localFile` and `open`. `open` looks in the outbox, then `attachment_cache/{id}`, then downloads with `writeToFile` (via `.part` + rename). It returns `AttachmentFileReady(file)` or `AttachmentFileMissing(notUploadedYet | offline)`.
+- `lib/features/attachments/application/attachment_commit.dart` (new): `commitWithAttachments`. It enqueues first (copy + manifest), then commits. A copy failure writes nothing; a commit failure discards the queued files. On success it deletes the staging copies and kicks the outbox.
+- `lib/features/attachments/application/attachment_providers.dart` (new): the providers, `AttachmentActions`, `AttachmentOutboxRunner` (the triggers), `attachmentsByParent`, `runWithAttachments` and `pendingUploadsWarning`.
+- `lib/features/payments/data/payment_repository.dart`:
+  - `RecordPaymentCommand.attachments` and `ReversePaymentCommand.attachments` (`List<PreparedAttachment>`, ≤ 10);
+  - one doc op per file in the **primary** chunk;
+  - `meta.attachments` on `paymentRecorded` / `paymentReversed`.
+- `lib/features/payments/application/payment_providers.dart`: `PaymentActions.record` / `reverse` take `attachments` and run through `runWithAttachments`.
+- `lib/app.dart`: listens to `attachmentOutboxRunnerProvider`. That starts the outbox once the uid and the active company resolve, and re-runs it on connectivity regained and on `AppLifecycleState.resumed`.
+- `lib/features/settings/presentation/screens/delete_account_screen.dart`: a "n files have not uploaded yet" warning card (`delete_pending_uploads`, amber tint, icon and label). It is a warning only, and deletion stays possible.
+- Tests:
+  - `test/core/sync/attachment_outbox_test.dart` (19 tests) and `outbox_test_support.dart` (fake `StorageGateway`, fake timer);
+  - `test/features/attachments/attachment_write_paths_test.dart` (15);
+  - `test/features/attachments/attachment_files_test.dart` (13);
+  - `test/features/attachments/outbox_runner_test.dart` (1);
+  - 2 new cases in `test/features/settings/delete_account_test.dart`.
+
+Key decisions:
+- **The core/data split keeps CLAUDE.md's rule:** the outbox in `core/sync` touches only `dart:io` and the `StorageGateway` interface. All Firebase calls, Storage and the Firestore status update / server get, live in `features/attachments/data`.
+- **Two steps: prepare, then enqueue.** `prepare` (compress and validate, at pick time) gives the picker sheet inline errors without touching the outbox, so cancelling the sheet leaves no queued orphans. The outbox copy happens in `commitWithAttachments`, right before the batch. That is the order the design specifies: copy, then manifest, then commit.
+- **The "right after enqueue" trigger fires after the commit call returns**, not between copy and commit. The doc is then at least in the local queue, which saves a guaranteed 30 s deferral.
+- **Server precheck states:**
+  - `pending` → upload;
+  - `uploaded` → finish without uploading;
+  - `localOnly` (still in the offline queue) or `absent` → deferred (not a failure; counters kept);
+  - `absent` for longer than `orphanAfter` (1 h) → dropped with its file. That covers an app killed between the copy and the commit, or a rejected batch.
+- **Storage refuses overwrites,** so after a successful `putFile` the entry persists `fileUploaded: true`, and a retry only re-runs the status update. If a crash lost that flag, a permission-denied upload is checked with `objectExists` and then treated as uploaded.
+- **Backoff uses `OutboxRetryState`** (Sprint 10). A single timer is armed for the earliest `nextAttemptAt`. `wake()` (connectivity regained) makes backed-off, non-failed entries due at once and keeps the counters. A queued file whose bytes are lost becomes failed with `lastError: file-missing`.
+- **`AttachmentRepository.remove` rejects non-owners** with `PermissionDeniedFailure`. This mirrors the rules.
+- **`createdByName` / `removedByName` are clipped to 80** and the reason is trimmed (≤ 200). Optional fields are omitted, never null, through the model's `includeIfNull: false` and the null-aware map entry for `removeReason`.
+- **Provider errors don't surface:** `attachmentDirsProvider`, `attachmentOutboxProvider` and `attachmentFileCacheProvider` use `retry: noRetry`. In widget tests without `path_provider`, the outbox resolves to an error, the runner stays idle and `pendingUploadCount` is 0.
+
+**API for Task 37** (`features/attachments/application/attachment_providers.dart`, which re-exports the types it needs):
+- `attachmentActionsProvider` → `AttachmentActions`:
+  - `Future<PreparedAttachment> prepare(PickedAttachmentFile file, {String? caption, int activeCount = 0})`. Throws `ValidationFailure`; show its `.message` inline.
+  - `Future<void> discardPrepared(Iterable<PreparedAttachment>)`. Call it when the sheet is cancelled.
+  - `Future<WriteOutcome> add({required AttachmentParent parent, required List<PreparedAttachment> files, required int activeCount})`. This is the add-later path.
+  - `Future<WriteOutcome> remove({required Attachment attachment, Contract? contract, Borrower? borrower, String? reason})`. Owner only.
+  - `Future<void> retry(String attachmentId)`.
+  - `Future<AttachmentFileResult> open(Attachment)`. The result is `AttachmentFileReady(file)` or `AttachmentFileMissing(reason)`.
+  - `Future<File?> localFile(Attachment)`, for thumbnails.
+  - `static int remainingSlots(Iterable<Attachment>)`.
+- `paymentActionsProvider.record(..., attachments: List<PreparedAttachment>)` and `.reverse(..., attachments: ...)`.
+- `AttachmentParent.transaction(txId:, contract:)`, `.contract(contract)` and `.borrower(borrower)`.
+- Streams:
+  - `attachmentsForContractProvider(contractId)`: the contract's and its payments' active attachments. Group them with `attachmentsByParent(list)[txId]` for the payment rows.
+  - `attachmentsForBorrowerProvider(borrowerId)`.
+- `outboxStatusProvider(attachmentId)` → `OutboxItemStatus?`:
+  - null means not queued on this phone, so use `Attachment.status` / `createdByName` for the "Waiting for upload from {name}'s phone" state;
+  - `.phase` is `waiting`, `uploading` or `failed`;
+  - `.isRetrying` and `.nextAttemptAt` are also available.
+- `pendingUploadCountProvider` and `outboxItemsProvider`.
+- Test seams: override `attachmentDirsProvider`, `storageGatewayProvider` and `imageCompressorProvider`. The fakes are in `test/core/sync/outbox_test_support.dart` and `test/features/attachments/attachment_files_test.dart`.
+
+Known limitations:
+- Uploads run only while the process is alive, per the design. There is no WorkManager.
+- If `markUploaded` times out (20 s) it is treated as done: the update stays in Firestore's queue. If the server later rejects it, the doc stays `pending` while the file exists in Storage. This is unlikely, because the same uid created the doc.
+- A deferral (doc not on the server yet) always waits 30 s, because `OutboxRetryState.deferred` keeps the attempt count. Each check costs one server read while that state lasts.
+- `FlutterImageCompressor` was not exercised on a device in this task. It needs a check on an Android phone with HEIC, PNG and large camera photos. The second pass only runs when the first leaves the long edge over 1600.
+- Shared files are named by attachment id with no extension, as in the design. Task 37 may need to copy the file to a temp name ending in `.jpg` or `.pdf` before sharing, so receiving apps recognise the type.
+
+**kani-orchestrator:role-ui-team — Task 37 Attachment UI:**
+
+Files created/modified:
+- `lib/features/attachments/data/attachment_source_picker.dart` (new) — `AttachmentSourcePicker` interface + `SystemAttachmentSourcePicker` (`image_picker` `ImageSource.camera` / `.gallery`; `FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['pdf'])`, a content-URI pick is copied to a temp file).
+- `lib/features/attachments/data/attachment_launcher.dart` (new) — `AttachmentLauncher` + `SystemAttachmentLauncher`: copies the extension-less cached/outbox file to `{temp}/attachment_share/{id}/{fileName}` (`shareFileName` forces `.jpg`/`.pdf`, strips path characters), then `OpenFilex.open(type: 'application/pdf')` or `SharePlus.share(XFile(mimeType))`. Copies older than 1 h are purged on the next open/share.
+- `lib/features/attachments/application/attachment_providers.dart` (+ `.g.dart`) — `attachmentSourcePickerProvider`, `attachmentLauncherProvider` (test seams) and `attachmentThumbFileProvider(attachment)` (local file for thumbnails, re-checked when the outbox state changes).
+- `lib/features/attachments/presentation/attachment_copy.dart` (new) — all copy (incl. the exact Aadhaar hint, "Waiting for upload from {name}'s phone", "Available when online"), `formatFileSize`, the tile meta line "240 KB · Ravi · 2 Dec 2026, 14:05" (IST).
+- `lib/features/attachments/presentation/attachment_flows.dart` (new) — `addAttachmentTo` (picker → `actions.add` → snackbar), `openAttachment` (photo → viewer; PDF → PDF app, else snackbar with a Share action; missing → "Available when online" / "Waiting for upload from …"), `shareAttachment`.
+- `lib/features/attachments/presentation/widgets/attachment_picker_sheet.dart` (new) — `showAttachmentPickerSheet` via `showAdaptiveSheet` (bottom sheet / dialog ≤ 560): 3 sources, picked-file row, caption with inline ≤ 80 check, Aadhaar hint on borrower parents, `ValidationFailure.message` inline, cancel/dismiss discards the prepared file.
+- `lib/features/attachments/presentation/widgets/attachment_strip.dart` (new) — section title, tabular "n of 10", "+ Add" (disabled at 10 with "Limit reached: 10 files here."), tiles in a card.
+- `lib/features/attachments/presentation/widgets/attachment_tile.dart` (new) — 72 dp thumbnail (`cacheWidth: 144`) or PDF tile, name, caption, meta, status pill, menu Open / Share / Remove (owner only).
+- `lib/features/attachments/presentation/widgets/attachment_status_pill.dart` (new) — `attachmentUploadView` + pill: Waiting to upload / retrying / Uploading (amber `upcoming` + `cloud_upload_outlined`), Upload failed · Retry (terracotta `overdue` + `error_outline`, ≥ 48 dp tap target → `retry`), others' pending (neutral + `hourglass_empty`), uploaded = none.
+- `lib/features/attachments/presentation/widgets/attachment_count_badge.dart` (new) — paperclip + tabular count, semantics "3 attachments".
+- `lib/features/attachments/presentation/widgets/remove_attachment_dialog.dart` (new) — confirmation, optional reason (≤ 200), terracotta Remove, inline error.
+- `lib/features/attachments/presentation/widgets/pending_attachments_field.dart` (new) — files picked before a payment/reversal is saved: rows with Remove (discards), "Add attachment", counter.
+- `lib/features/attachments/presentation/widgets/payment_attachments_sheet.dart` (new) — a payment's attachments (adaptive sheet), plus the reversal's when reversed.
+- `lib/features/attachments/presentation/screens/attachment_viewer_screen.dart` (new) — full-screen `InteractiveViewer` (max 5×), Share, Remove (owner), caption + meta; `SafeArea` keeps content out of the cutout while the dark backdrop fills it.
+- `lib/features/payments/presentation/screens/record_payment_sheet.dart` — Attachments field above the confirm footer; files go to `record(attachments:)`; discarded on abandon. Hidden while "Settle for less" (waiver close) is on.
+- `lib/features/payments/presentation/widgets/reverse_payment_dialog.dart` — the reversal can carry its own files (`reverse(attachments:)`); content now scrolls.
+- `lib/features/payments/presentation/widgets/payment_ledger_list.dart` — payment rows: count badge under the amount (payment + its reversal) and a row menu "Attachments (n)".
+- `lib/features/contracts/presentation/screens/contract_detail_screen.dart` — watches `attachmentsForContractProvider`, feeds the ledger, opens the payment sheet, adds a loan "Attachments" strip (summary pane on expanded, end of list on compact).
+- `lib/features/borrowers/presentation/widgets/borrower_profile_view.dart` — "Attachments" strip at the end of the profile (`attachmentsForBorrowerProvider`).
+- `lib/core/theme/app_theme.dart` — tokens `AppColors.viewerBackdrop` / `onViewerBackdrop`, `AppSizes.attachmentThumb = 72`, `attachmentThumbCacheWidth = 144`, `viewerMaxScale = 5`.
+- `lib/core/widgets/status_pill.dart` — optional `maxLines` (default 1) so long attachment statuses wrap in narrow tiles.
+- Tests: `test/features/attachments/attachment_ui_test.dart` (42 tests); `test/features/payments/payment_widget_harness.dart` gains `extraOverrides` and `textScale`.
+
+Key decisions:
+- **Tiles are rows, not bare thumbnails.** The AC asks for file name, size, who and when beside each thumbnail, plus Share/Remove; a 72 dp thumbnail with a text column and a ≥ 48 dp menu meets that and stays readable at 1.3×. The "strip" is a vertical list in a card.
+- **Viewer is an imperative full-screen route** (`Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(fullscreenDialog: true))`, as `activity_screen.dart` already does), not a go_router path: it needs the opened `File` and can be opened from inside the Record Payment / payment sheets, and there is no attachment-by-id provider to rebuild it from a URL. No `app_router.dart` change.
+- **Others' pending vs own pending**: when the file is not in this phone's outbox and the doc is `pending`, the user's own file shows "Waiting to upload" (the queue may still be loading, or it is on their other phone); someone else's shows "Waiting for upload from {name}'s phone" (neutral + hourglass, so it is not mistaken for this phone's queue).
+- **One file per picker visit**; the payment sheet collects several by reopening it (counter + 10 cap). Add-later writes one batch per pick.
+- **Payment rows only** (TxType.payment) get the menu and badge; the badge counts the payment's and its reversal's files. Waivers, disbursements and settlements get none.
+- `past_payments_section.dart` `_PaymentRow` was not changed: it lists onboarding *draft* rows that are not saved transactions yet, so there is nothing to attach to. The saved payment rows are in `payment_ledger_list.dart`.
+- `activity_visuals.dart` was already done in Sprint 10 (icons `attach_file`, `delete_outline`, `location_on_outlined`; labels "Attachment added", "Attachment removed", "Location saved"); verified by a test, unchanged.
+- PDF tile placeholder uses navy on `primarySubtle` (not terracotta) so a PDF is never read as an error.
+
+Known limitations:
+- On device, check: camera and gallery intents (no CAMERA permission prompt), the PDF picker (SAF) on Android 13+, opening a PDF with and without a PDF app (the open_filex FileProvider must accept the `cache/attachment_share` path), the share sheet showing the right file name/type in WhatsApp/Gmail, pinch-zoom on a real photo, and the viewer in both landscape rotations on a cutout phone.
+- A waiver close ("Settle for less") cannot carry attachments (`closeWithWaiver` takes none); the field is hidden and files can be added to the payment afterwards from the ledger. Files picked before turning the waiver on are discarded when the sheet closes.
+- Thumbnails show only for files on this phone (added here, uploaded from here, or opened once); others' photos show a placeholder until opened, by design (no background download).
+
+**Module Lead — Sprint 10c Review (attempt 1):**
+Date: 2026-12-03
+
+Checklist:
+- [x] Component alignment with tech design
+- [x] Interface consistency (API contracts match)
+- [x] No hardcoded secrets
+- [x] Input validation present
+- [x] Error handling at integration points
+
+**Findings:**
+- No critical issues.
+- **Task 37 uses Task 36's API as documented:**
+  - `attachmentActionsProvider`;
+  - `paymentActionsProvider.record/reverse(attachments:)`;
+  - `attachmentsForContractProvider` / `attachmentsForBorrowerProvider`;
+  - `outboxStatusProvider`.
+- **Owner-only remove is enforced at three layers:** the UI (strip and viewer via `currentRoleProvider`), the repository (`actor.role != Role.owner` throws), and the deployed rules.
+- **Code hygiene:** no hex colours or literal font sizes. New tokens were added for the thumbnail, decode width, viewer backdrop and max zoom. The only `DateTime.now` is the injectable default in `SystemAttachmentLauncher`. It is used for the temp-copy age cut-off in the data layer, not for a civil date, so it is accepted under CLAUDE.md (domain and UI are clean).
+- **Opening PDFs:** `open_filex`'s FileProvider declares `cache-path` / `files-path`, so temp copies under the cache dir open. The device check is still required.
+- **Accepted decisions:**
+  - the viewer is a plain full-screen route, not a go_router path;
+  - attachments are hidden while "Settle for less" (the waiver close) is on, because the waiver flow can't carry them;
+  - `past_payments_section.dart` is untouched (onboarding drafts);
+  - outbox orphans are dropped after 1 h;
+  - the `fileUploaded` flag prevents a double upload against the no-overwrite Storage rule.
+- **Residual risk (Task 36):** if the "uploaded" status update times out (20 s), it is treated as done. A doc could stay `pending` while the file is in Storage. This is low risk, because the same uid wrote the doc. Others would keep seeing "Waiting for upload" for it, so it is noted for the full regression.
+- **Not yet run on a device:** image compression (HEIC, PNG, large camera files), PDF picking and opening, the share targets, pinch-zoom, and the viewer in landscape. These go to the human gate.
+
+**Tester — Sprint 10c Results (attempt 1):**
+Date: 2026-12-03. Runs: `flutter analyze` clean; `flutter test` 1903 passed, 0 failed; `cd firebase && npm test` 25 files, 797 passed (includes the new `firebase/test/tester_s10c.test.js`, 13 tests). No Android device or emulator was attached (`adb devices` empty), so the device checks in the Section 3 row were **not possible** and stay with the human gate. No production code was changed.
+
+Method for the rules gap: a throwaway Dart test (deleted afterwards) dumped the exact maps that `PaymentRepository` / `AttachmentRepository` write via `fake_cloud_firestore`: the payment + attachments batch, the reversal + attachment batch, add-later for each parent kind, `markUploaded` and owner `remove`. `tester_s10c.test.js` replays those shapes, with optional keys absent and server-time fields as `serverTimestamp()`, against the deployed `firestore.rules` and `storage.rules`.
+
+| # | Test Case | Type | Expected | Actual | Result |
+|---|-----------|------|----------|--------|--------|
+| 1 | T36: collector Record Payment + 2 attachments (captioned JPEG, uncaptioned PDF), exact app shapes: tx + contract `increment` + 2 docs + 1 `paymentRecorded` with `meta.attachments: 2` in one batch | happy | rules allow; no separate `attachmentAdded` | allowed; the dump shows 1 activity doc and the tx has no attachment keys (`attachment_write_paths_test` agrees) | pass |
+| 2 | T36: optional fields absent on create | edge | `caption`, `uploadedAt`, `removed*` and (per parent kind) `contractId` / `txId` absent, not null | the dumped docs have none of these keys; the borrower doc has no `contractId` or `txId`, and the contract doc has no `txId` | pass |
+| 3 | T36: `txId` / `contractId` presence per parent kind vs the rules | edge | tx: `txId == parentId` and `contractId`; contract: `contractId == parentId`, no `txId`; borrower: neither. Mismatches are denied | app shapes allowed for all 3 kinds (add-later by a collector, with `attachmentAdded` meta); a contract parent with `txId`, a borrower parent with `contractId`, or a tx parent without `txId` are denied | pass |
+| 4 | T36: 10-cap | edge | payment + 10 files (13 ops) commits; an 11th, or add-later past 10, is rejected client-side with nothing written | 10-file batch allowed by the rules; `RecordPaymentCommand` > 10 and `addAttachments(activeCount: 9, 2 files)` throw `ValidationFailure` with no batch sent; the picker and strip disable Add at 10 ("Limit reached: 10 files here.") | pass |
+| 5 | T36: caption ≤ 80 | failure | 81 characters rejected inline and by the rules; 80 accepted | the preparer and `validateFiles` reject 81; a rules batch with an 81-character caption fails as a whole, and one with 80 succeeds; the widget test shows the inline flag | pass |
+| 6 | T36: size caps after compression | failure | PDF > 10 MB and image > 3 MB after compression are rejected; exactly at the cap is allowed | `AttachmentPreparer` checks the compressed size (and deletes the staging file); the rules deny metadata at 3 145 729 B for an image and 10 485 761 B for a PDF, and allow exactly 3 145 728 / 10 485 760 | pass |
+| 7 | T36: copy failure writes nothing; a commit failure drops the queued files | failure | no batch; a clear message | `commitWithAttachments` turns `OutboxCopyException` into `ValidationFailure`, and the commit never runs (tests: "a copy failure writes nothing", "a rejected commit drops the queued files again", outbox "a copy failure queues nothing") | pass |
+| 8 | T36: owner reversal carries its own attachment (`paymentReversed` `meta.attachments: 1`); a collector reversal with an attachment | happy/failure | owner allowed; collector denied | owner allowed; collector denied | pass |
+| 9 | T36: `markUploaded` exact map `{status:'uploaded', uploadedAt: serverTimestamp}` | happy | the creator (collector) is allowed once; the owner on the collector's file and a second mark are denied | as expected | pass |
+| 10 | T36: owner remove exact map (+ `removeReason` only when non-blank) + `attachmentRemoved` activity (reason, meta attachmentId/fileName/parentKind) | happy/auth | owner allowed with or without a reason; collector denied; a second remove denied; the repository refuses a collector first | as expected (rules and `attachment_write_paths_test`) | pass |
+| 11 | T36: outbox server-existence precheck + no-overwrite Storage | edge | an upload before the doc is on the server is denied; doc → upload → mark works; a re-upload, while still pending (the lost `fileUploaded` case) or after the mark, is denied; another member cannot upload someone else's file | all as expected against the Storage emulator. The outbox defers `absent` / `localOnly` without counting a failure, drops `absent` after 1 h, and treats permission-denied + `objectExists` as already uploaded (outbox tests) | pass |
+| 12 | T37: picker sources + borrower Aadhaar hint | happy | camera, gallery and PDF each attach; the borrower picker shows the exact masked-Aadhaar sentence; no CAMERA or storage permission | widget tests per source at compact and expanded widths; the hint string matches the AC verbatim; the manifest strips READ/WRITE_EXTERNAL_STORAGE and READ_MEDIA_*, and declares no CAMERA | pass |
+| 13 | T37: status pills (Waiting to upload / Uploading / retrying / Upload failed · Retry / others' "Waiting for upload from {name}'s phone" / "Available when online") | edge | colour + icon + label for each; Retry ≥ 48 dp; no overflow at 1.3× | covered by `attachment_ui_test` (every state maps to a view; 1.3× phone test; Retry calls `retry`) | pass |
+| 14 | T37: collector has no Remove; owner remove dialog with an optional reason | auth | Remove hidden for the collector (tile and viewer); owner confirms | widget tests pass; the repository and rules also refuse a collector | pass |
+| 15 | T37: Record Payment sheet / reversal dialog / ledger badge / contract and borrower strips at compact + expanded and 1.3× | happy | the files ride in `record(attachments:)`; the paperclip count shows on payment rows; the strips render; the tablet shows a dialog | widget tests pass (ledger rows, borrower profile, payment sheet at 1.3×) | pass |
+| 16 | T37: PDF open with no viewer app → Share offered; offline uncached → "Available when online" | failure | a message with a Share action; no crash | widget tests pass (with fakes). The real `open_filex`, share targets, compression and pinch-zoom are **not device-verified**, because no device was attached | pass (fake) |
+
+**Bugs Found:** none.
+
+Notes for the human gate / full regression:
+- Every check in the Section 3 row still needs a device run: airplane-mode record, force-close and reopen, the second device's "Waiting for upload", the 12 MB PDF on a real picker, HEIC/PNG compression, the PDF viewer, the share sheet, and the tablet dialog.
+- The rules accept an explicit `null` for optional keys (`get(f, null)`). The app never writes null, so this is not a bug.
+- Residual risk carried from the Module Lead review: the 20 s `markUploaded` timeout is treated as done.
+
+**Sprint Test Summary:** 16 passed, 0 failed (plus 13 new rules tests in `firebase/test/tester_s10c.test.js`, all passing).
+
+**Human verification (2026-12-03):** the user approved Sprint 10c.
+
+### Sprint 10d
+**Sprint Goal:** See Section 3, row 10d: an Attachments count in the Excel Collections sheet and a marker in the PDF, with totals unchanged. Also the privacy policy (web and in-app), Data safety §8a and the listing copy, covering photos, files, precise location and the contact picker. The policy must say that files are stored in the US (us-east1).
+
+**kani-orchestrator:role-ui-team — Task 38 Reports attachment column:**
+
+Files created/modified:
+- `lib/domain/reports/report_model.dart` — `ReportData.transactionAttachments` (Q4 rows), `CollectionItem.attachmentCount` and `DayTotal.attachmentCount` (both default 0).
+- `lib/domain/reports/report_builder.dart` — `countTransactionAttachments()` (per `txId`, skips removed, non-transaction parents and duplicate ids); each itemised payment/reversal gets its own tx's count; day totals sum them. Money totals untouched.
+- `lib/features/reports/data/report_repository.dart` — Q4 `attachments.where(parentKind == 'transaction').where(removed == false)` runs in parallel with Q1–Q3 inside `fetch`, so it shares the server-first / cache fallback and the `complete: false` ("may be incomplete") flag.
+- `lib/features/reports/data/xlsx_report_renderer.dart` — numeric "Attachments" column (I) on the itemised Collections sheet.
+- `lib/features/reports/data/pdf_report_renderer.dart` — narrow numeric "Files" column on the "Collections by day" table (count per day, total = all items' files).
+- Tests: `test/domain/reports/report_builder_test.dart` (4 new: excludes removed/duplicates/contract parents, reversal counts its own, day sums, totals unchanged), `test/features/reports/report_repository_test.dart` (Q4 scoping + offline carries Q4), `xlsx_report_renderer_test.dart` (column I numeric and equals the model), `pdf_report_renderer_test.dart` (no bundled PDF font has U+1F4CE), fixtures `txAttachment()` + attachments added to `report_sample.dart` so the PDF == XLSX == preview parity tests run with attachments present.
+
+Key decisions:
+- The PDF has no itemised payments table (only by-mode and by-day), so the column sits on "Collections by day" rather than adding a new long table.
+- No paperclip glyph: Inter/PJS static PDF fonts lack U+1F4CE (asserted by a test), so the PDF header is "Files" with a plain number; no tofu.
+- Builder also filters `removed`/parentKind defensively, even though Q4 already filters, so a cached stale row can never inflate a count.
+
+Known limitations:
+- Q4 reads every active transaction attachment of the company (about 300 bytes each), not just the range's; chunked `txId in` scoping is the noted later optimisation.
+- The in-app Reports preview does not show attachment counts (not in scope).
+
+**kani-orchestrator:role-ui-team — Task 39 Content:**
+
+Files created/modified:
+- `firebase/hosting/public/privacy/index.html` — new sections "Attachments (photos and documents)", "Borrower location", "Contacts"; storage regions (Firestore asia-south1, files in Cloud Storage us-east1); retention and account-deletion wording for attachments; "Last updated: 3 December 2026".
+- `lib/features/settings/presentation/screens/legal_screen.dart` — `privacySections` rewritten so its 15 headings equal the hosted page's `<h2>`s in order; new `privacyLastUpdated` constant shown as "Last updated 3 December 2026" (tabular, textSecondary) at the top of the in-app privacy page only.
+- `test/features/settings/privacy_parity_test.dart` — NEW parity test (Task 30 never landed, so there was none): headings == `<h2>`s, same last-updated date, both copies state asia-south1, us-east1, Cloud Storage, "Use my current location", no contact-book reading, masked Aadhaar.
+- `firebase/hosting/public/delete-account/index.html` — "What is kept" adds attached files and saved locations (with the adder's name); notes un-uploaded files never reach the company (the app warns); date updated.
+- `docs/play-publishing-checklist.md` — §4 listing bullets (receipts and documents; borrower directions) + screenshot guidance; §5 date/parity note; §8 IARC location note; §8a Photos, Files and docs, Precise location rows, Phone number contact-picker note, encryption/storage lines, fixed "Not collected" line; §9 deploy order (bucket → rules+storage → hosting → build); §10 rules step now covers Storage rules.
+- `CLAUDE.md` — Firestore & offline rules: AttachmentOutbox/StorageGateway only, metadata in the action's batch, soft-remove, transactions immutable, storage.rules deployed with Firestore rules.
+
+Key decisions:
+- Aligned the in-app headings to the richer hosted page (15 sections) rather than trimming the page; the in-app "Deleting your account" section was folded into "Your rights and choices".
+- No permission claims beyond the manifest: the app holds only location (fine+coarse) and notification permissions; photos, files and contacts come via system pickers, which the policy says. §8a tells the owner to also tick Approximate location if the Console asks (coarse is declared).
+- Did not claim queued files are wiped on account deletion (not verified); the copy says they never reach the company and that the app warns first.
+
+Known limitations:
+- Hosting is not redeployed (per instructions); §9 step 3 tracks it.
+- Task 30's other item (the ActivityWriter rule in CLAUDE.md) was not part of this task and is still not in CLAUDE.md.
+
+**Module Lead — Sprint 10d Review (attempt 1):**
+Date: 2026-12-03
+
+Checklist:
+- [x] Component alignment with tech design
+- [x] Interface consistency (API contracts match)
+- [x] No hardcoded secrets
+- [x] Input validation present
+- [x] Error handling at integration points
+
+**Findings:**
+- No critical issues.
+- **Task 38:**
+  - Q4 runs inside `fetch()` beside Q1–Q3, so it shares the server-first read and cache fallback, and the "may be incomplete" flag is preserved.
+  - Counts exclude removed files and non-transaction parents.
+  - Money totals are unchanged: the parity tests now run with attachments present.
+  - The PDF shows the count in a "Files" column on "Collections by day", because the PDF has no itemised table. This deviation is accepted.
+  - The bundled fonts have no paperclip glyph (a test covers this), so the PDF shows plain numbers and no tofu box.
+- **Task 39:**
+  - **Privacy wording checked against the shipped behaviour:**
+    - us-east1 for files and asia-south1 for everything else;
+    - on-tap, while-in-use location only;
+    - no contact-book read, with the single-contact picker;
+    - masked-Aadhaar guidance;
+    - soft-remove retention.
+  - The `privacySections` headings were aligned to the hosted page, and the delete-account page was updated (accepted scope extension).
+  - **CLAUDE.md** has 4 attachment bullets that match the design.
+  - **Parity test:** it was planned in Task 30 but never shipped, and now exists as `test/features/settings/privacy_parity_test.dart`.
+- **Open items (not 10d defects):**
+  - Redeploy hosting (privacy + delete-account pages) before submitting the Data safety form.
+  - Task 30's `ActivityWriter` CLAUDE.md rule is still missing (Sprint 9e scope).
+  - If the Play Console asks, declare Approximate location too, because the manifest requests coarse location alongside fine.
+
+**Tester — Sprint 10d Results (attempt 1):**
+Date: 2026-12-03. `flutter analyze`: no issues. `flutter test`: 1913 passed, 0 failed. No production code or content changed by the Tester; nothing deployed or committed.
+
+| # | Test Case | Type | Expected | Actual | Result |
+|---|-----------|------|----------|--------|--------|
+| 1 | XLSX Collections sheet has an "Attachments" column per itemised payment/reversal | happy | Column I header "Attachments", numeric cell = `CollectionItem.attachmentCount` | `xlsx_report_renderer.dart` writes `_n(i.attachmentCount)` (`XlsxCell.number`) in column I; renderer test asserts numeric and equal to model | pass |
+| 2 | Removed, duplicate and non-transaction attachments are not counted | edge | Only active `parentKind == transaction` rows, each id once | `countTransactionAttachments` skips `removed`, non-transaction parents and repeated ids; Q4 also filters `removed == false`. Create rule requires `removed == false` and the model always serialises it, so the equality query matches every active doc | pass |
+| 3 | A reversal counts its own attachments, not the original payment's | edge | Reversal item count keyed by the reversal's own tx id | `_addCash` looks up `attachmentsByTx[t.id]` for both kinds; builder test covers it | pass |
+| 4 | Q4 offline / server failure | failure | Falls back to cache with Q1–Q3, keeps `complete: false`; permission-denied rethrown | `load()` catches `FirebaseException`, re-runs `fetch` (incl. Q4) on `Source.cache`, carries `transactionAttachments`, sets `complete: false`; repository test covers it | pass |
+| 5 | PDF shows a marker/count without tofu | happy | Readable count column, no missing-glyph box | "Files" text header + plain integers on "Collections by day" (PDF has no itemised table, accepted deviation); test asserts bundled fonts lack U+1F4CE so no glyph is used | pass |
+| 6 | Report totals unchanged with attachments present | happy | PDF == XLSX == preview money totals | Counts never touch money accumulators; parity tests now run on `report_sample.dart` with attachments and pass; PDF "Files" total = sum of item counts = sum of day counts | pass |
+| 7 | Hosted privacy page and in-app `privacySections` have identical headings and date | happy | Same 15 headings in order; same "last updated" | 15 `<h2>`s == 15 `heading`s in order (verified manually and by `privacy_parity_test.dart`); both "3 December 2026" | pass |
+| 8 | Storage regions stated accurately | happy | Files in Cloud Storage us-east1 (US); Firestore incl. attachment metadata asia-south1 | Both copies say so in "Where it is stored"; checklist §8a matches; matches Gate 1 superseded answer | pass |
+| 9 | Location claims match code | edge | Captured only on tap, while-in-use, never background | Only `captureLocation()` callers are the "Use my current location" field and profile "Set location" row (taps); permission requested lazily in `location_service.dart`; merged manifest has FINE+COARSE, no `ACCESS_BACKGROUND_LOCATION` | pass |
+| 10 | Contact picker claims match code; no READ_CONTACTS | failure | System picker for one contact; merged manifest has no READ_CONTACTS | `ContactPickerHandler.kt` uses `ACTION_PICK` on `Phone.CONTENT_URI` (reads only the picked row's number + display name); `gradlew :app:processReleaseManifest` UP-TO-DATE, `dart run tool/check_manifest_permissions.dart` → "OK: no forbidden permissions" (no READ_CONTACTS, CAMERA, storage/media) | pass |
+| 11 | "Re-encoding removes embedded GPS" claim | edge | EXIF not kept | `FlutterImageCompressor` calls `compressAndGetFile` without `keepExif` (default false) | pass |
+| 12 | Masked Aadhaar, soft-remove retention, account-deletion wording | happy | Accurate against shipped behaviour | Both copies carry masked-Aadhaar guidance; removal "hides, file not deleted" matches soft-remove (`removed: true` update, no delete); delete-account page's "app warns you" matches `_PendingUploadsWarning` in `delete_account_screen.dart` | pass |
+| 13 | Checklist §8a rows and "Not collected" line | happy | Photos, Files and docs, Precise location (collected, not shared, required, App functionality); "Not collected" no longer lists location/photos/files | All three rows present under the "collected, not shared, required, App functionality" header; Approximate-location note; "Not collected" now lists contacts (picker note), videos, etc., without location/photos/files | pass |
+| 14 | §4 listing copy: bookkeeping positioning, attachments + directions, no banned mock-error phrases | edge | Mentions receipts/documents and directions; none of the CLAUDE.md banned phrases | New bullets "Receipts and documents" and "Borrower directions" present; positioning unchanged. Scan for accruals/SQLite/UPI Verified/UTR/auto-mandate/crypto/hash/borrower SMS: none. Only hit is the pre-existing (HEAD) disclaimer "does not … check credit scores", a denial, not a feature claim | pass |
+| 15 | `flutter analyze` | happy | Clean | "No issues found!" | pass |
+| 16 | `flutter test` | happy | All pass | 1913 passed, 0 failed | pass |
+
+**Bugs Found:** none.
+
+Observations (not defects):
+- Test 14: the full description's "does not … check credit scores" (pre-existing) uses the words §4 itself tells authors to avoid ("credit"). Consider trimming to "does not lend money or move money" before submission if Play review is strict.
+- The merged release manifest was audited via a Gradle `processReleaseManifest` run that was UP-TO-DATE (no plugin manifest changes since 2026-12-02); a full `flutter build apk --release` was not run.
+
+**Sprint Test Summary:** 16 passed, 0 failed.
+
 ## 5. Final Review & Full Regression
 > Filled by: Module Lead (combined review) + Tester (full feature regression)
 
-_Pending..._
+_Base run (Sprints 1–9e): pending. Sprint 9e (content + Play upload) has not run yet._
+
+### 2026-12-02 feature: contact picker, attachments, borrower location (Sprints 10–10d)
+
+**Module Lead — Combined Review:**
+Date: 2026-12-03
+Sprints reviewed: 4 (10, 10b, 10c, 10d)
+Sprints skipped: none
+
+**Cross-Sprint Integration Checklist:**
+- [x] Interfaces between dependent sprints match as designed
+- [x] Non-functional requirements (security/error handling/performance) hold across the full feature
+- [x] No gaps left by skipped sprints, or gaps are explicitly acceptable
+
+**Findings:**
+- **10 → 10b:** borrower writes match the deployed member-location rule (`onlyChanged(['location', 'updatedAt'])`, `capturedBy` only on change, omitted rather than null). The 10b tester replayed an owner edit after a collector's capture and it held. `borrowerLocationSet` is an any-member activity type in both the domain and the rules.
+- **10 → 10c:** the 10c tester replayed the exact maps the repository and outbox write against the deployed rule set: payment + attachments, reversal, add-later, markUploaded, owner remove, the no-overwrite Storage create. All were allowed or denied as designed, so there is no drift between `attachment.dart` / `ModelCodecs` and `firestore.rules` / `storage.rules`.
+- **10c → 10d:** Report Q4 filters on `parentKind == 'transaction'` and `removed == false`, which are the same field names and enum values the 10c repository writes. Counts key on `txId`, which 10c sets equal to `parentId` for transaction parents, and the rules enforce it.
+- **10b → 10c (shared UI):** the attachment viewer respects the landscape cutout insets from Task 40. The `adaptive_scaffold.dart` rail and body inset logic is not duplicated per screen.
+- **Activity feed across sprints:**
+  - the 3 new types have labels, icons and tones (Sprint 10), and are written by 10b and 10c;
+  - payments carry `meta.attachments` instead of a second entry, so the rule of one activity per action holds;
+  - collectors may create `attachmentAdded` and `borrowerLocationSet` but still cannot read the feed.
+- **Non-functional requirements across the whole feature:**
+  - **Security:** both Storage and Firestore check membership. Attachments are soft-remove only, there are no deletes, and the Storage rules deny overwrites.
+  - **Permissions:** the merged release manifest was re-checked after every package-adding sprint (10, and again in 10b and 10d). It contains no READ_CONTACTS, CAMERA, media/storage or background-location permission. Photo EXIF/GPS is stripped.
+  - **Error handling:** picker, location, outbox (backoff → failed → Retry) and viewer (offline, no PDF app) failures each have a user-facing state.
+  - **Performance:** uploads run one at a time on compressed images. Report Q4 reads all active transaction attachments (metadata only), which is accepted for now; scope by `txId` later if counts pass ~10k.
+- **Accepted residual risks (carry into Section 6 "What to Watch"):**
+  1. Uploads run only while the app process is alive; there is no WorkManager background upload.
+  2. If the "uploaded" status update times out after the file landed, a doc can stay `pending`, and others would see "Waiting for upload".
+  3. A phone lost or wiped before syncing loses its queued files.
+  4. Image compression (HEIC, PNG, large camera photos), `open_filex` share/open paths and both landscape rotations were verified only by the human gates, not by automated device tests.
+  5. Storage files are in us-east1 while Firestore is in asia-south1. This is disclosed in the privacy policy.
+- **Release dependencies:** before submitting the Data safety form, redeploy hosting so the new privacy and delete-account pages go live. The Play internal upload (Sprint 9e) should ship a build that contains Sprints 10–10d. Sprint 9e's own CLAUDE.md `ActivityWriter` rule is still outstanding.
+
+**Tester — Full Feature Regression:**
+Date: 2026-12-03. Fresh runs:
+- `flutter analyze`: no issues.
+- `flutter test`: **1913 passed**, 0 failed.
+- `cd firebase && npm test`: **797 passed** (25 files), 0 failed.
+- `dart run tool/check_manifest_permissions.dart`: OK.
+
+Each row cites the automated evidence. Rows marked *human gate* are device behaviours confirmed only through the user's sprint verification approvals (10b, 10c, 10d); no emulator was attached to the automated runs.
+
+| # | Test Case | Type | Expected | Actual | Result |
+|---|-----------|------|----------|--------|--------|
+| 1 | Contact picker: button in the phone field opens the system picker; picked `098450 12890` fills as `98450 12890` and saves as `+919845012890` | happy | Fill, normalise, E.164 | `borrower_contact_location_test`, `indian_phone_test` | pass |
+| 2 | Contact picker: every accepted form (`+91`, `0091`, `0`, separators, NBSP/tab) normalises; the formatter is bypassed for picked values | edge | Same national number | `pickedPhoneText` + tester normalisation cases | pass |
+| 3 | Contact picker: an invalid pick (foreign/landline/toll-free) shows the raw text plus the validation error; cancel is a no-op; channel errors show the snackbar and don't crash | failure | Error shown, nothing saved | Widget tests for each error code | pass |
+| 4 | Contact picker: a typed name is not overwritten; an empty name is filled; the duplicate-phone warning fires for picked numbers | edge | As stated | Widget tests | pass |
+| 5 | No READ_CONTACTS / CAMERA / storage / media / background-location permission in the merged release manifest; fine and coarse present | validation | Clean | Manifest check OK; `open_filex` injections removed with `tools:node="remove"` | pass |
+| 6 | Location capture: a fix shows "±N m" plus the time; > 100 m warns but saves; 100 m is not poor | happy/edge | As stated | `location_service_test` (11), widget tests | pass |
+| 7 | Location failures: denied, permanently denied (Open settings), services off (Open location settings), 45 s timeout; the borrower can always be saved without a location | failure | Plain message plus action, never throws | Sealed `LocationResult` tests and widget states | pass |
+| 8 | Profile Location row: "No location saved" plus Set; Directions → `google.com/maps/dir/?api=1&destination=lat,lng` externally, with fallback `geo:` | happy/failure | As stated | `maps_launcher_test`, profile widget tests | pass |
+| 9 | A collector sets, replaces or clears a location: location-only write allowed; name, phone, notes, archive or another company denied | auth | Rules enforce | `sprint10_attachments` + tester rules cases | pass |
+| 10 | Location activity: one `borrowerLocationSet` or `borrowerEdited` entry in the same batch; none for a no-op; no raw coordinates anywhere | integration | As stated | Repository tests (`fake_cloud_firestore`) + 10b tester JSON check | pass |
+| 11 | **Cross-sprint:** an owner edit after a collector's capture keeps `capturedBy`, and the deployed rule `l == prev` holds | integration | Allowed, no location change | 10b tester case 10 | pass |
+| 12 | Attachments: record payment with photo + PDF → 1 tx + n attachment docs + 1 `paymentRecorded` (`meta.attachments: n`) in one commit; no `attachmentAdded` | happy/integration | As stated | `tester_s10c.test.js` exact-map replay against the deployed rules + Dart batch tests | pass |
+| 13 | Attachments: add-later (payment, contract, borrower) → n docs + 1 `attachmentAdded`; a reversal carries its own attachments | happy | As stated | Repository tests + rules replay | pass |
+| 14 | Attachment shape: optional fields absent (not null); `txId`/`contractId` per parent kind; `storagePath` exact | validation | Accepted by rules; mismatches denied | Rules tests (parent mismatch, wrong path) | pass |
+| 15 | Limits: 10 active per item (the 11th blocked, with the reason shown); caption ≤ 80; PDF ≤ 10 MB; image ≤ 3 MB after compression; disallowed types rejected | edge/failure | Inline message; rules deny oversize | Preparer, UI and rules tests | pass |
+| 16 | Offline outbox: the manifest survives a restart; uploads one at a time; backoff 30 s → 2 m → 10 m → 30 m; denied ×3 → failed → Retry; a doc not yet on the server defers without counting as a failure | failure/edge | As stated | `attachment_outbox` tests (fake gateway and clock) | pass |
+| 17 | A copy failure writes nothing; a commit failure drops the queued files; orphans are cleaned after 1 h | failure | No partial state | Commit tests | pass |
+| 18 | **Cross-sprint:** the outbox runner starts only with a signed-in uid **and** an active company; it restarts on company switch; it is per uid (sign-out keeps files; another user gets their own outbox) | integration | As stated | Code trace of `attachmentOutboxRunner` / `attachmentOutbox` providers (`app.dart` listens) + outbox tests | pass |
+| 19 | Storage: a member uploads a matching file; non-member, overwrite, delete, wrong type and oversize are denied; a member reads, a non-member is denied | auth | Rules enforce | `sprint10_storage` + `tester_s10c` | pass |
+| 20 | Status: Waiting to upload / Uploading / Upload failed · Retry / others' "Waiting for upload from {name}'s phone" / "Available when online"; never colour-only | happy/validation | Icon plus label | Attachment UI tests | pass |
+| 21 | Viewer: pinch-zoom; PDF opens in the device viewer, or Share is offered when none exists; Share uses a `.jpg`/`.pdf` temp name | happy/failure | As stated | Widget tests with launcher fakes; real device: *human gate* 10c | pass |
+| 22 | Remove: owner only (UI + repository + rules); soft-remove plus `attachmentRemoved` with the optional reason; un-remove denied; collector denied | auth | As stated | UI, repository and rules tests | pass |
+| 23 | Borrower attachment picker shows exactly "For Aadhaar, upload only the masked Aadhaar (first 8 digits hidden)." | happy | Exact text | Widget test | pass |
+| 24 | Reports: the XLSX itemised Collections sheet has a numeric Attachments column; removed files excluded; a reversal counts only its own | happy/edge | As stated | Builder and XLSX tests | pass |
+| 25 | Reports: the PDF "Files" column shows plain numbers (no paperclip glyph in the bundled fonts, so no tofu); PDF == XLSX == preview totals unchanged with attachments present | edge/integration | As stated | Font-glyph test + parity tests on the sample with attachments | pass |
+| 26 | Reports Q4 falls back to cache offline and keeps "may be incomplete" | failure | Flag set | Repository test | pass |
+| 27 | Privacy (hosted + in-app): identical headings; same "Last updated"; states us-east1 files / asia-south1 Firestore, on-tap location, single-contact picker, masked Aadhaar, soft-remove retention | validation | Accurate and in parity | `privacy_parity_test` (new) | pass |
+| 28 | Checklist §8a: Photos, Files and docs, Precise location added; "Not collected" corrected; §4 listing has no banned or credit wording (trimmed 2026-12-03 at the user's request) | validation | As stated | Manual review | pass |
+| 29 | Landscape cutout: `NormalTheme` `shortEdges` in all 4 `values*`; rail colour fills x = 0; content offset ≥ 48 for left and right cutouts at phone and tablet sizes; portrait unchanged | happy/edge | As stated | `landscape_cutout_test`; real device: *human gate* 10b | pass |
+| 30 | Layouts survive 1.3× text: borrower form/profile, the borrower list at 915×412, attachment strip, Record Payment | edge | No overflow | Widget tests at 1.3× | pass |
+| 31 | Image compression on real HEIC, PNG and large camera files; PDF picker on Android 13+; share to WhatsApp/Gmail; GPS in airplane mode; tablet rotation mid-pick | integration | Works on a device | Not automatable here: *human gate* approvals for 10b and 10c only | not run (human-gated) |
+
+**Bugs Found:** none.
+
+**Test Summary:**
+- Total tests: 31 regression cases (backed by 1913 Flutter + 797 rules automated tests).
+- Passed: 30.
+- Failed: 0.
+- Not run: 1. Row 31 is device-only and relies on the human sprint gates.
+- Acceptance criteria coverage: every acceptance-criteria group in the 2026-12-02 addendum is covered: contact picker, location, attachments adding / viewing-sharing-removing, Aadhaar guidance, reports, content and compliance, the quality bar, and landscape cutout. That is 9 of 9 groups.
 
 ---
 
 ## 6. Project Update
 > Filled by: Business Analyst (final pass)
 
-_Pending..._
+_Base run (Sprints 1–9e): pending. Sprint 9e has not run, so the run header stays **In Progress**._
+
+### 2026-12-02 feature: contact picker, attachments, borrower location (Sprints 10–10d)
+
+**Delivery Summary:**
+- **Phone numbers from contacts.** Staff can fill a borrower's phone number from the phone's contacts with one tap. Android's own picker opens, and the app never reads the address book. Typing the number by hand still works.
+- **Borrower location.** Staff can save a borrower's location while standing at the house. This works without internet and shows how accurate the fix is. Anyone in the company can later tap **Directions** to open Google Maps there. Collectors can set a location but cannot otherwise edit the borrower.
+- **Attachments.** Receipt photos, gallery images and PDFs can be attached to a payment when recording it or later, to a reversal, to a loan and to a borrower.
+  - Files attached offline wait on the phone and upload automatically once the phone is online, even after the app is closed and reopened.
+  - Other members see "Waiting for upload from {name}'s phone" until then.
+  - Files can be viewed (with zoom), opened in the phone's PDF app, and shared.
+  - Only owners can remove an attachment. The file is kept, and the removal is logged in Recent activity.
+  - Borrower documents show a reminder to upload only masked Aadhaar.
+- **Reports.** The Excel export shows how many files each payment has, and the PDF shows a daily count. Report totals are unchanged.
+- **Landscape.** Phones with a camera notch no longer show a blank strip in landscape, and buttons stay clear of the notch.
+- **Policy and Play.** The privacy policy (website and in-app), the Play Data safety plan and the store listing now describe these features. That includes the fact that files are stored in the US and all other data in India.
+
+**Acceptance Criteria Status:**
+- [x] **Contact picker:**
+  - system picker with no contacts permission;
+  - +91 normalisation;
+  - one number from a contact with several;
+  - invalid number shows the error;
+  - name filled only if empty;
+  - duplicate warning;
+  - cancel changes nothing;
+  - manual entry unchanged.
+- [x] **Location:**
+  - while-in-use permission and capture offline with ±N m;
+  - accuracy over 100 m warns;
+  - each denied state handled, and saving without a location always works;
+  - stored fields;
+  - profile row with Directions;
+  - collector location-only write enforced by the rules;
+  - one activity entry without coordinates.
+- [x] **Attachments, adding:**
+  - four places (payment while recording, payment later, borrower, contract) and three sources;
+  - compression;
+  - size, type, 10-per-item and caption limits;
+  - offline outbox with restart survival;
+  - others' waiting state;
+  - payment never blocked, and the transaction stays immutable;
+  - one activity entry per action;
+  - membership enforced in the Firestore and Storage rules.
+- [x] **Attachments, viewing, sharing and removing:**
+  - paperclip counts and sections;
+  - zoom viewer and PDF in the device viewer;
+  - offline cache, with "Available when online" when the file isn't on the phone;
+  - share;
+  - owner soft-remove with an activity entry, collectors denied;
+  - a reversal keeps its own attachments.
+- [x] **Masked-Aadhaar hint** on borrower attachments.
+- [x] **Reports:** Excel Attachments column and PDF marker, with totals unchanged. The PDF count is on "Collections by day", because the PDF has no per-payment table.
+- [x] **Content:**
+  - privacy policy (web and in-app, with a parity test);
+  - Data safety §8a (Photos, Files and docs, Precise location);
+  - listing copy. The "credit" wording was also trimmed at the user's request.
+- [x] **Quality bar:** compact and expanded layouts, 1.3× text, status labels with icons, tabular figures, analyze clean, domain tests at 100% branch coverage, rules tests for every path × role.
+- [x] **Landscape camera cutout** (added during Sprint 10 verification).
+- [ ] *Not fully proven by automation:* real-device behaviour (image compression of HEIC and large photos, share targets, GPS in airplane mode, both landscape rotations). The user covered these at the 10b and 10c sprint gates; no automated device run exists.
+
+**Deviations from Original Requirements:**
+- **Storage region:** the bucket is in **us-east1** (the user's choice, for the no-cost tier), not asia-south1 as approved at Gate 1. Files live in the US, and the policy says so.
+- **Landscape cutout** was added mid-run as Task 40, inside Sprint 10b.
+- **Activity entries:** a payment recorded or reversed with files carries the file count on its existing activity entry instead of a separate "attachment added" entry, which keeps one activity entry per action.
+- **PDF report:** the attachment count appears per day ("Files" column), not per payment.
+- **Borrower list:** the header, search box and chips now scroll with the list instead of staying pinned. This fixed overflows in phone landscape and at 1.3× text.
+- **Uploads only while the app is running:** no background upload. A closed app resumes on its next launch.
+- **Extra scope delivered:** a privacy parity test (planned in Task 30 but never shipped) and an updated delete-account web page.
+- **Sprints skipped:** none.
+
+**What to Watch:**
+- **Before submitting Play Data safety:** redeploy hosting so the new privacy and delete-account pages go live. Declare Approximate location too if the Console asks.
+- **Release order:** the Play internal upload (Sprint 9e) should ship a build that includes Sprints 10–10d. Sprint 9e's CLAUDE.md `ActivityWriter` rule is still outstanding.
+- **Lost files:** files on a phone that is lost, wiped or signed out for good before syncing are lost. The account-deletion screen warns about this.
+- **Stuck status:** if the "uploaded" status write times out after the file landed, other members could keep seeing "Waiting for upload" for that file.
+- **Report cost:** Report Q4 reads every active payment attachment in the company. Narrow it by payment if a company passes about 10,000 attachments.
+- **Storage cost:** watch Storage usage against the free 5 GB tier in us-east1.
+- **Pinned search:** if users miss the pinned search on the Borrowers list, restore it with a pinned header.
+- **No commits yet:** none of this work has been committed. It needs a commit and push once the user approves.

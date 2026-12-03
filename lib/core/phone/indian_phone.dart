@@ -11,17 +11,23 @@ abstract final class IndianPhone {
   static const String invalidMessage =
       'Enter a 10-digit Indian mobile number (starts with 6–9).';
 
-  /// Normalises user input (spaces, dashes, a leading `+91`, `91` or `0`)
-  /// to E.164. Returns null when it is not a valid Indian mobile number.
+  /// Separators allowed in typed or contact-book numbers: whitespace
+  /// (including non-breaking spaces), dashes, brackets and dots.
+  static final RegExp _separators = RegExp(r'[\s\-().]');
+
+  /// 10 national digits after an optional `+91`, `0091`, `91` or `0`.
+  static final RegExp _national = RegExp(r'^(?:\+91|0091|91|0)?(\d{10})$');
+
+  /// Normalises user input or a picked contact number to E.164.
+  ///
+  /// Spaces, dashes, brackets and dots are stripped; then `+91`, `0091`,
+  /// `91` + 10 digits, `0` + 10 digits or plain 10 digits are accepted.
+  /// Anything else (letters, other country codes, wrong length, a number
+  /// not starting 6–9) returns null, and the UI shows [invalidMessage].
   static String? toE164(String input) {
-    var digits = input.replaceAll(RegExp(r'\D'), '');
-    if (digits.length == 12 && digits.startsWith('91')) {
-      digits = digits.substring(2);
-    } else if (digits.length == 11 && digits.startsWith('0')) {
-      digits = digits.substring(1);
-    }
-    if (digits.length != 10) return null;
-    final e164 = '$countryCode$digits';
+    final match = _national.firstMatch(input.replaceAll(_separators, ''));
+    if (match == null) return null;
+    final e164 = '$countryCode${match.group(1)}';
     return _e164.hasMatch(e164) ? e164 : null;
   }
 

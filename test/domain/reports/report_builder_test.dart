@@ -749,4 +749,106 @@ void main() {
       expect(ReportModel.incompleteNotice, contains('may be incomplete'));
     });
   });
+
+  group('attachment counts (Sprint 10d, Q4)', () {
+    final txs = <LedgerTransaction>[
+      tx(
+        'p1',
+        type: TxType.payment,
+        amount: 1000,
+        on: nov5,
+        mode: PaymentMode.cash,
+      ),
+      tx(
+        'p2',
+        type: TxType.payment,
+        amount: 500,
+        on: nov5,
+        mode: PaymentMode.upi,
+      ),
+      tx(
+        'r1',
+        type: TxType.reversal,
+        amount: 1000,
+        on: nov6,
+        mode: PaymentMode.cash,
+        reverses: 'p1',
+      ),
+    ];
+    ReportData withFiles(List<Attachment> files) => ReportData(
+      transactions: txs,
+      createdContracts: const <Contract>[],
+      cancelledContracts: const <Contract>[],
+      transactionAttachments: files,
+    );
+    final files = <Attachment>[
+      txAttachment('a1', txId: 'p1'),
+      txAttachment('a2', txId: 'p1'),
+      txAttachment('a1', txId: 'p1'), // duplicate id counts once
+      txAttachment('gone', txId: 'p1', removed: true),
+      txAttachment('a3', txId: 'r1'),
+      txAttachment(
+        'loanDoc',
+        txId: 'p2',
+        parentKind: AttachmentParentKind.contract,
+      ),
+      txAttachment('orphan', txId: 'not-in-range'),
+    ];
+
+    test('counts exclude removed, duplicates and non-transaction parents', () {
+      final m = build(withFiles(files));
+      final byKindAndAmount = <String, int>{
+        for (final i in m.collectionItems)
+          '${i.kind.name}:${i.amount.paise}': i.attachmentCount,
+      };
+      expect(byKindAndAmount, <String, int>{
+        'payment:1000': 2,
+        'payment:500': 0,
+        'reversal:-1000': 1,
+      });
+      expect(countTransactionAttachments(files), <String, int>{
+        'p1': 2,
+        'r1': 1,
+        'not-in-range': 1,
+      });
+    });
+
+    test('a reversal counts its own files, not its original\'s', () {
+      final m = build(withFiles(<Attachment>[txAttachment('a1', txId: 'p1')]));
+      final reversal = m.collectionItems.singleWhere(
+        (CollectionItem i) => i.kind == CollectionItemKind.reversal,
+      );
+      expect(reversal.attachmentCount, 0);
+    });
+
+    test('day totals sum the day\'s files', () {
+      final m = build(withFiles(files));
+      expect(
+        <CivilDate, int>{
+          for (final d in m.collectionsByDay) d.date: d.attachmentCount,
+        },
+        <CivilDate, int>{nov5: 2, nov6: 1},
+      );
+    });
+
+    test('money totals are unchanged by attachments', () {
+      final a = build(withFiles(files));
+      final b = build(withFiles(const <Attachment>[]));
+      expect(a.summary.collected, b.summary.collected);
+      expect(a.summary.reversed, b.summary.reversed);
+      expect(a.summary.paymentCount, b.summary.paymentCount);
+      expect(
+        a.collectionItems.map((CollectionItem i) => i.amount).toList(),
+        b.collectionItems.map((CollectionItem i) => i.amount).toList(),
+      );
+      expect(
+        a.collectionsByDay.map((DayTotal d) => d.net).toList(),
+        b.collectionsByDay.map((DayTotal d) => d.net).toList(),
+      );
+      expect(
+        b.collectionItems.every((CollectionItem i) => i.attachmentCount == 0),
+        isTrue,
+      );
+    });
+  });
 }

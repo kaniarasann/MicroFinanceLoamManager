@@ -7,7 +7,10 @@ import '../../../core/time/civil_date.dart';
 import '../../../core/time/clock_provider.dart';
 import '../../../core/time/today_provider.dart';
 import '../../../domain/ledger/ledger.dart';
+import '../../../domain/attachments/prepared_attachment.dart';
 import '../../../domain/models/models.dart';
+import '../../attachments/application/attachment_providers.dart'
+    show runWithAttachments;
 import '../../company/application/company_providers.dart';
 import '../../contracts/application/contract_providers.dart';
 import '../../contracts/application/loan_label.dart';
@@ -127,6 +130,8 @@ class PaymentActions {
 
   final Ref _ref;
 
+  /// [attachments] (from `AttachmentActions.prepare`, ≤ 10) are copied to
+  /// the outbox first; their docs ride in the payment's batch.
   Future<PaymentWriteResult> record({
     required ContractView view,
     required Money amount,
@@ -134,22 +139,30 @@ class PaymentActions {
     required PaymentMode mode,
     String? reference,
     String? note,
+    List<PreparedAttachment> attachments = const <PreparedAttachment>[],
   }) async {
     final actor = await readLedgerActor(_ref);
-    return _ref
-        .read(paymentRepositoryProvider)
-        .recordPayment(
-          RecordPaymentCommand(
-            cid: requireActiveCid(_ref),
-            snapshot: view.snapshot,
-            amount: amount,
-            paidOn: paidOn,
-            mode: mode,
-            reference: reference,
-            note: note,
-            actor: actor,
+    final cid = requireActiveCid(_ref);
+    return runWithAttachments<PaymentWriteResult>(
+      _ref,
+      cid: cid,
+      files: attachments,
+      commit: () => _ref
+          .read(paymentRepositoryProvider)
+          .recordPayment(
+            RecordPaymentCommand(
+              cid: cid,
+              snapshot: view.snapshot,
+              amount: amount,
+              paidOn: paidOn,
+              mode: mode,
+              reference: reference,
+              note: note,
+              actor: actor,
+              attachments: attachments,
+            ),
           ),
-        );
+    );
   }
 
   /// Owner only: close the loan for [cash] plus a [waiver] discount.
@@ -181,24 +194,33 @@ class PaymentActions {
         );
   }
 
+  /// [attachments] belong to the reversal itself (see [record]).
   Future<PaymentWriteResult> reverse({
     required ContractView view,
     required String transactionId,
     required String reason,
+    List<PreparedAttachment> attachments = const <PreparedAttachment>[],
   }) async {
     final actor = await readLedgerActor(_ref);
-    return _ref
-        .read(paymentRepositoryProvider)
-        .reversePayment(
-          ReversePaymentCommand(
-            cid: requireActiveCid(_ref),
-            snapshot: view.snapshot,
-            transactionId: transactionId,
-            reason: reason,
-            today: _ref.read(todayProvider),
-            actor: actor,
+    final cid = requireActiveCid(_ref);
+    return runWithAttachments<PaymentWriteResult>(
+      _ref,
+      cid: cid,
+      files: attachments,
+      commit: () => _ref
+          .read(paymentRepositoryProvider)
+          .reversePayment(
+            ReversePaymentCommand(
+              cid: cid,
+              snapshot: view.snapshot,
+              transactionId: transactionId,
+              reason: reason,
+              today: _ref.read(todayProvider),
+              actor: actor,
+              attachments: attachments,
+            ),
           ),
-        );
+    );
   }
 
   /// Owner only: add one payment missing from a partly synced onboarding.

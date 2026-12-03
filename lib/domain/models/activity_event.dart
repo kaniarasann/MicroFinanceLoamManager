@@ -35,21 +35,30 @@ enum ActivityType {
   memberLeft,
   inviteSent,
   inviteRevoked,
-  companySettingsChanged;
+  companySettingsChanged,
+  // attachments & borrower location (Sprint 10)
+  attachmentAdded,
+  attachmentRemoved,
+  borrowerLocationSet;
 
   /// The fixed primary category (the rules check `categories[0]`).
   ActivityCategory get primaryCategory => switch (this) {
-    loanCreated || loanOnboarded || loanRolledOver || loanCancelled =>
-      ActivityCategory.loans,
+    loanCreated ||
+    loanOnboarded ||
+    loanRolledOver ||
+    loanCancelled => ActivityCategory.loans,
     paymentRecorded ||
     paymentReversed ||
     waiverRecorded ||
     openingBalanceReversed ||
-    onboardingRepaired => ActivityCategory.money,
+    onboardingRepaired ||
+    attachmentAdded ||
+    attachmentRemoved => ActivityCategory.money,
     borrowerAdded ||
     borrowerEdited ||
     borrowerArchived ||
-    installmentRescheduled => ActivityCategory.borrowers,
+    installmentRescheduled ||
+    borrowerLocationSet => ActivityCategory.borrowers,
     companyCreated ||
     memberJoined ||
     memberRoleChanged ||
@@ -63,7 +72,10 @@ enum ActivityType {
   /// Types a collector may write (the rules allow every other type to
   /// owners only, except the self-service team events).
   bool get anyMember =>
-      this == paymentRecorded || this == installmentRescheduled;
+      this == paymentRecorded ||
+      this == installmentRescheduled ||
+      this == attachmentAdded ||
+      this == borrowerLocationSet;
 }
 
 /// Feed filter groups. The first entry of `categories` is the primary one.
@@ -72,7 +84,14 @@ enum ActivityCategory { loans, money, borrowers, team }
 
 /// What an entry links to.
 @JsonEnum()
-enum ActivitySubjectKind { contract, borrower, installment, member, invite, company }
+enum ActivitySubjectKind {
+  contract,
+  borrower,
+  installment,
+  member,
+  invite,
+  company,
+}
 
 /// One edited field, as pre-formatted display strings (≤ 120 chars).
 @freezed
@@ -128,9 +147,7 @@ abstract class ActivityEvent with _$ActivityEvent {
     String? contractId,
     String? borrowerId,
     int? loanNo,
-    @NullableMoneyPaiseConverter()
-    @JsonKey(name: 'amountPaise')
-    Money? amount,
+    @NullableMoneyPaiseConverter() @JsonKey(name: 'amountPaise') Money? amount,
     PaymentMode? mode,
     String? reason,
     List<ActivityChange>? changes,

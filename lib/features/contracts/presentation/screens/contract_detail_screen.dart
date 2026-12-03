@@ -13,6 +13,9 @@ import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/status_pill.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../../../domain/models/models.dart';
+import '../../../attachments/application/attachment_providers.dart';
+import '../../../attachments/presentation/widgets/attachment_strip.dart';
+import '../../../attachments/presentation/widgets/payment_attachments_sheet.dart';
 import '../../../company/application/company_providers.dart';
 import '../../../payments/application/payment_providers.dart';
 import '../../../payments/data/payment_repository.dart';
@@ -209,6 +212,12 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
             : null,
       ),
     );
+    final attachmentsAsync = ref.watch(
+      attachmentsForContractProvider(view.contract.id),
+    );
+    final byParent = attachmentsByParent(
+      attachmentsAsync.value ?? const <Attachment>[],
+    );
     final chips = _chips();
     final ledger = PaymentLedgerList(
       transactions: view.transactions,
@@ -216,6 +225,25 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
       canReverse: isOwner && canReverseIn(view.contract.status),
       onReverse: (LedgerTransaction tx) =>
           unawaited(showReversePaymentDialog(context, view: view, tx: tx)),
+      attachmentsByTx: byParent,
+      onAttachments: (LedgerTransaction tx, LedgerTransaction? reversal) =>
+          unawaited(
+            showPaymentAttachmentsSheet(
+              context,
+              contract: view.contract,
+              payment: tx,
+              reversal: reversal,
+            ),
+          ),
+    );
+    final attachments = Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.md),
+      child: AttachmentStrip(
+        key: const ValueKey<String>('contract_attachments'),
+        attachments: byParent[view.contract.id] ?? const <Attachment>[],
+        parent: AttachmentParent.contract(view.contract),
+        loading: attachmentsAsync.isLoading && !attachmentsAsync.hasValue,
+      ),
     );
     final empty = Padding(
       padding: AppInsets.emptyState,
@@ -246,7 +274,7 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
                     AppSpacing.md,
                     AppSpacing.lg,
                   ),
-                  children: <Widget>[...summary, ledger],
+                  children: <Widget>[...summary, ledger, attachments],
                 ),
               ),
               Expanded(
@@ -288,6 +316,7 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
         if (rows.isEmpty) empty,
         for (final r in rows) rowCard(r),
         ledger,
+        attachments,
       ],
     );
   }

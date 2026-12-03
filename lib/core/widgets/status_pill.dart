@@ -34,12 +34,16 @@ class StatusPill extends StatelessWidget {
     required this.label,
     required this.kind,
     this.icon,
+    this.maxLines = 1,
     super.key,
   });
 
   final String label;
   final StatusKind kind;
   final IconData? icon;
+
+  /// Long labels (e.g. an attachment status in a narrow tile) may wrap.
+  final int maxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -69,7 +73,7 @@ class StatusPill extends StatelessWidget {
               Flexible(
                 child: Text(
                   label,
-                  maxLines: 1,
+                  maxLines: maxLines,
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.labelMdStrongTabular.copyWith(color: fg),
                 ),

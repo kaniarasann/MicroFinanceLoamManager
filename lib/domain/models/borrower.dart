@@ -1,5 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'borrower_location.dart';
+
 part 'borrower.freezed.dart';
 part 'borrower.g.dart';
 
@@ -16,6 +18,11 @@ abstract class Borrower with _$Borrower {
     String? locality,
     String? notes,
     @Default(false) bool archived,
+
+    /// Optional (Sprint 10). Older docs read as null; when null the key is
+    /// omitted from the written doc rather than stored as null, so
+    /// `schemaVersion` stays 1.
+    @JsonKey(includeIfNull: false) BorrowerLocation? location,
     required String createdBy,
     required DateTime createdAt,
     required DateTime updatedAt,

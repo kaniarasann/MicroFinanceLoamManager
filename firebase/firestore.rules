@@ -228,9 +228,13 @@ service cloud.firestore {
                   'openingBalanceReversed', 'onboardingRepaired',
                   'borrowerAdded', 'borrowerEdited', 'borrowerArchived', 'installmentRescheduled',
                   'companyCreated', 'memberJoined', 'memberRoleChanged', 'memberRemoved',
-                  'memberLeft', 'inviteSent', 'inviteRevoked', 'companySettingsChanged'];
+                  'memberLeft', 'inviteSent', 'inviteRevoked', 'companySettingsChanged',
+                  'attachmentAdded', 'attachmentRemoved', 'borrowerLocationSet'];
         }
-        function anyMemberTypes() { return ['paymentRecorded', 'installmentRescheduled']; }
+        function anyMemberTypes() {
+          return ['paymentRecorded', 'installmentRescheduled',
+                  'attachmentAdded', 'borrowerLocationSet'];
+        }
         function selfTypes() { return ['companyCreated', 'memberJoined', 'memberLeft']; }
         function primaryCategory(t) {
           return {
@@ -244,7 +248,9 @@ service cloud.firestore {
             'companyCreated': 'team', 'memberJoined': 'team',
             'memberRoleChanged': 'team', 'memberRemoved': 'team',
             'memberLeft': 'team', 'inviteSent': 'team', 'inviteRevoked': 'team',
-            'companySettingsChanged': 'team'
+            'companySettingsChanged': 'team',
+            'attachmentAdded': 'money', 'attachmentRemoved': 'money',
+            'borrowerLocationSet': 'borrowers'
           }[t];
         }
         function validActivity(d) {
@@ -275,7 +281,8 @@ service cloud.firestore {
         allow read: if owner(cid);
 
         allow create: if signedIn() && validActivity(request.resource.data) && (
-          // Payment / reschedule: any member (collectors included).
+          // Payment / reschedule / attachment added / borrower location set
+          // (Sprint 10): any member (collectors included).
           (request.resource.data.type in anyMemberTypes() && member(cid))
           ||
           // Register company: the feed's first entry, same batch as the
@@ -381,13 +388,138 @@ service cloud.firestore {
               && d.archived is bool;
         }
 
+        // Sprint 10 (Task 33): optional `location` map. `prev` is the stored
+        // location (null on create / when absent); the capturer must be the
+        // caller whenever the location changes, so a carried-over location
+        // captured by someone else stays valid on an unrelated edit.
+        function isNum(v) { return v is int || v is float; }
+        function validLocation(l, prev) {
+          return l == null
+              || (l is map
+                  && l.keys().hasOnly(['lat', 'lng', 'accuracyM', 'capturedAt',
+                                       'capturedBy', 'capturedByName'])
+                  && isNum(l.lat) && l.lat >= -90 && l.lat <= 90
+                  && isNum(l.lng) && l.lng >= -180 && l.lng <= 180
+                  && nonNeg(l.accuracyM)
+                  && l.capturedAt is timestamp
+                  && l.capturedBy is string
+                  && (l == prev || l.capturedBy == request.auth.uid)
+                  && l.capturedByName is string && l.capturedByName.size() <= 80);
+        }
+        function newLocation() { return request.resource.data.get('location', null); }
+        function oldLocation() { return resource.data.get('location', null); }
+
         allow read: if member(cid);
         allow create: if owner(cid)
           && validBorrower(request.resource.data)
-          && request.resource.data.createdBy == request.auth.uid;
-        allow update: if owner(cid)
-          && validBorrower(request.resource.data)
-          && !affectedKeys().hasAny(['createdBy', 'createdAt']);
+          && request.resource.data.createdBy == request.auth.uid
+          && validLocation(newLocation(), null);
+        allow update: if
+          (owner(cid)
+            && validBorrower(request.resource.data)
+            && !affectedKeys().hasAny(['createdBy', 'createdAt'])
+            && validLocation(newLocation(), oldLocation()))
+          ||
+          // Sprint 10: any member (collectors included) may set, update or
+          // clear the location, and nothing else.
+          (member(cid)
+            && onlyChanged(['location', 'updatedAt'])
+            && validLocation(newLocation(), oldLocation()));
+        allow delete: if false;
+      }
+
+      // ---------------------------------------------------------- attachments
+      // Sprint 10 (Task 33): file metadata. The file is the Storage object at
+      // `storagePath` (see storage.rules). Created in the action's batch next
+      // to its parent (or later, by itself); afterwards only the uploader's
+      // pending → uploaded mark and an owner's soft remove. Never deleted.
+      match /attachments/{attachmentId} {
+        function attDocPath(col, id) {
+          return /databases/$(database)/documents/companies/$(cid)/$(col)/$(id);
+        }
+        function parentPath(d) {
+          return attDocPath({'transaction': 'transactions', 'contract': 'contracts',
+                             'borrower': 'borrowers'}[d.parentKind], d.parentId);
+        }
+        // Parent exists before or once this batch applies (same-batch create),
+        // and contractId / borrowerId / txId agree with it.
+        function parentOk(d) {
+          let pth = parentPath(d);
+          return (exists(pth) || existsAfter(pth))
+              && ((d.parentKind == 'transaction'
+                    && d.get('txId', null) == d.parentId
+                    && d.get('contractId', null) == getAfter(pth).data.contractId
+                    && d.borrowerId == getAfter(pth).data.borrowerId)
+                  || (d.parentKind == 'contract'
+                    && d.get('txId', null) == null
+                    && d.get('contractId', null) == d.parentId
+                    && d.borrowerId == getAfter(pth).data.borrowerId)
+                  || (d.parentKind == 'borrower'
+                    && d.get('txId', null) == null
+                    && d.get('contractId', null) == null
+                    && d.borrowerId == d.parentId));
+        }
+        function validAttachment(d) {
+          return d.keys().hasOnly(['parentKind', 'parentId', 'contractId', 'borrowerId', 'txId',
+                   'kind', 'contentType', 'fileName', 'sizeBytes', 'caption', 'storagePath',
+                   'status', 'uploadedAt', 'removed', 'removedBy', 'removedByName', 'removedAt',
+                   'removeReason', 'createdBy', 'createdByName', 'createdAt', 'clientCreatedAt',
+                   'deviceId', 'schemaVersion'])
+              && d.parentKind in ['transaction', 'contract', 'borrower']
+              && d.parentId is string && d.parentId.size() > 0
+              && d.borrowerId is string
+              && ((d.kind == 'image' && d.contentType == 'image/jpeg')
+                  || (d.kind == 'pdf' && d.contentType == 'application/pdf'))
+              && d.sizeBytes is int && d.sizeBytes >= 1 && d.sizeBytes <= 10485760
+              && (d.kind != 'image' || d.sizeBytes <= 3145728)
+              && d.fileName is string && d.fileName.size() > 0 && d.fileName.size() <= 120
+              && (d.get('caption', null) == null
+                  || (d.caption is string && d.caption.size() <= 80))
+              && d.storagePath == 'companies/' + cid + '/attachments/' + attachmentId
+              && d.status == 'pending'
+              && d.removed == false
+              && d.get('uploadedAt', null) == null
+              && d.get('removedBy', null) == null
+              && d.get('removedByName', null) == null
+              && d.get('removedAt', null) == null
+              && d.get('removeReason', null) == null
+              && d.createdBy == request.auth.uid
+              && d.createdByName is string && d.createdByName.size() <= 80
+              && d.createdAt == request.time
+              && d.clientCreatedAt is timestamp
+              && d.deviceId is string && d.deviceId.size() > 0
+              && d.schemaVersion is int;
+        }
+
+        allow read: if member(cid);
+
+        allow create: if member(cid)
+          && validAttachment(request.resource.data)
+          && parentOk(request.resource.data);
+
+        allow update: if
+          // The uploader marks the file uploaded (outbox, not a user action).
+          (member(cid)
+            && resource.data.createdBy == request.auth.uid
+            && onlyChanged(['status', 'uploadedAt'])
+            && resource.data.status == 'pending'
+            && request.resource.data.status == 'uploaded'
+            && request.resource.data.uploadedAt == request.time)
+          ||
+          // An owner soft-removes it (once).
+          (owner(cid)
+            && onlyChanged(['removed', 'removedBy', 'removedByName', 'removedAt', 'removeReason'])
+            && resource.data.removed == false
+            && request.resource.data.removed == true
+            && request.resource.data.removedBy == request.auth.uid
+            && request.resource.data.removedByName is string
+            && request.resource.data.removedByName.size() <= 80
+            && request.resource.data.removedAt == request.time
+            && (request.resource.data.get('removeReason', null) == null
+                || (request.resource.data.removeReason is string
+                    && request.resource.data.removeReason.trim().size() > 0
+                    && request.resource.data.removeReason.size() <= 200)));
+
         allow delete: if false;
       }
 

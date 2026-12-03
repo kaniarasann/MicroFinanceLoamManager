@@ -9,6 +9,8 @@ import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/empty_state.dart';
+import '../../../attachments/application/attachment_providers.dart'
+    show pendingUploadCountProvider, pendingUploadsWarning;
 import '../../application/account_exit.dart';
 import '../../application/settings_providers.dart';
 
@@ -88,6 +90,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
 
   Widget _body(BuildContext context, AccountExitPlan p) {
     final blocked = p.isBlocked;
+    final pendingUploads = ref.watch(pendingUploadCountProvider);
     return SingleChildScrollView(
       key: const ValueKey<String>('delete_account'),
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -135,6 +138,10 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
                 ),
               for (final e in p.exits) ...<Widget>[
                 _ExitRow(exit: e),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+              if (pendingUploads > 0) ...<Widget>[
+                _PendingUploadsWarning(count: pendingUploads),
                 const SizedBox(height: AppSpacing.sm),
               ],
               if (blocked) ...<Widget>[
@@ -256,6 +263,40 @@ class _Facts extends StatelessWidget {
                     ),
                   ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "n files have not uploaded yet" (attachments still in this phone's
+/// outbox). A warning only: deletion can still proceed.
+class _PendingUploadsWarning extends StatelessWidget {
+  const _PendingUploadsWarning({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey<String>('delete_pending_uploads'),
+      padding: AppInsets.cardCompact,
+      decoration: BoxDecoration(
+        color: AppColors.upcomingTint,
+        border: Border.all(color: AppColors.border),
+        borderRadius: AppRadii.lgAll,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Icon(Icons.cloud_upload_outlined, color: AppColors.upcoming),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Text(
+              pendingUploadsWarning(count),
+              style: AppTextStyles.bodyMd,
             ),
           ),
         ],

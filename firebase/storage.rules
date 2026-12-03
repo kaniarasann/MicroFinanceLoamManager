@@ -1,0 +1,40 @@
+rules_version = '2';
+
+// Nordic Ledger: Cloud Storage rules (Sprint 10, Task 33).
+// Files live only at companies/{cid}/attachments/{id}. An upload is bound to
+// the pending Firestore metadata doc at the same path, written by the same
+// uid, with the same content type and (± 1 KiB) size. Objects are never
+// overwritten or deleted. Cross-service reads (firestore.get / exists) are
+// billed as Firestore reads: about 2 per upload, 1 per download.
+// Tests: firebase/test/sprint10_storage.test.js (Storage + Firestore emulators).
+service firebase.storage {
+  match /b/{bucket}/o {
+    function memberDoc(cid) {
+      return /databases/(default)/documents/companies/$(cid)/members/$(request.auth.uid);
+    }
+    function attDoc(cid, id) {
+      return /databases/(default)/documents/companies/$(cid)/attachments/$(id);
+    }
+
+    match /companies/{cid}/attachments/{id} {
+      allow read: if request.auth != null && firestore.exists(memberDoc(cid));
+
+      // `resource == null`: never overwrite. Belt and braces over the
+      // create/update split, which the Storage emulator does not apply to
+      // overwrites (it evaluates them as create).
+      allow create: if request.auth != null && resource == null
+        && firestore.exists(memberDoc(cid))
+        && firestore.get(attDoc(cid, id)).data.createdBy == request.auth.uid
+        && firestore.get(attDoc(cid, id)).data.status == 'pending'
+        && request.resource.contentType == firestore.get(attDoc(cid, id)).data.contentType
+        && request.resource.size <= firestore.get(attDoc(cid, id)).data.sizeBytes + 1024
+        && request.resource.size <= 10 * 1024 * 1024;
+
+      allow update, delete: if false;
+    }
+
+    match /{all=**} {
+      allow read, write: if false;
+    }
+  }
+}

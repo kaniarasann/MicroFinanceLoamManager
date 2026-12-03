@@ -16,6 +16,9 @@ import '../../../../core/widgets/currency_field.dart';
 import '../../../../core/widgets/segmented_toggle.dart';
 import '../../../../core/widgets/status_pill.dart';
 import '../../../../domain/models/models.dart';
+import '../../../attachments/application/attachment_providers.dart'
+    show AttachmentActions, PreparedAttachment, attachmentActionsProvider;
+import '../../../attachments/presentation/widgets/pending_attachments_field.dart';
 import '../../../company/application/company_providers.dart';
 import '../../../contracts/application/contract_providers.dart';
 import '../../../contracts/application/loan_label.dart';
@@ -66,8 +69,20 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
   String? _error;
   _Saved? _saved;
 
+  /// Receipts / screenshots picked before saving (written in the
+  /// payment's batch; discarded if the sheet is abandoned).
+  List<PreparedAttachment> _files = const <PreparedAttachment>[];
+  late final AttachmentActions _attachments;
+
+  @override
+  void initState() {
+    super.initState();
+    _attachments = ref.read(attachmentActionsProvider);
+  }
+
   @override
   void dispose() {
+    if (_files.isNotEmpty) unawaited(_attachments.discardPrepared(_files));
     _amountText.dispose();
     _amountFocus.dispose();
     _reference.dispose();
@@ -204,11 +219,14 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
             mode: _mode,
             reference: _reference.text,
             note: _note.text,
+            attachments: _files,
           );
       final queued = r.outcome == WriteOutcome.queued;
       messenger?.showSnackBar(
         SnackBar(content: Text(queued ? 'Saved · will sync' : 'Saved')),
       );
+      // Saved with the payment: nothing left to discard.
+      _files = const <PreparedAttachment>[];
       final c = view.contract;
       if (mounted) {
         setState(
@@ -553,6 +571,17 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
             counterText: '',
           ),
         ),
+        // A waiver close writes its own entries without files; add them to
+        // the payment afterwards from the ledger.
+        if (!closed && !waiving) ...<Widget>[
+          const SizedBox(height: AppSpacing.md),
+          PendingAttachmentsField(
+            files: _files,
+            enabled: !_busy,
+            onChanged: (List<PreparedAttachment> f) =>
+                setState(() => _files = f),
+          ),
+        ],
         const SizedBox(height: AppSpacing.md),
         if (!closed)
           Text(

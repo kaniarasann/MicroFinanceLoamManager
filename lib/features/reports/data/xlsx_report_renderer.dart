@@ -197,7 +197,7 @@ class XlsxReportRenderer {
   XlsxSheet _collections(ReportModel m) => XlsxSheet(
     name: 'Collections',
     frozenRows: 1,
-    columnWidths: const <double>[14, 10, 28, 12, 12, 16, 18, 14],
+    columnWidths: const <double>[14, 10, 28, 12, 12, 16, 18, 14, 12],
     rows: <List<XlsxCell?>>[
       _headers(<String>[
         'Date',
@@ -208,6 +208,7 @@ class XlsxReportRenderer {
         'Amount',
         'Recorded by',
         'Source',
+        'Attachments',
       ]),
       for (final i in m.collectionItems)
         <XlsxCell?>[
@@ -219,6 +220,7 @@ class XlsxReportRenderer {
           _r(i.amount),
           _t(i.recordedBy),
           _t(i.onboarding ? 'Onboarding' : 'Live'),
+          _n(i.attachmentCount),
         ],
       <XlsxCell?>[
         _b('Total collected (net of reversals)'),

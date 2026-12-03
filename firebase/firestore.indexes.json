@@ -88,6 +88,23 @@
         { "fieldPath": "actorUid", "order": "ASCENDING" },
         { "fieldPath": "occurredAt", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "attachments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "contractId", "order": "ASCENDING" },
+        { "fieldPath": "clientCreatedAt", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "attachments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "borrowerId", "order": "ASCENDING" },
+        { "fieldPath": "parentKind", "order": "ASCENDING" },
+        { "fieldPath": "clientCreatedAt", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

@@ -14,6 +14,9 @@ _Borrower _$BorrowerFromJson(Map<String, dynamic> json) => _Borrower(
   locality: json['locality'] as String?,
   notes: json['notes'] as String?,
   archived: json['archived'] as bool? ?? false,
+  location: json['location'] == null
+      ? null
+      : BorrowerLocation.fromJson(json['location'] as Map<String, dynamic>),
   createdBy: json['createdBy'] as String,
   createdAt: DateTime.parse(json['createdAt'] as String),
   updatedAt: DateTime.parse(json['updatedAt'] as String),
@@ -27,6 +30,7 @@ Map<String, dynamic> _$BorrowerToJson(_Borrower instance) => <String, dynamic>{
   'locality': instance.locality,
   'notes': instance.notes,
   'archived': instance.archived,
+  'location': ?instance.location?.toJson(),
   'createdBy': instance.createdBy,
   'createdAt': instance.createdAt.toIso8601String(),
   'updatedAt': instance.updatedAt.toIso8601String(),

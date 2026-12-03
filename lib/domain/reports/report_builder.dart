@@ -1,6 +1,7 @@
 import '../../core/money/money.dart';
 import '../../core/time/civil_date.dart';
 import '../ledger/tx_order.dart';
+import '../models/attachment.dart';
 import '../models/contract.dart';
 import '../models/enums.dart';
 import '../models/ledger_transaction.dart';
@@ -31,6 +32,9 @@ const String reportPlaceholder = '—';
 ///   and cash.
 /// - **Cancelled:** loans whose cancellation (`closedAt`) falls in the range.
 /// - **Overdue:** [overdue] as given, only when that section is on.
+/// - **Attachments:** each itemised payment or reversal carries the number
+///   of not-removed transaction attachments whose `txId` is its own id
+///   (Q4). Counts only; no money total changes.
 ///
 /// [ReportSection.summary] is always included. Rows outside [range] and
 /// duplicate ids are ignored.
@@ -52,6 +56,9 @@ ReportModel buildReport({
     for (final c in data.createdContracts) c.id: c,
     for (final c in data.cancelledContracts) c.id: c,
   };
+  final attachmentsByTx = countTransactionAttachments(
+    data.transactionAttachments,
+  );
   final disbursementByContract = <String, LedgerTransaction>{
     for (final t in txs)
       if (t.type == TxType.disbursement) t.contractId: t,
@@ -72,7 +79,7 @@ ReportModel buildReport({
   for (final t in txs) {
     switch (t.type) {
       case TxType.payment:
-        _addCash(t, modes, days, items, payment: true);
+        _addCash(t, modes, days, items, attachmentsByTx, payment: true);
         if (t.isOnboarding) onboardingCash += t.amount.paise;
       case TxType.reversal:
         final original = t.reversesTxId == null
@@ -83,7 +90,7 @@ ReportModel buildReport({
         final isWaiver =
             original == TxType.waiver || (original == null && t.mode == null);
         if (isPayment) {
-          _addCash(t, modes, days, items, payment: false);
+          _addCash(t, modes, days, items, attachmentsByTx, payment: false);
           if (t.isOnboarding) onboardingCash -= t.amount.paise;
         } else if (isWaiver) {
           waivers.add(_waiver(t, -t.amount.paise));
@@ -194,6 +201,7 @@ ReportModel buildReport({
         paymentCount: e.value.payments,
         gross: Money(e.value.gross),
         reversed: Money(e.value.reversed),
+        attachmentCount: e.value.attachments,
       ),
   ]..sort((DayTotal a, DayTotal b) => a.date.compareTo(b.date));
 
@@ -246,6 +254,22 @@ ReportModel buildReport({
   );
 }
 
+/// Active transaction attachments per `txId` (the Q4 rows). Removed ones
+/// and non-transaction parents are skipped; a duplicate id counts once.
+Map<String, int> countTransactionAttachments(Iterable<Attachment> rows) {
+  final seen = <String>{};
+  final counts = <String, int>{};
+  for (final a in rows) {
+    if (a.removed || a.parentKind != AttachmentParentKind.transaction) {
+      continue;
+    }
+    if (!seen.add(a.id)) continue;
+    final txId = a.txId ?? a.parentId;
+    counts[txId] = (counts[txId] ?? 0) + 1;
+  }
+  return counts;
+}
+
 int _byDateThenLoan(CivilDate ad, int an, CivilDate bd, int bn) {
   final byDate = ad.compareTo(bd);
   return byDate != 0 ? byDate : an.compareTo(bn);
@@ -262,12 +286,15 @@ void _addCash(
   LedgerTransaction t,
   Map<PaymentMode?, _ModeAcc> modes,
   Map<CivilDate, _DayAcc> days,
-  List<CollectionItem> items, {
+  List<CollectionItem> items,
+  Map<String, int> attachmentsByTx, {
   required bool payment,
 }) {
   final mode = modes.putIfAbsent(t.mode, _ModeAcc.new);
   final day = days.putIfAbsent(t.paidOn, _DayAcc.new);
   final amount = t.amount.paise;
+  final files = attachmentsByTx[t.id] ?? 0;
+  day.attachments += files;
   if (payment) {
     mode
       ..payments += 1
@@ -291,6 +318,7 @@ void _addCash(
       amount: Money(payment ? amount : -amount),
       recordedBy: t.recordedByName,
       onboarding: t.isOnboarding,
+      attachmentCount: files,
     ),
   );
 }
@@ -312,6 +340,7 @@ final class _ModeAcc {
 
 final class _DayAcc {
   int payments = 0;
+  int attachments = 0;
   int gross = 0;
   int reversed = 0;
 }

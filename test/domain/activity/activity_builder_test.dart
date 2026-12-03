@@ -78,7 +78,10 @@ void main() {
       expect(activityLoanNumber(4), 'Loan #04');
       expect(activityContractLabel(24, 'Meena S.'), 'Loan #24 · Meena S.');
       expect(activityContractLabel(1, 'x' * 200).runes.length, 80);
-      expect(activityMemberLabel('Suresh', Role.collector), 'Suresh (collector)');
+      expect(
+        activityMemberLabel('Suresh', Role.collector),
+        'Suresh (collector)',
+      );
       expect(activityRoleLabel(Role.owner), 'Owner');
       expect(activityRoleLabel(Role.collector), 'Collector');
       expect(activityModeLabel(PaymentMode.upi), 'UPI');
@@ -124,7 +127,11 @@ void main() {
         ),
       );
       expect(changes, const <ActivityChange>[
-        ActivityChange(field: 'Name', before: 'Meena S.', after: 'Meena Suresh'),
+        ActivityChange(
+          field: 'Name',
+          before: 'Meena S.',
+          after: 'Meena Suresh',
+        ),
         ActivityChange(
           field: 'Phone',
           before: '+91 98450 12890',
@@ -141,8 +148,14 @@ void main() {
       for (final t in ActivityType.values) {
         expect(ActivityCategory.values, contains(t.primaryCategory));
       }
-      expect(ActivityType.loanCancelled.primaryCategory, ActivityCategory.loans);
-      expect(ActivityType.onboardingRepaired.primaryCategory, ActivityCategory.money);
+      expect(
+        ActivityType.loanCancelled.primaryCategory,
+        ActivityCategory.loans,
+      );
+      expect(
+        ActivityType.onboardingRepaired.primaryCategory,
+        ActivityCategory.money,
+      );
       expect(
         ActivityType.installmentRescheduled.primaryCategory,
         ActivityCategory.borrowers,
@@ -153,18 +166,23 @@ void main() {
       );
     });
 
-    test('only payment and reschedule are any-member types', () {
-      expect(
-        <ActivityType>[
-          for (final t in ActivityType.values)
-            if (t.anyMember) t,
-        ],
-        <ActivityType>[
-          ActivityType.paymentRecorded,
-          ActivityType.installmentRescheduled,
-        ],
-      );
-    });
+    test(
+      'payment, reschedule, attachment-added and location are any-member',
+      () {
+        expect(
+          <ActivityType>[
+            for (final t in ActivityType.values)
+              if (t.anyMember) t,
+          ],
+          <ActivityType>[
+            ActivityType.paymentRecorded,
+            ActivityType.installmentRescheduled,
+            ActivityType.attachmentAdded,
+            ActivityType.borrowerLocationSet,
+          ],
+        );
+      },
+    );
   });
 
   group('loan factories', () {
@@ -194,7 +212,10 @@ void main() {
       expect(e.meta!['disbursedOn'], '2023-10-24');
       expect(e.reason, isNull);
       expect(e.changes, isNull);
-      expect(activitySummary(e), 'Created Loan #24 · Meena S. · ₹93,000 disbursed');
+      expect(
+        activitySummary(e),
+        'Created Loan #24 · Meena S. · ₹93,000 disbursed',
+      );
     });
 
     test('loanOnboarded carries the payment count and total', () {
@@ -304,8 +325,13 @@ void main() {
     });
 
     test('paymentReversed, with and without reopening', () {
-      final rev = tx(c.id, rs(2500), d(2026, 11, 30), id: 'tx-r',
-          type: TxType.reversal);
+      final rev = tx(
+        c.id,
+        rs(2500),
+        d(2026, 11, 30),
+        id: 'tx-r',
+        type: TxType.reversal,
+      );
       final e = ActivityBuilder.paymentReversed(
         id: 'a1',
         contract: c,
@@ -355,7 +381,10 @@ void main() {
       ]);
       expect(e.amount, rs(500));
       expect(e.mode, PaymentMode.cash);
-      expect(e.meta, <String, dynamic>{'cashPaise': 200000, 'closesLoan': true});
+      expect(e.meta, <String, dynamic>{
+        'cashPaise': 200000,
+        'closesLoan': true,
+      });
       final noCash = ActivityBuilder.waiverRecorded(
         id: 'a2',
         contract: c,
@@ -550,7 +579,10 @@ void main() {
       );
       expect(j.subjectId, 'uid-col');
       expect(j.subjectLabel, 'Suresh (collector)');
-      expect(j.meta, <String, dynamic>{'role': 'collector', 'inviteCode': 'ABC234'});
+      expect(j.meta, <String, dynamic>{
+        'role': 'collector',
+        'inviteCode': 'ABC234',
+      });
       expect(activitySummary(j), 'Suresh (collector) joined');
       final l = ActivityBuilder.memberLeft(id: 'a2', actor: owner, now: now);
       expect(l.type, ActivityType.memberLeft);
@@ -569,7 +601,10 @@ void main() {
       expect(e.changes, const <ActivityChange>[
         ActivityChange(field: 'Role', before: 'Collector', after: 'Owner'),
       ]);
-      expect(activitySummary(e), 'Changed role of Suresh (owner) · Collector → Owner');
+      expect(
+        activitySummary(e),
+        'Changed role of Suresh (owner) · Collector → Owner',
+      );
     });
 
     test('memberRemoved', () {
@@ -652,9 +687,6 @@ void main() {
     expect(json['amountPaise'], 60000);
     expect(json['actorRole'], 'collector');
     expect(json['subjectKind'], 'installment');
-    expect(
-      ActivityEvent.fromJson(<String, dynamic>{...json, 'id': 'a1'}),
-      e,
-    );
+    expect(ActivityEvent.fromJson(<String, dynamic>{...json, 'id': 'a1'}), e);
   });
 }

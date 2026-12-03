@@ -174,4 +174,31 @@ void main() {
     expect(b.sheets.keys, <String>['Summary']);
     expect(b.text('Summary', 'A5'), ReportModel.incompleteNotice);
   });
+
+  test('itemised Collections has a numeric Attachments column', () {
+    expect(book.text('Collections', 'I1'), 'Attachments');
+    // Rows follow model.collectionItems (header is row 1).
+    for (var i = 0; i < model.collectionItems.length; i++) {
+      final ref = 'I${i + 2}';
+      final cell = book.sheets['Collections']![ref]!;
+      expect(cell.getAttribute('t'), isNot('s'), reason: '$ref is text');
+      expect(cell.getAttribute('t'), isNot('inlineStr'), reason: ref);
+      expect(
+        book.number('Collections', ref),
+        model.collectionItems[i].attachmentCount,
+      );
+    }
+    // p1 has 2 active files, the reversal r1 its own 1.
+    expect(
+      model.collectionItems.map((CollectionItem i) => i.attachmentCount),
+      containsAll(<int>[2, 1]),
+    );
+    expect(
+      model.collectionItems.fold(
+        0,
+        (int a, CollectionItem i) => a + i.attachmentCount,
+      ),
+      3,
+    );
+  });
 }

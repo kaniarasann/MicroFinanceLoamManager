@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/errors/app_failure.dart';
 import '../../../../core/phone/indian_phone.dart';
+import '../../../../core/platform/contact_picker.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/validation/borrower_validators.dart';
 import '../../../../core/widgets/adaptive_sheet.dart';
@@ -13,6 +14,7 @@ import '../../../../core/widgets/phone_field.dart';
 import '../../../../domain/models/models.dart';
 import '../../application/borrower_providers.dart';
 import '../../data/borrower_repository.dart';
+import 'location_capture_field.dart';
 
 /// User-facing copy for borrower writes.
 abstract final class BorrowerCopy {
@@ -20,6 +22,8 @@ abstract final class BorrowerCopy {
   static const String updated = 'Borrower updated';
   static const String archived = 'Borrower archived';
   static const String queued = 'Saved · will sync';
+  static const String contactUnreadable =
+      "Couldn't read that contact. Try again or type the number.";
 
   static String saved(WriteOutcome outcome, String syncedText) =>
       outcome == WriteOutcome.queued ? queued : syncedText;
@@ -43,6 +47,16 @@ class BorrowerForm extends ConsumerStatefulWidget {
 
   final Borrower? existing;
 
+  /// The phone field text for a picked [raw] number: the national display
+  /// (`98450 12890`) when it is a valid Indian mobile, else the raw number
+  /// as stored in the contact, so the validation error shows and the user
+  /// can correct it. Never a different number that merely looks valid
+  /// (the input formatter is bypassed).
+  static String pickedPhoneText(String raw) {
+    final e164 = IndianPhone.toE164(raw);
+    return e164 == null ? raw.trim() : IndianPhone.nationalDisplay(e164);
+  }
+
   @override
   ConsumerState<BorrowerForm> createState() => _BorrowerFormState();
 }
@@ -56,10 +70,17 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
   bool _busy = false;
   String? _error;
 
+  /// The location to save (null = none); starts as the stored one.
+  BorrowerLocation? _location;
+
+  /// Set after a contact pick so a picked number's error shows at once.
+  AutovalidateMode? _phoneAutovalidate;
+
   @override
   void initState() {
     super.initState();
     final b = widget.existing;
+    _location = b?.location;
     _name = TextEditingController(text: b?.name ?? '');
     _phone = TextEditingController(
       text: IndianPhone.nationalDisplay(b?.phoneE164),
@@ -80,6 +101,36 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
   }
 
   void _onPhoneChanged() => setState(() {});
+
+  /// Fills the phone (and the name, only when empty) from the system
+  /// contact picker. Cancel changes nothing; a failure shows a snackbar.
+  Future<void> _pickContact() async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final PickedContact? picked;
+    try {
+      picked = await ref.read(contactPickerProvider).pickPhone();
+    } on Object {
+      // ContactPickerException (no_activity, query_failed, invalidReply)
+      // or anything unexpected: never crash, let the user type it.
+      messenger?.showSnackBar(
+        const SnackBar(content: Text(BorrowerCopy.contactUnreadable)),
+      );
+      return;
+    }
+    if (picked == null || !mounted) return;
+    final text = BorrowerForm.pickedPhoneText(picked.rawNumber);
+    // Set the value directly: the input formatter would mangle a raw
+    // contact number (`098450 12890` → `09845 01289`).
+    _phone.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    final name = picked.name?.trim() ?? '';
+    if (_name.text.trim().isEmpty && name.isNotEmpty) {
+      _name.text = name.characters.take(BorrowerValidators.nameMax).toString();
+    }
+    setState(() => _phoneAutovalidate = AutovalidateMode.always);
+  }
 
   /// The other borrower already using the typed number, if any.
   Borrower? _duplicate(List<Borrower> all) {
@@ -111,6 +162,7 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
           phone: _phone.text,
           locality: _locality.text,
           notes: _notes.text,
+          location: _location,
         );
         id = created.id;
         text = BorrowerCopy.saved(created.outcome, BorrowerCopy.added);
@@ -121,6 +173,8 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
           phone: _phone.text,
           locality: _locality.text,
           notes: _notes.text,
+          location: _location,
+          clearLocation: _location == null,
         );
         id = existing.id;
         text = BorrowerCopy.saved(outcome, BorrowerCopy.updated);
@@ -175,6 +229,8 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
             controller: _phone,
             label: 'Mobile number',
             required: true,
+            autovalidateMode: _phoneAutovalidate,
+            onPickContact: _busy ? null : () => unawaited(_pickContact()),
           ),
           if (duplicate != null) ...<Widget>[
             const SizedBox(height: AppSpacing.xs),
@@ -223,6 +279,12 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
               labelText: 'Notes (optional)',
               counterText: '',
             ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          LocationCaptureField(
+            initial: widget.existing?.location,
+            enabled: !_busy,
+            onChanged: (BorrowerLocation? l) => _location = l,
           ),
           if (_error != null) ...<Widget>[
             const SizedBox(height: AppSpacing.md),

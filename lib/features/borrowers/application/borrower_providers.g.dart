@@ -618,18 +618,21 @@ final class BorrowerSummaryFamily extends $Family
   String toString() => r'borrowerSummaryProvider';
 }
 
-/// Borrower use-cases (owner only; the rules enforce it too).
+/// Borrower use-cases. Create, edit and archive are owner only; setting
+/// the location is open to any member (the rules enforce both).
 
 @ProviderFor(borrowerActions)
 final borrowerActionsProvider = BorrowerActionsProvider._();
 
-/// Borrower use-cases (owner only; the rules enforce it too).
+/// Borrower use-cases. Create, edit and archive are owner only; setting
+/// the location is open to any member (the rules enforce both).
 
 final class BorrowerActionsProvider
     extends
         $FunctionalProvider<BorrowerActions, BorrowerActions, BorrowerActions>
     with $Provider<BorrowerActions> {
-  /// Borrower use-cases (owner only; the rules enforce it too).
+  /// Borrower use-cases. Create, edit and archive are owner only; setting
+  /// the location is open to any member (the rules enforce both).
   BorrowerActionsProvider._()
     : super(
         from: null,

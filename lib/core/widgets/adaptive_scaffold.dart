@@ -25,6 +25,13 @@ class AdaptiveDestination {
 ///
 /// The body is centred, capped at [WindowSize.maxContentWidth] and given
 /// the breakpoint margin (16 / 24 / 32).
+///
+/// Display cutouts (landscape camera notch / punch-hole): backgrounds draw
+/// edge to edge, content stays clear. On rail layouts the rail's surface
+/// fills the left inset with the rail padded inside it, and the body is
+/// padded by the right inset while the app bar and scaffold background
+/// still paint into it. On compact the body is padded by both side insets.
+/// Top / bottom insets are left to the app bar, NavigationBar and Scaffold.
 class AdaptiveScaffold extends StatelessWidget {
   const AdaptiveScaffold({
     required this.destinations,
@@ -75,7 +82,9 @@ class AdaptiveScaffold extends StatelessWidget {
     if (size == WindowSize.compact) {
       return Scaffold(
         appBar: appBar,
-        body: content,
+        // Side insets only: Scaffold already strips the top / bottom insets
+        // consumed by the app bar and NavigationBar.
+        body: SafeArea(top: false, bottom: false, child: content),
         bottomNavigationBar: NavigationBar(
           selectedIndex: selectedIndex,
           onDestinationSelected: onDestinationSelected,
@@ -104,66 +113,87 @@ class AdaptiveScaffold extends StatelessWidget {
       body: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          SafeArea(
-            right: false,
-            child: LayoutBuilder(
-              builder: (BuildContext context, BoxConstraints constraints) {
-                // Scrolls instead of overflowing if even the compact rail
-                // is taller than the window.
-                return SingleChildScrollView(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: constraints.maxHeight,
-                    ),
-                    child: IntrinsicHeight(
-                      child: NavigationRail(
-                        selectedIndex: selectedIndex,
-                        onDestinationSelected: onDestinationSelected,
-                        labelType: fullRail
-                            ? NavigationRailLabelType.all
-                            : NavigationRailLabelType.none,
-                        groupAlignment: -1,
-                        leading: railFab != null || railHeader != null
-                            ? Padding(
-                                padding: const EdgeInsets.only(
-                                  bottom: AppSpacing.md,
-                                ),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: <Widget>[
-                                    ?railHeader,
-                                    if (railHeader != null && railFab != null)
-                                      const SizedBox(height: AppSpacing.sm),
-                                    ?railFab,
-                                  ],
-                                ),
-                              )
-                            : null,
-                        destinations: <NavigationRailDestination>[
-                          for (final d in destinations)
-                            NavigationRailDestination(
-                              icon: Icon(d.icon),
-                              selectedIcon: Icon(d.selectedIcon ?? d.icon),
-                              label: Text(d.label),
-                            ),
-                        ],
+          // The rail surface paints into the left inset (cutout strip); the
+          // rail itself sits inside the SafeArea, clear of the cutout.
+          ColoredBox(
+            color:
+                NavigationRailTheme.of(context).backgroundColor ??
+                AppColors.surface,
+            child: SafeArea(
+              right: false,
+              child: LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints constraints) {
+                  // Scrolls instead of overflowing if even the compact rail
+                  // is taller than the window.
+                  return SingleChildScrollView(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight,
+                      ),
+                      child: IntrinsicHeight(
+                        child: NavigationRail(
+                          selectedIndex: selectedIndex,
+                          onDestinationSelected: onDestinationSelected,
+                          labelType: fullRail
+                              ? NavigationRailLabelType.all
+                              : NavigationRailLabelType.none,
+                          groupAlignment: -1,
+                          leading: railFab != null || railHeader != null
+                              ? Padding(
+                                  padding: const EdgeInsets.only(
+                                    bottom: AppSpacing.md,
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      ?railHeader,
+                                      if (railHeader != null && railFab != null)
+                                        const SizedBox(height: AppSpacing.sm),
+                                      ?railFab,
+                                    ],
+                                  ),
+                                )
+                              : null,
+                          destinations: <NavigationRailDestination>[
+                            for (final d in destinations)
+                              NavigationRailDestination(
+                                icon: Icon(d.icon),
+                                selectedIcon: Icon(d.selectedIcon ?? d.icon),
+                                label: Text(d.label),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
           const VerticalDivider(),
           // The page title (app bar) lives in the content pane so the rail
-          // runs the full body height from the top edge.
+          // runs the full body height from the top edge. The rail consumed
+          // the left inset, so it is removed here (the app bar would pad it
+          // again); the right inset pads the body only, so the app bar and
+          // scaffold background still fill the cutout strip.
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                ?appBar,
-                Expanded(child: content),
-              ],
+            child: MediaQuery.removePadding(
+              context: context,
+              removeLeft: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  ?appBar,
+                  Expanded(
+                    child: SafeArea(
+                      top: false,
+                      bottom: false,
+                      left: false,
+                      child: content,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],

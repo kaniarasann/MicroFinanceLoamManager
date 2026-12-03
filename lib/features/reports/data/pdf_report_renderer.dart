@@ -356,9 +356,12 @@ class PdfReportRenderer {
             'Received',
             'Reversed',
             'Net',
+            // Plain text: the bundled Inter / PJS subsets have no paperclip
+            // glyph, so a symbol would print as a tofu box.
+            'Files',
           ],
-          numeric: const <int>{1, 2, 3, 4},
-          flex: const <double>[3, 2, 3, 3, 3],
+          numeric: const <int>{1, 2, 3, 4, 5},
+          flex: const <double>[3, 2, 3, 3, 3, 1.5],
           rows: <List<String>>[
             for (final d in m.collectionsByDay)
               <String>[
@@ -367,6 +370,7 @@ class PdfReportRenderer {
                 formatInr(d.gross),
                 formatInr(d.reversed),
                 formatInr(d.net),
+                '${d.attachmentCount}',
               ],
           ],
           total: <String>[
@@ -375,6 +379,7 @@ class PdfReportRenderer {
             formatInr(s.collected + s.reversed),
             formatInr(s.reversed),
             formatInr(s.collected),
+            '${m.collectionItems.fold(0, (int a, CollectionItem i) => a + i.attachmentCount)}',
           ],
         ),
       if (m.waivers.isNotEmpty) ...<pw.Widget>[

@@ -82,8 +82,35 @@ ActivityChange? activityChange(String field, String? before, String? after) {
   );
 }
 
+/// The "Location" change between two borrower locations, as display
+/// strings only (never raw coordinates):
+/// - none → `set (±12 m)`;
+/// - `set (±12 m)` → `updated (±8 m)`;
+/// - `set (±12 m)` → `removed`.
+///
+/// Null when nothing changed.
+ActivityChange? borrowerLocationChange(
+  BorrowerLocation? before,
+  BorrowerLocation? after,
+) {
+  if (before == after) return null;
+  if (before == null) {
+    return ActivityChange(
+      field: 'Location',
+      before: 'none',
+      after: 'set (${after!.accuracyLabel})',
+    );
+  }
+  return ActivityChange(
+    field: 'Location',
+    before: 'set (${before.accuracyLabel})',
+    after: after == null ? 'removed' : 'updated (${after.accuracyLabel})',
+  );
+}
+
 /// Before → after for a borrower edit: name, phone (formatted), locality,
-/// notes. Empty when nothing changed (then nothing is written).
+/// notes, location (accuracy only). Empty when nothing changed (then
+/// nothing is written).
 List<ActivityChange> borrowerDiff(Borrower before, Borrower after) =>
     <ActivityChange>[
       ?activityChange('Name', before.name, after.name),
@@ -94,6 +121,7 @@ List<ActivityChange> borrowerDiff(Borrower before, Borrower after) =>
       ),
       ?activityChange('Locality', before.locality, after.locality),
       ?activityChange('Notes', before.notes, after.notes),
+      ?borrowerLocationChange(before.location, after.location),
     ];
 
 /// Factories for every [ActivityType]. [id] is a client uuid v4; [now] is
@@ -264,7 +292,9 @@ abstract final class ActivityBuilder {
   // ------------------------------------------------------------- money
 
   /// A payment; when it [closes] the loan the entry is also a loans event
-  /// (`meta.closesLoan`), which is the "loan closed" entry.
+  /// (`meta.closesLoan`), which is the "loan closed" entry. [attachments]
+  /// is the number of files added in the same batch (`meta.attachments`,
+  /// omitted when 0); no separate `attachmentAdded` entry is written.
   static ActivityEvent paymentRecorded({
     required String id,
     required Contract contract,
@@ -272,6 +302,7 @@ abstract final class ActivityBuilder {
     required bool closes,
     required ActivityActor actor,
     required DateTime now,
+    int attachments = 0,
   }) => _onContract(
     id: id,
     type: ActivityType.paymentRecorded,
@@ -287,6 +318,7 @@ abstract final class ActivityBuilder {
       'txId': payment.id,
       'paidOn': payment.paidOn.toString(),
       if (closes) 'closesLoan': true,
+      if (attachments > 0) 'attachments': attachments,
     },
   );
 
@@ -300,6 +332,7 @@ abstract final class ActivityBuilder {
     required bool reopens,
     required ActivityActor actor,
     required DateTime now,
+    int attachments = 0,
   }) => _onContract(
     id: id,
     type: ActivityType.paymentReversed,
@@ -315,6 +348,7 @@ abstract final class ActivityBuilder {
       'reversedType': original.type.name,
       'paidOn': original.paidOn.toString(),
       if (reopens) 'reopensLoan': true,
+      if (attachments > 0) 'attachments': attachments,
     },
   );
 
@@ -487,6 +521,133 @@ abstract final class ActivityBuilder {
       'toDate': newDueDate.toString(),
       'seq': source.seq,
       'toInstallmentId': newInstallmentId,
+    },
+  );
+
+  /// A member set, updated or cleared ([location] null) a borrower's
+  /// location. [borrower] is the state before the write. Null when the
+  /// location did not change (nothing is written).
+  static ActivityEvent? borrowerLocationSet({
+    required String id,
+    required Borrower borrower,
+    required BorrowerLocation? location,
+    required ActivityActor actor,
+    required DateTime now,
+  }) {
+    final change = borrowerLocationChange(borrower.location, location);
+    if (change == null) return null;
+    return _onBorrower(
+      id: id,
+      type: ActivityType.borrowerLocationSet,
+      borrower: borrower,
+      actor: actor,
+      now: now,
+      changes: <ActivityChange>[change],
+    );
+  }
+
+  // --------------------------------------------------------- attachments
+
+  /// The subject of an attachment entry: the [contract] for a `transaction`
+  /// or `contract` parent (second category `loans`), the [borrower] for a
+  /// `borrower` parent (second category `borrowers`).
+  static ActivityEvent _onAttachmentParent({
+    required String id,
+    required ActivityType type,
+    required AttachmentParentKind parentKind,
+    required Contract? contract,
+    required Borrower? borrower,
+    required ActivityActor actor,
+    required DateTime now,
+    required Map<String, dynamic> meta,
+    String? reason,
+  }) {
+    if (parentKind == AttachmentParentKind.borrower) {
+      if (borrower == null) {
+        throw ArgumentError.notNull('borrower');
+      }
+      return _event(
+        id: id,
+        type: type,
+        actor: actor,
+        now: now,
+        subjectKind: ActivitySubjectKind.borrower,
+        subjectId: borrower.id,
+        subjectLabel: borrower.name,
+        extraCategories: const <ActivityCategory>[ActivityCategory.borrowers],
+        borrowerId: borrower.id,
+        reason: reason,
+        meta: meta,
+      );
+    }
+    if (contract == null) {
+      throw ArgumentError.notNull('contract');
+    }
+    return _onContract(
+      id: id,
+      type: type,
+      contract: contract,
+      actor: actor,
+      now: now,
+      extraCategories: const <ActivityCategory>[ActivityCategory.loans],
+      reason: reason,
+      meta: meta,
+    );
+  }
+
+  /// [count] files added later to a payment ([txId]), a contract or a
+  /// borrower: one entry for the whole batch. Pass [contract] for a
+  /// `transaction` / `contract` parent and [borrower] for a `borrower`
+  /// parent.
+  static ActivityEvent attachmentAdded({
+    required String id,
+    required AttachmentParentKind parentKind,
+    required int count,
+    required ActivityActor actor,
+    required DateTime now,
+    Contract? contract,
+    Borrower? borrower,
+    String? txId,
+  }) => _onAttachmentParent(
+    id: id,
+    type: ActivityType.attachmentAdded,
+    parentKind: parentKind,
+    contract: contract,
+    borrower: borrower,
+    actor: actor,
+    now: now,
+    meta: <String, dynamic>{
+      'count': count,
+      'parentKind': parentKind.name,
+      'txId': ?txId,
+    },
+  );
+
+  /// An owner soft-removed [attachment]. Pass [contract] for a
+  /// `transaction` / `contract` parent and [borrower] for a `borrower`
+  /// parent.
+  static ActivityEvent attachmentRemoved({
+    required String id,
+    required Attachment attachment,
+    required ActivityActor actor,
+    required DateTime now,
+    Contract? contract,
+    Borrower? borrower,
+    String? reason,
+  }) => _onAttachmentParent(
+    id: id,
+    type: ActivityType.attachmentRemoved,
+    parentKind: attachment.parentKind,
+    contract: contract,
+    borrower: borrower,
+    actor: actor,
+    now: now,
+    reason: reason,
+    meta: <String, dynamic>{
+      'attachmentId': attachment.id,
+      'fileName': clipText(attachment.fileName, maxActivityChangeValue),
+      'parentKind': attachment.parentKind.name,
+      'txId': ?attachment.txId,
     },
   );
 
@@ -684,12 +845,28 @@ String activitySummary(ActivityEvent e) {
     ActivityType.memberRemoved => 'Removed $label',
     ActivityType.memberLeft => '$label left the company',
     ActivityType.inviteSent =>
-      e.meta?['resend'] == true
-          ? 'Resent invite to $label'
-          : 'Invited $label',
+      e.meta?['resend'] == true ? 'Resent invite to $label' : 'Invited $label',
     ActivityType.inviteRevoked => 'Revoked invite for $label',
     ActivityType.companySettingsChanged =>
       'Renamed the company · '
           '${e.changes?.first.before} → ${e.changes?.first.after}',
+    ActivityType.attachmentAdded => _attachmentAddedSummary(e),
+    ActivityType.attachmentRemoved =>
+      'Removed attachment ${e.meta?['fileName'] ?? ''} from $label',
+    ActivityType.borrowerLocationSet => switch (e.changes?.first.after) {
+      'removed' => 'Removed the location of $label',
+      final String a when a.startsWith('set') => 'Saved the location of $label',
+      _ => 'Updated the location of $label',
+    },
   };
+}
+
+String _attachmentAddedSummary(ActivityEvent e) {
+  final n = (e.meta?['count'] as int?) ?? 0;
+  final files = n == 1 ? '1 attachment' : '$n attachments';
+  final onPayment =
+      e.meta?['parentKind'] == AttachmentParentKind.transaction.name;
+  return onPayment
+      ? 'Added $files to a payment on ${e.subjectLabel}'
+      : 'Added $files to ${e.subjectLabel}';
 }

@@ -33,6 +33,8 @@ Future<FakeFirebaseFirestore> pumpPayments(
   Role role = Role.owner,
   LedgerSeed? seed,
   CivilDate? today,
+  List<Override> extraOverrides = const <Override>[],
+  double textScale = 1,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, height);
@@ -83,8 +85,18 @@ Future<FakeFirebaseFirestore> pumpPayments(
             },
           ),
         ),
+        ...extraOverrides,
       ],
-      child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
+      child: MaterialApp.router(
+        theme: AppTheme.light,
+        routerConfig: router,
+        builder: (BuildContext c, Widget? child) => MediaQuery(
+          data: MediaQuery.of(
+            c,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+      ),
     ),
   );
   await pumpFrames(tester);

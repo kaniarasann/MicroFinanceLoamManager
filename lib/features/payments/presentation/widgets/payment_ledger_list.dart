@@ -8,6 +8,7 @@ import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/status_pill.dart';
 import '../../../../domain/ledger/tx_order.dart';
 import '../../../../domain/models/models.dart';
+import '../../../attachments/presentation/widgets/attachment_count_badge.dart';
 import '../../../contracts/application/loan_label.dart';
 
 /// The contract's money ledger, newest first: payments (reversed ones
@@ -20,6 +21,8 @@ class PaymentLedgerList extends StatelessWidget {
     required this.transactions,
     required this.canReverse,
     required this.onReverse,
+    this.attachmentsByTx = const <String, List<Attachment>>{},
+    this.onAttachments,
     super.key,
   });
 
@@ -28,6 +31,14 @@ class PaymentLedgerList extends StatelessWidget {
   /// Owner only (the rules enforce it too).
   final bool canReverse;
   final ValueChanged<LedgerTransaction> onReverse;
+
+  /// Active attachments per transaction id (payments and reversals).
+  final Map<String, List<Attachment>> attachmentsByTx;
+
+  /// Opens a payment's attachments (with its reversal, if any). Null hides
+  /// the row menu.
+  final void Function(LedgerTransaction payment, LedgerTransaction? reversal)?
+  onAttachments;
 
   @override
   Widget build(BuildContext context) {
@@ -97,6 +108,12 @@ class PaymentLedgerList extends StatelessWidget {
       if (t.recordedByName.isNotEmpty) t.recordedByName,
     ].join(' · ');
     const muted = AppColors.textSecondary;
+    final isPayment = t.type == TxType.payment;
+    final attachmentCount = isPayment
+        ? (attachmentsByTx[t.id]?.length ?? 0) +
+              (reversal == null ? 0 : attachmentsByTx[reversal.id]?.length ?? 0)
+        : 0;
+    final open = isPayment ? onAttachments : null;
     return AppCard(
       key: ValueKey<String>('ledger_tx_${t.id}'),
       child: Column(
@@ -129,22 +146,56 @@ class PaymentLedgerList extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
-              MoneyText(
-                t.amount,
-                key: ValueKey<String>('ledger_amount_${t.id}'),
-                color: reversed
-                    ? muted
-                    : t.type == TxType.payment
-                    ? AppColors.collected
-                    : isWaiver
-                    ? muted
-                    : null,
-                style: reversed
-                    ? AppTextStyles.currencyItem.copyWith(
-                        decoration: TextDecoration.lineThrough,
-                      )
-                    : null,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: <Widget>[
+                  MoneyText(
+                    t.amount,
+                    key: ValueKey<String>('ledger_amount_${t.id}'),
+                    color: reversed
+                        ? muted
+                        : t.type == TxType.payment
+                        ? AppColors.collected
+                        : isWaiver
+                        ? muted
+                        : null,
+                    style: reversed
+                        ? AppTextStyles.currencyItem.copyWith(
+                            decoration: TextDecoration.lineThrough,
+                          )
+                        : null,
+                  ),
+                  if (attachmentCount > 0)
+                    AttachmentCountBadge(
+                      key: ValueKey<String>('ledger_attachments_${t.id}'),
+                      count: attachmentCount,
+                    ),
+                ],
               ),
+              if (open != null)
+                PopupMenuButton<String>(
+                  key: ValueKey<String>('ledger_menu_${t.id}'),
+                  tooltip: 'Payment options',
+                  icon: const Icon(Icons.more_vert),
+                  onSelected: (String _) => open(t, reversal),
+                  itemBuilder: (BuildContext _) => <PopupMenuEntry<String>>[
+                    PopupMenuItem<String>(
+                      key: ValueKey<String>(
+                        'ledger_attachments_action_${t.id}',
+                      ),
+                      value: 'attachments',
+                      child: ListTile(
+                        leading: const Icon(Icons.attach_file),
+                        title: Text(
+                          attachmentCount > 0
+                              ? 'Attachments ($attachmentCount)'
+                              : 'Attachments',
+                          style: AppTextStyles.bodyMdTabular,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
             ],
           ),
           if (reversed) ...<Widget>[

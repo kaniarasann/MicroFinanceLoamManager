@@ -1,6 +1,7 @@
 import '../../core/money/money.dart';
 import '../../core/time/civil_date.dart';
 import '../ledger/overdue_tracker.dart';
+import '../models/attachment.dart';
 import '../models/contract.dart';
 import '../models/enums.dart';
 import '../models/ledger_transaction.dart';
@@ -37,12 +38,13 @@ enum ReportSection {
   };
 }
 
-/// The raw rows a report is built from (Section 2 §6, Q1–Q3).
+/// The raw rows a report is built from (Section 2 §6, Q1–Q4).
 final class ReportData {
   const ReportData({
     required this.transactions,
     required this.createdContracts,
     required this.cancelledContracts,
+    this.transactionAttachments = const <Attachment>[],
     this.complete = true,
   });
 
@@ -54,6 +56,10 @@ final class ReportData {
 
   /// Q3: every cancelled contract of the company (filtered by date later).
   final List<Contract> cancelledContracts;
+
+  /// Q4: the company's not-removed transaction attachments (metadata only;
+  /// addendum 2026-12-02 §5). Counted per `txId` by the builder.
+  final List<Attachment> transactionAttachments;
 
   /// False when the server was unreachable and the rows came from the
   /// phone's cache ("may be incomplete").
@@ -194,12 +200,17 @@ final class DayTotal {
     required this.paymentCount,
     required this.gross,
     required this.reversed,
+    this.attachmentCount = 0,
   });
 
   final CivilDate date;
   final int paymentCount;
   final Money gross;
   final Money reversed;
+
+  /// Files attached to that day's payments and reversals (a count, not
+  /// money).
+  final int attachmentCount;
 
   Money get net => gross - reversed;
 }
@@ -226,6 +237,7 @@ final class CollectionItem {
     required this.amount,
     required this.recordedBy,
     required this.onboarding,
+    this.attachmentCount = 0,
   });
 
   final CivilDate date;
@@ -240,6 +252,10 @@ final class CollectionItem {
 
   /// Written by loan onboarding (past cash dated in the range).
   final bool onboarding;
+
+  /// Active (not removed) files attached to this transaction itself. A
+  /// reversal counts its own attachments, not its original's.
+  final int attachmentCount;
 }
 
 /// One early-closure waiver (or its reversal). Not cash.

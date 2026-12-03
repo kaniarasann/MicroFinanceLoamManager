@@ -12,8 +12,11 @@ import '../../../core/money/money.dart';
 import '../../../core/time/civil_date.dart';
 import '../../../core/time/ist_clock.dart';
 import '../../../domain/activity/activity_builder.dart';
+import '../../../domain/attachments/prepared_attachment.dart';
 import '../../../domain/ledger/ledger.dart';
 import '../../../domain/models/models.dart';
+import '../../attachments/data/attachment_repository.dart'
+    show AttachmentParent, AttachmentRepository;
 import '../../contracts/data/contract_repository.dart';
 
 export '../../contracts/data/contract_repository.dart'
@@ -58,6 +61,7 @@ final class RecordPaymentCommand {
     required this.actor,
     this.reference,
     this.note,
+    this.attachments = const <PreparedAttachment>[],
   });
 
   final String cid;
@@ -68,6 +72,11 @@ final class RecordPaymentCommand {
   final LedgerActor actor;
   final String? reference;
   final String? note;
+
+  /// Files attached in the Record Payment sheet (≤ 10), already in the
+  /// outbox. Their docs ride in the payment's atomic batch and the
+  /// `paymentRecorded` entry carries `meta.attachments`.
+  final List<PreparedAttachment> attachments;
 
   String get contractId => snapshot.contract.id;
 }
@@ -155,6 +164,7 @@ final class ReversePaymentCommand {
     required this.reason,
     required this.today,
     required this.actor,
+    this.attachments = const <PreparedAttachment>[],
   });
 
   final String cid;
@@ -163,6 +173,9 @@ final class ReversePaymentCommand {
   final String reason;
   final CivilDate today;
   final LedgerActor actor;
+
+  /// Files attached to the reversal itself (≤ 10), already in the outbox.
+  final List<PreparedAttachment> attachments;
 }
 
 /// Cancel a wrongly onboarded loan (owner only): reverse every onboarding
@@ -575,6 +588,11 @@ class PaymentRepository {
         ValidationFailure(errors.first.field, errors.first.message),
       );
     }
+    try {
+      AttachmentRepository.validateFiles(cmd.attachments);
+    } on ValidationFailure catch (f) {
+      return Future<PaymentWriteResult>.error(f);
+    }
 
     final now = _clock.nowIst().toUtc();
     final txId = _uuid.v4();
@@ -613,6 +631,7 @@ class PaymentRepository {
             closes: closes,
             actor: cmd.actor.activity,
             now: now,
+            attachments: cmd.attachments.length,
           ),
         ),
       )
@@ -628,6 +647,14 @@ class PaymentRepository {
           },
         ),
       );
+    _addAttachments(
+      out,
+      cmd.cid,
+      AttachmentParent.transaction(txId: txId, contract: c),
+      cmd.attachments,
+      cmd.actor,
+      now,
+    );
     if (closes) _flipActive(out.spill, cmd.cid, snap, active: false);
     return _commit(out, txId, 'payment', closed: closes, balanceAfter: after);
   }
@@ -946,6 +973,11 @@ class PaymentRepository {
         ),
       );
     }
+    try {
+      AttachmentRepository.validateFiles(cmd.attachments);
+    } on ValidationFailure catch (f) {
+      return Future<PaymentWriteResult>.error(f);
+    }
 
     final now = _clock.nowIst().toUtc();
     final txId = _uuid.v4();
@@ -991,6 +1023,7 @@ class PaymentRepository {
             reopens: reopens,
             actor: _owner(cmd.actor),
             now: now,
+            attachments: cmd.attachments.length,
           ),
         ),
       )
@@ -1008,6 +1041,14 @@ class PaymentRepository {
           },
         ),
       );
+    _addAttachments(
+      out,
+      cmd.cid,
+      AttachmentParent.transaction(txId: txId, contract: c),
+      cmd.attachments,
+      cmd.actor,
+      now,
+    );
     if (reopens) _flipActive(out.spill, cmd.cid, snap, active: true);
     return _commit(
       out,
@@ -1422,6 +1463,28 @@ class PaymentRepository {
       op(b);
     }
     return b;
+  }
+
+  /// One attachment doc create per file in the atomic part of [out] (same
+  /// batch as the transaction, so the rules' `existsAfter(parent)` holds).
+  void _addAttachments(
+    ChunkedBatch out,
+    String cid,
+    AttachmentParent parent,
+    List<PreparedAttachment> files,
+    LedgerActor actor,
+    DateTime now,
+  ) {
+    for (final f in files) {
+      final doc = AttachmentRepository.buildDoc(
+        cid: cid,
+        parent: parent,
+        file: f,
+        actor: actor.activity,
+        now: now,
+      );
+      out.primary((WriteBatch b) => b.set(_refs.attachment(cid, doc.id), doc));
+    }
   }
 
   /// `contractActive: [active]` on every installment and transaction of

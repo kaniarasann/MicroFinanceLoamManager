@@ -17,12 +17,15 @@ import '../../../../core/widgets/segmented_toggle.dart';
 import '../../../../core/widgets/status_pill.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../../../domain/models/models.dart';
+import '../../../attachments/application/attachment_providers.dart';
+import '../../../attachments/presentation/widgets/attachment_strip.dart';
 import '../../../company/application/company_providers.dart';
 import '../../../company/presentation/widgets/member_avatar.dart';
 import '../../application/borrower_providers.dart';
 import '../../application/reminder_message.dart';
 import 'active_contract_card.dart';
 import 'borrower_form.dart';
+import 'borrower_location_row.dart';
 import 'closed_contract_card.dart';
 import 'ledger_entry_tile.dart';
 import 'standing_pill.dart';
@@ -71,6 +74,9 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
     final summaryAsync = ref.watch(borrowerSummaryProvider(widget.borrowerId));
     final isOwner = ref.watch(currentRoleProvider) == Role.owner;
     final margin = WindowSize.of(context).margin;
+    final attachmentsAsync = ref.watch(
+      attachmentsForBorrowerProvider(widget.borrowerId),
+    );
 
     final borrower = borrowerAsync.value;
     if (borrower == null) {
@@ -108,6 +114,8 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
               unawaited(showBorrowerForm(context, existing: borrower)),
           onArchive: () => unawaited(_archive(borrower, summary)),
         ),
+        const SizedBox(height: AppSpacing.md),
+        BorrowerLocationRow(borrower: borrower),
         const SizedBox(height: AppSpacing.md),
         if (summary == null)
           summaryAsync.hasError
@@ -160,6 +168,13 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
             _Receipts(entries: summary.recentReceipts),
           ],
         ],
+        const SizedBox(height: AppSpacing.md),
+        AttachmentStrip(
+          key: const ValueKey<String>('borrower_attachments'),
+          attachments: attachmentsAsync.value ?? const <Attachment>[],
+          parent: AttachmentParent.borrower(borrower),
+          loading: attachmentsAsync.isLoading && !attachmentsAsync.hasValue,
+        ),
       ],
     );
   }
@@ -274,9 +289,7 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
     );
     if (ok != true) return;
     try {
-      final outcome = await ref
-          .read(borrowerActionsProvider)
-          .archive(borrower);
+      final outcome = await ref.read(borrowerActionsProvider).archive(borrower);
       messenger?.showSnackBar(
         SnackBar(
           content: Text(BorrowerCopy.saved(outcome, BorrowerCopy.archived)),

@@ -111,6 +111,14 @@ ReportData sampleData({bool complete = true, int extraLoans = 0}) {
           disbursedOn: n6,
         ),
     ],
+    // Q4: p1 has two files (plus a removed one, never returned by Q4 but
+    // ignored if it were), the reversal r1 has its own one.
+    transactionAttachments: <Attachment>[
+      txAttachment('a1', txId: 'p1'),
+      txAttachment('a2', txId: 'p1'),
+      txAttachment('a3', txId: 'p1', removed: true),
+      txAttachment('a4', txId: 'r1'),
+    ],
     cancelledContracts: <Contract>[
       contract(
         'c9',

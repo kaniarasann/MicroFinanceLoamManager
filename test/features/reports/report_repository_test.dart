@@ -105,6 +105,19 @@ void main() {
       ),
     );
     await addContract(contract('c-other'), 'co2');
+    // Q4: active transaction files only.
+    Future<void> addFile(Attachment a, [String company = cid]) =>
+        refs.attachment(company, a.id).set(a);
+    await addFile(txAttachment('f1', txId: 'in1'));
+    await addFile(txAttachment('f2', txId: 'in1', removed: true));
+    await addFile(
+      txAttachment(
+        'f3',
+        txId: 'c-first',
+        parentKind: AttachmentParentKind.contract,
+      ),
+    );
+    await addFile(txAttachment('f4', txId: 'other'), 'co2');
   });
 
   test(
@@ -136,8 +149,17 @@ void main() {
       expect(data.transactions, hasLength(2));
       expect(data.createdContracts, hasLength(1));
       expect(data.cancelledContracts, hasLength(1));
+      expect(data.transactionAttachments, hasLength(1));
     },
   );
+
+  test('Q4: active transaction attachments of this company only', () async {
+    final data = await ReportRepository(firestore: db).load(cid, november);
+    expect(
+      data.transactionAttachments.map((Attachment a) => a.id).toList(),
+      <String>['f1'],
+    );
+  });
 
   test('permission denied is not hidden behind the cache', () async {
     final repo = _OfflineRepository(db, 'permission-denied');

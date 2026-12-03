@@ -105,6 +105,9 @@ const _$ActivityTypeEnumMap = {
   ActivityType.inviteSent: 'inviteSent',
   ActivityType.inviteRevoked: 'inviteRevoked',
   ActivityType.companySettingsChanged: 'companySettingsChanged',
+  ActivityType.attachmentAdded: 'attachmentAdded',
+  ActivityType.attachmentRemoved: 'attachmentRemoved',
+  ActivityType.borrowerLocationSet: 'borrowerLocationSet',
 };
 
 const _$ActivityCategoryEnumMap = {

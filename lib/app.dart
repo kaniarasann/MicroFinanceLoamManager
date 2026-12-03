@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/routing/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'domain/ledger/notification_plan.dart';
+import 'features/attachments/application/attachment_providers.dart';
 import 'features/auth/application/lock_controller.dart';
 import 'features/company/application/company_providers.dart';
 import 'features/contracts/application/onboarding_resumer.dart';
@@ -65,6 +66,12 @@ class _AppState extends ConsumerState<App> {
       ..watch(installReferrerBootstrapProvider)
       // Finishes onboarding sync lists (owners) on change and app resume.
       ..watch(onboardingAutoResumeProvider)
+      // Attachment uploads: starts once the user and company resolve, then
+      // on connectivity regained and app resume.
+      ..listen<AttachmentOutboxRunner>(
+        attachmentOutboxRunnerProvider,
+        (_, _) {},
+      )
       // Local notifications: plugin + tap wiring, and the re-planner. Listened
       // (not watched), so a new plan never rebuilds the app.
       ..listen<AsyncValue<void>>(notificationBootstrapProvider, (_, _) {})

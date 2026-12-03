@@ -40,6 +40,16 @@ abstract final class FirestorePaths {
   static String activityDoc(String cid, String activityId) =>
       '${activity(cid)}/$activityId';
 
+  /// Attachment metadata (Sprint 10): one flat company collection.
+  static String attachments(String cid) => '${company(cid)}/attachments';
+  static String attachment(String cid, String attachmentId) =>
+      '${attachments(cid)}/$attachmentId';
+
+  /// The Cloud Storage object of an attachment (no extension; the content
+  /// type is in the object metadata). Same shape as the doc path.
+  static String attachmentStoragePath(String cid, String attachmentId) =>
+      'companies/$cid/attachments/$attachmentId';
+
   static String invite(String code) => '$invitesCollection/$code';
 
   static String user(String uid) => '$usersCollection/$uid';
