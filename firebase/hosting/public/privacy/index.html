@@ -63,6 +63,7 @@ footer .wrap{padding-top:16px;padding-bottom:24px}
 <li><strong>Borrower details you enter:</strong> borrower names, phone numbers, locality and notes, and, if a member saves one, the borrower's location. These are entered by you or your company, not by the borrower.</li>
 <li><strong>Loan and payment records:</strong> loans, principal and interest, repayment schedules, payments collected, waivers, reschedules and reversals. Every entry records who made it and when.</li>
 <li><strong>Attachments:</strong> photos and PDF documents that members attach to payments, loans and borrowers, with their details (file name, size, type, who added it and when).</li>
+<li><strong>Activity log:</strong> a record of the actions members take in the app, such as payments recorded, loans created and borrower edits: who did it, their role, when, and what changed.</li>
 </ul>
 <p>We do not read your phone's contact book, and we do not collect your messages, browsing history, analytics, advertising IDs or credit information. The app never tracks your location in the background.</p>
 
@@ -81,6 +82,14 @@ footer .wrap{padding-top:16px;padding-bottom:24px}
 
 <h2>Contacts</h2>
 <p>The app does not read your contact book. When you choose to pick a borrower's number from your contacts, Android's own contact picker opens and shares only the one contact you pick (its name and number) with the app. Only the phone number is saved, and the name too if the name field was empty.</p>
+
+<h2>Activity log and reports</h2>
+<ul>
+<li>Each action a member takes in the app, such as recording a payment, creating a loan or editing a borrower, adds one entry to the company's activity log: who did it and when, the before → after values for edits, and the reason given for a cancellation or reversal.</li>
+<li>Owners can see the log of every member's actions in their company under <strong>Recent activity</strong>. Collectors cannot read it; this is enforced by the server's security rules.</li>
+<li>The activity log is kept like the company's other records: entries are only ever added, never edited or deleted.</li>
+<li>Owners can export reports as PDF or Excel files. A report is created on the phone and shared only where you choose in Android's share sheet. Nothing is uploaded by the app when you export.</li>
+</ul>
 
 <h2>What stays on your phone</h2>
 <ul>
@@ -113,6 +122,7 @@ footer .wrap{padding-top:16px;padding-bottom:24px}
 <ul>
 <li>Your profile, settings and memberships are kept while your account exists and are deleted when you delete your account.</li>
 <li>Loan and payment records are the lending company's financial records. They are permanent: payments are never edited or deleted, and corrections are recorded as reversals. They stay with the company after a member leaves or deletes their account, and keep the name of the person who recorded each entry.</li>
+<li>The activity log is kept like the company's other records and is never deleted. Entries for your actions stay with the company after you leave or delete your account, and keep your name.</li>
 <li>Attachments and borrower locations are kept like the company's other records. Removing an attachment hides it in the app; the file is not deleted. Files you attached stay with the company after you leave or delete your account, and keep your name as the person who added them.</li>
 <li>Data stored only on your phone (MPIN hash, fingerprint preference, scheduled reminders, offline copy) is removed when you delete your account or uninstall the app. Files that have not uploaded yet never reach your company if you delete your account or uninstall the app first; the app warns you before you delete your account.</li>
 </ul>
@@ -120,7 +130,7 @@ footer .wrap{padding-top:16px;padding-bottom:24px}
 <h2>Your rights and choices</h2>
 <ul>
 <li><strong>Access and correction:</strong> you can view and edit your profile in the app. Ledger entries are corrected with a reversal by a company owner.</li>
-<li><strong>Deletion:</strong> you can delete your account in the app or by email. See <a href="/delete-account">Delete your account</a> for what is deleted and what is kept.</li>
+<li><strong>Deletion:</strong> you can delete your account in the app or by email. Your past activity log entries also stay with the company, attributed by your name. See <a href="/delete-account">Delete your account</a> for what is deleted and what is kept.</li>
 <li><strong>Permissions:</strong> the app asks for location permission only when you tap <strong>Use my current location</strong>, and for notification permission for reminders. It keeps working if you refuse either. Photos, files and contacts are chosen in Android's own camera app and pickers, so the app needs no access to your gallery, storage or contact book.</li>
 <li><strong>Notifications:</strong> you can turn reminders off in Settings or in your phone's settings.</li>
 <li><strong>Questions or requests:</strong> email <a href="mailto:kaniarasan.n@gmail.com">kaniarasan.n@gmail.com</a>. We reply within 30 days.</li>

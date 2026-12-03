@@ -92,7 +92,9 @@ Play's **Personal Loan** policy (in India: RBI-licensed lender / NBFC declaratio
 **App name:** Nordic Ledger
 
 **Short description (≤ 80 chars):**
-> Offline bookkeeping ledger for small lending businesses and their collectors.
+> Offline bookkeeping for lending businesses: collections, team activity, reports
+
+(79 characters. The Sprint 9 version, "Offline bookkeeping ledger for small lending businesses and their collectors.", is a fine fallback.)
 
 **Full description (draft):**
 > Nordic Ledger is a bookkeeping app for people who run a small lending business. It keeps your own records of the loans your company has given: borrowers, repayment schedules, collections and what is overdue. It works fully offline and syncs when you are back online.
@@ -104,6 +106,8 @@ Play's **Personal Loan** policy (in India: RBI-licensed lender / NBFC declaratio
 > • Receipts and documents: attach receipt photos and PDFs to payments, loans and borrowers, even offline. They upload when you are back online and the whole team can see them.
 > • Borrower directions: save a borrower's location with one tap at their door, then open directions in your maps app on the next visit.
 > • Dashboard and calendar: see today's collections, upcoming dues and overdue loans at a glance.
+> • Recent activity: owners see who recorded what and when across the team, including what changed in each edit.
+> • Reports: owners export a period's summary, collections and overdue loans as a PDF or Excel file, made on the phone and shared wherever they choose.
 > • Team: invite collectors with a one-time code. Owners manage loans; collectors record payments.
 > • Several companies: belong to more than one company and switch between them. Each company's data is kept separate.
 > • Reminders: optional notifications on your own phone for the day's collections. Borrowers are never messaged automatically.
@@ -115,10 +119,11 @@ Play's **Personal Loan** policy (in India: RBI-licensed lender / NBFC declaratio
 - [ ] **Graphics:**
   - app icon 512×512 (export `assets/launcher/icon.png` at 512);
   - feature graphic 1024×500 (navy background, the mark and "Bookkeeping for lenders");
-  - at least 2 phone screenshots (Dashboard, Borrowers, Record payment, Calendar). Add 7" / 10" tablet screenshots, since the app supports tablets.
-  - Use sample data only: fictional names, no real phone numbers.
+  - at least 2 phone screenshots (Dashboard, Borrowers, Record payment, Calendar), plus Recent activity, Reports, a payment with an attachment and a borrower with a saved location. Add 7" / 10" tablet screenshots (the Recent activity list-detail view reads well there), since the app supports tablets.
+  - Use sample data only: fictional names, no real phone numbers, made-up company and member names in Recent activity.
   - Attachment screenshots: use a made-up receipt, never a real ID document or Aadhaar. Borrower-location screenshots must not show a real address.
-- [ ] Don't include the Stitch mock errors in screenshots or copy: credit scores, "UPI Verified", auto-mandate, "daily interest accruals", SMS to borrowers.
+  - Reports screenshot: the Reports screen with a sample period, not an exported file containing real data.
+- [ ] Don't include the Stitch mock errors in screenshots or copy: credit scores, "UPI Verified", UTR verification, auto-mandate, "daily interest accruals", "Local SQLite encrypted", crypto/hash wording, SMS to borrowers. (Checked 2026-12-03, Sprint 9e: none in the listing or the policy pages; `privacy_parity_test.dart` guards the policy.)
 
 ## 5. Privacy policy and account-deletion web pages (you host; not deployed by us)
 
@@ -138,7 +143,7 @@ Proposal: **Firebase Hosting on the existing project** (free on Spark; same Goog
   - say what is deleted: sign-in, profile, settings, company memberships;
   - say what is kept and why: loan and payment records you entered stay with your company as its financial records, with your name as the recorder. A company whose only member deletes their account is closed.
 
-**Done in the repo (Sprint 9, not deployed):** the static site is in `firebase/hosting/public/` (`index.html`, `privacy/index.html`, `terms/index.html`, `delete-account/index.html`; inline CSS, no scripts). `firebase/firebase.json` has a `hosting` block (`public: hosting/public`, `cleanUrls: true`). Developer: Kanini Systems · contact `kaniarasan.n@gmail.com` · effective date 29 November 2026; privacy and delete-account pages last updated 3 December 2026 (Sprint 10d: attachments, borrower location, contact picker). `test/features/settings/privacy_parity_test.dart` checks that the in-app `privacySections` headings equal the hosted page's `<h2>` headings and that both show the same "last updated" date.
+**Done in the repo (Sprint 9, not deployed):** the static site is in `firebase/hosting/public/` (`index.html`, `privacy/index.html`, `terms/index.html`, `delete-account/index.html`; inline CSS, no scripts). `firebase/firebase.json` has a `hosting` block (`public: hosting/public`, `cleanUrls: true`). Developer: Kanini Systems · contact `kaniarasan.n@gmail.com` · effective date 29 November 2026; privacy and delete-account pages last updated 3 December 2026 (Sprint 10d: attachments, borrower location, contact picker; Sprint 9e: activity log and reports). `test/features/settings/privacy_parity_test.dart` checks that the in-app `privacySections` headings equal the hosted page's `<h2>` headings, that both show the same "last updated" date, that both state the same key facts (storage regions, pickers, owner-only activity log, on-device report exports), and that no Stitch mock-error copy appears.
 
 Final URLs:
 
@@ -217,18 +222,22 @@ Data types collected (all: **collected, not shared, required, purpose = App func
 | Photos and videos → **Photos** | Receipt and document photos that members take with the camera or pick from the gallery and attach to payments, loans or borrowers. Re-encoded on the phone before upload (embedded metadata, including GPS, is removed). Stored in Firebase Cloud Storage (us-east1); visible to the company's members; kept with the company's records (owners can remove one from the app, the file is not deleted). *(App functionality)* |
 | Files and docs → **Files and docs** | PDF documents (for example a signed agreement or a masked Aadhaar) attached to payments, loans or borrowers. Stored in Firebase Cloud Storage (us-east1); visible to the company's members; kept with the company's records. *(App functionality)* |
 | Location → **Precise location** | A borrower's location, captured only when a member taps "Use my current location" (while-in-use permission, never in the background). Stored with the borrower (coordinates, accuracy, time, who captured it) in Firestore; visible to the company's members; used only to open directions in the user's maps app. Android requires the coarse-location permission alongside fine, so if the Console asks, also declare **Approximate location** with the same answers. *(App functionality)* |
+| App activity → **Other actions** | The company's activity log: one entry per in-app action (for example a payment recorded, a loan created, a borrower edited), with who did it, their role, when, before → after values for edits and the reason for a cancellation or reversal. Stored in Firestore; readable only by the company's owners (collectors cannot read it, enforced by security rules); append-only and kept with the company's records, attributed by name after a member deletes their account. *(App functionality)* |
 
-Not collected: contacts (the app does not read the phone's contacts; the user picks one contact in Android's picker, declared above under Phone number), videos, messages, audio, health, web history, app activity/analytics, crash logs, device or advertising IDs, credit score, purchase history, payment card info.
+Reports exported as PDF / Excel are generated on the phone and handed to Android's share sheet; the app uploads nothing when exporting, so they are not a collected data type.
+
+Not collected: contacts (the app does not read the phone's contacts; the user picks one contact in Android's picker, declared above under Phone number), videos, messages, audio, health, web history, app interaction analytics, in-app search history, crash logs, device or advertising IDs, credit score, purchase history, payment card info.
 
 Stored only on the device (not "collected", because it never leaves the phone): the MPIN (salted hash in secure storage), the biometric preference, and scheduled notification contents.
 
 ## 9. Internal testing track (first upload)
 
-**Deploy order for the attachments release (Sprint 10):** the first Play build uses Cloud Storage and the new Firestore rules, so the backend must be live before the build ships, in this order:
+**Deploy order for the first Play release (Sprint 9e: activity log, reports, attachments):** the first Play build uses Cloud Storage and the new Firestore rules (including the `activity` collection), so the backend must be live before the build ships, in this order:
 1. [x] Storage bucket created (default bucket, **us-east1**). Done 2026-12-02.
 2. [x] `firebase deploy --only firestore:rules,firestore:indexes,storage --project microfinance-loan-mgr` (from `firebase/`; `storage.rules` lives next to `firestore.rules` and is deployed with it). Done 2026-12-02.
-3. [ ] Redeploy hosting (`firebase deploy --only hosting`) so the updated privacy and delete-account pages (last updated 3 December 2026) are live before the Data safety form is submitted.
-4. [ ] Then build and upload the `.aab` (steps below).
+3. [ ] `firebase deploy --only hosting` so the updated privacy and delete-account pages (last updated 3 December 2026: activity log, reports, attachments, location) are live **before** the Data safety form (section 8a) is submitted.
+4. [ ] Build the signed `.aab` (section 2).
+5. [ ] Upload it to internal testing (steps below).
 
 1. [ ] Sections 1–2 done: the `.aab` is signed with the **upload** key.
 2. [ ] Play Console → **Test and release → Testing → Internal testing → Create new release**.
@@ -253,6 +262,7 @@ Stored only on the device (not "collected", because it never leaves the phone): 
 - [ ] Bump `version:` in `pubspec.yaml` (`1.0.1+2` and so on).
 - [ ] `flutter analyze`, `flutter test`, `cd firebase && npm test`.
 - [ ] Deploy Firestore **and Storage** rules **before** rolling out a build that depends on them (`firebase deploy --only firestore:rules,firestore:indexes,storage`). This applies to every later change to attachment rules too: otherwise queued batches and uploads are rejected at sync.
+- [ ] If what the app stores or shows changes, update both privacy copies (hosted page and `privacySections`; the parity test must pass), `firebase deploy --only hosting`, and only then update the Data safety form.
 - [ ] `flutter build appbundle --release`, then upload to internal testing, smoke-test, and promote.
 - [ ] Keep `targetSdk` at the level Play requires. Play announces each new API-level deadline (usually 31 Aug each year) in the Console inbox.
 

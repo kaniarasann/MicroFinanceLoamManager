@@ -2218,7 +2218,7 @@ Activity: new types and their payload:
 | 9b | 23 Activity domain + writer · 24 Activity rules, indexes and rules tests · 25 Activity write path in every flow (added 2026-11-30) · plus the Task 31 company-name write path and rules (no UI), so the 9b rules deploy covers it | `kani-orchestrator:role-ui-team`, `kani-orchestrator:role-database-admin` | 9 | awaiting human verification | Deploy the rules and indexes first. Then, on a device and with no new UI, every action writes exactly one correct `activity` doc, visible in the Firebase console: create, onboard, pay (incl. a closing payment), reverse, waive, reschedule, roll over, cancel, borrower add/edit (before → after), invite send/revoke, accept, role change and remove. An offline payment syncs together with its activity doc. The emulator rules tests show a collector can create but not read activity, and that docs are immutable. |
 | 9c | 26 Activity UI: bell, unread badge, Activity screen phone + tablet, filters, pagination · 31 Edit company name, owner UI (added 2026-11-30; its write path and rules ship in 9b). User decision 2026-12-01: the company switcher must read the live company doc name, so other members see a rename after sync | `kani-orchestrator:role-ui-team` | 9b | awaiting human verification | Owner A renames the company in Settings, and both devices show the new name. With two owners on two devices, owner B records a payment and edits a borrower. Owner A's bell shows the unread count after sync. The Activity screen lists both entries under Today, with before → after for the edit. The category, date and person filters and "Load older" work. Opening the screen clears the badge. A collector sees no bell and cannot open `/activity`. The tablet shows the 40/60 split. |
 | 9d | 27 Report data + domain · 28 PDF and XLSX exporters · 29 Reports screen + share (added 2026-11-30) | `kani-orchestrator:role-ui-team` | 9 | awaiting human verification | On a device, as owner:<br>- pick This month, Last month or a custom range;<br>- the preview totals match the dashboard for the same data (new vs onboarded loans, disbursed, collections by mode net of reversals, rollovers, cancellations with reason);<br>- Export PDF and Export Excel each open the Android share sheet;<br>- the PDF shows `₹` with Indian grouping, and the .xlsx opens in Sheets with numeric rupee cells and the same totals;<br>- offline shows the "may be incomplete" banner;<br>- a collector cannot reach Reports. |
-| 9e | 30 Content: Play listing, privacy policy (hosted + in-app), checklist Data safety · 17 (closing step) Release rebuild + internal-testing upload (added 2026-11-30) | `kani-orchestrator:role-ui-team` | 9c, 9d | pending | The checklist and the privacy policy (web page and in-app Legal screen, identical headings) describe the activity log and the reports, and the Data safety table lists App activity. The rules, indexes and hosting are deployed. A signed release `.aab` that includes both features builds and is ready for the internal-testing upload. |
+| 9e | 30 Content: Play listing, privacy policy (hosted + in-app), checklist Data safety · 17 (closing step) Release rebuild + internal-testing upload (added 2026-11-30) | `kani-orchestrator:role-ui-team` | 9c, 9d | passed | The checklist and the privacy policy (web page and in-app Legal screen, identical headings) describe the activity log and the reports, and the Data safety table lists App activity. The rules, indexes and hosting are deployed. A signed release `.aab` that includes both features builds and is ready for the internal-testing upload. |
 | 10 | 32 Domain (location, attachments, activity types, phone normalisation, outbox backoff) · 33 Firestore + Storage rules, config, indexes, rules tests · 34 Android platform + packages (contact-picker channel, location permissions, manifest audit). Added 2026-12-02 | `kani-orchestrator:role-ui-team`, `kani-orchestrator:role-database-admin` | 9d | passed | Verifiable through automated suites and one release build, with no new UI:<br>- the domain tests pass at 100% branch coverage;<br>- the emulator rules tests show a member can create attachment metadata and upload a matching file;<br>- they also show a non-member, a mismatched content type or size, an overwrite, a delete, or a collector removal is denied;<br>- a collector can change only a borrower's location;<br>- the release APK builds, and the manifest check script passes (no READ_CONTACTS / CAMERA / media / background-location permissions; fine and coarse location present).<br>Then create the `asia-south1` bucket and deploy the Firestore rules, indexes and Storage rules. |
 | 10b | 35 Borrower contact picker + location capture, profile Location row and Directions, collector location write · 40 Landscape camera cutout (added during Sprint 10 verification). Added 2026-12-02 | `kani-orchestrator:role-ui-team` | 10 | passed | On a device, adding or editing a borrower:<br>- the contacts button opens Android's picker with no permission prompt;<br>- the picked number fills as `98450 12890` and saves as +91 E.164;<br>- a typed name is kept;<br>- cancel changes nothing;<br>- manual typing still works.<br>"Use my current location" works in airplane mode and shows ±N m. Denying permission still lets the borrower save. The profile's Directions button opens Google Maps at the point. A collector can set a location but not edit the borrower. The owner's Activity feed shows the location change, without coordinates. On a phone with a camera cutout, both landscape rotations show no blank strip, and no control sits under the cutout. |
 | 10c | 36 Attachment data + offline outbox (payment/reversal integration, file cache) · 37 Attachment UI (picker sheet, strip, viewer, status pill, remove; Record Payment, payment rows, contract, borrower). Added 2026-12-02 | `kani-orchestrator:role-ui-team` | 10 | passed | On a device in airplane mode, record a payment with a camera photo and a PDF, and add a gallery photo to the borrower and the contract:<br>- each shows "Waiting to upload";<br>- force-close the app, go online and reopen: all upload and show in the Firebase Storage console;<br>- the second device shows "Waiting for upload from {name}'s phone" until then, and the files after.<br>Then:<br>- photos zoom, PDFs open in the phone's viewer, and Share works;<br>- a 12 MB PDF is rejected, and the 11th attachment is blocked;<br>- the owner removes one, which disappears on both devices and appears in Activity;<br>- a collector sees no Remove;<br>- the tablet shows the payment dialog with attachments. |
@@ -6029,6 +6029,62 @@ Observations (not defects):
 - The merged release manifest was audited via a Gradle `processReleaseManifest` run that was UP-TO-DATE (no plugin manifest changes since 2026-12-02); a full `flutter build apk --release` was not run.
 
 **Sprint Test Summary:** 16 passed, 0 failed.
+
+**Human verification (2026-12-03):** the user approved Sprint 10d. Committed and pushed as `d70c890`.
+
+### Sprint 9e
+**Sprint Goal:** See Section 3, row 9e. The checklist and the privacy policy (web page and in-app Legal screen, identical headings) describe the activity log and the reports, and the Data safety table lists App activity. The rules, indexes and hosting are deployed. A signed release `.aab` that includes both features builds and is ready for the internal-testing upload. Run 2026-12-03, after Sprints 10–10d, so the content and build also cover attachments, location and the contact picker.
+
+**kani-orchestrator:role-ui-team — Task 30 Content:**
+
+Files created/modified:
+- `firebase/hosting/public/privacy/index.html` — new "Activity log and reports" section (owner-only log with who/when, before → after, reasons; collectors cannot read; append-only; on-device PDF/Excel exports via share sheet, nothing uploaded); activity log added to "What we collect", Retention and "Your rights and choices" (entries stay, attributed by name). Date kept 3 December 2026.
+- `lib/features/settings/presentation/screens/legal_screen.dart` — `privacySections` mirrors the same heading and facts.
+- `firebase/hosting/public/delete-account/index.html` — "What is kept": activity log entries stay with the company, attributed by your name.
+- `test/features/settings/privacy_parity_test.dart` — extended (not duplicated): activity/report key facts in both copies, delete-account page mentions activity entries, and a banned mock-copy check on both copies (+3 tests).
+- `docs/play-publishing-checklist.md` — §4 short description (79 chars, mentions team activity and reports) and two full-description bullets (Recent activity, Reports); screenshot list adds Recent activity, Reports, attachment and location screens with sample-data rules; mock-error line completed; §5 note updated; §8a adds **App activity → Other actions**, a note that exports are not collected, and "app interaction analytics" in the Not-collected line; §9 deploy order now rules/indexes/storage (done 2026-12-02) → hosting before Data safety → signed `.aab` → internal testing; §10 adds the policy-change order.
+- `CLAUDE.md` — "Firestore & offline rules" gains the activity-log rule (`ActivityWriter`, `activity_builder.dart`, immutable, collectors create-only, new types in `ActivityType` + `firestore.rules`).
+
+Key decisions:
+- Facts checked against code: `firestore.rules` activity `allow read: if owner(cid)`; `ReportExporter` only hands bytes to `SharePlus` ("nothing is uploaded"); Reports screen and route are owner-only; `AccountRepository` writes `memberLeft` and leaves past entries.
+- Listing copy avoids "disbursements" (a report section name) and all lending/credit wording. "Does not lend or move money" was left as is.
+- The hosted and in-app texts use identical key phrases so the parity test can assert them literally.
+
+Known limitations:
+- The mock-copy scan treats "hash" (the real MPIN salted hash) and "SMS" (only in "never messaged automatically" statements) as accurate copy, not banned wording, so neither is in the test's banned list.
+
+**Release build (Task 17 closing step), 2026-12-03:**
+- Version bumped to `1.0.0+3`. Testers had the `+2` test APK, so `+3` installs as an update.
+- `flutter build appbundle --release` gave `build/app/outputs/bundle/release/app-release.aab` (57.6 MB). It is signed with the upload key: CN=Kaniarasan, SHA-1 `7C:B4:…:FA:86`, which matches the SHA registered in Firebase.
+- **About the "failed to strip debug symbols" message:** Flutter printed it because the Android SDK `cmdline-tools` component is missing, so Flutter could not run its own check. The libraries were in fact stripped: `llvm-readelf -S` on the arm64 `libapp.so`, `libflutter.so` and `libdartjni.so` shows 0 `.debug_*` and 0 `.symtab` sections. To silence the message, install "Android SDK Command-line Tools" from the Android Studio SDK Manager and run `flutter doctor --android-licenses`.
+
+**Module Lead — Sprint 9e Review (attempt 1):**
+Date: 2026-12-03
+
+Checklist:
+- [x] Component alignment with tech design
+- [x] Interface consistency (API contracts match)
+- [x] No hardcoded secrets
+- [x] Input validation present
+- [x] Error handling at integration points
+
+**Findings:** No issues.
+- Task 30 checked the activity and report facts against the code: owner-only read of the activity log, exports going only to the share sheet, owner-only Reports.
+- The `CLAUDE.md` `ActivityWriter` rule matches the 9b design.
+- Task 39's §9 deploy order was replaced rather than duplicated.
+
+**Tester — Sprint 9e Results (attempt 1):**
+
+| # | Test Case | Type | Expected | Actual | Result |
+|---|-----------|------|----------|--------|--------|
+| 1 | `flutter analyze` + full `flutter test` | happy | Clean; all pass | No issues; 1916 passed | pass |
+| 2 | Privacy parity (headings, last-updated, activity/report/attachment/location/contact facts, delete-account mentions activity, no banned phrases) | edge | Parity holds | `privacy_parity_test` passes | pass |
+| 3 | Release manifest permissions after the version bump | failure | No forbidden permissions | OK | pass |
+| 4 | Signed `.aab` with stripped native libraries | happy | Upload key, no debug sections | SHA-1 matches; 0 debug sections | pass |
+
+**Bugs Found:** none.
+
+**Sprint Test Summary:** 4 passed, 0 failed.
 
 ## 5. Final Review & Full Regression
 > Filled by: Module Lead (combined review) + Tester (full feature regression)

@@ -109,6 +109,7 @@ Breakpoints in `core/theme/app_breakpoints.dart`, consumed only via `AdaptiveSca
 - Client-generated document IDs (`uuid v4`) for all ledger docs, so a retried batch is idempotent.
 - Do not use Firestore `count()` / `sum()` aggregation queries for app metrics, because they do not work offline. Compute from the cached snapshot via the domain layer.
 - Every write stamps `recordedBy` (uid), `recordedByName`, `recordedAt` (serverTimestamp) and `clientRecordedAt`.
+- **Activity log:** every user action writes exactly one `companies/{cid}/activity` doc in the same `WriteBatch` as the action (the transaction, for invite accept), via `ActivityWriter` (`core/firebase/activity_writer.dart`) with a factory from `domain/activity/activity_builder.dart`. Activity docs are immutable. Collectors may create them but never read them. A new activity type must be added to both `ActivityType` and `firestore.rules`.
 - Attachments: files are uploaded through `AttachmentOutbox` (`core/sync/attachment_outbox.dart`) only. Never call `FirebaseStorage` directly: all Storage I/O goes through `StorageGateway` (uploads from the outbox, downloads from `AttachmentFileCache`).
   - The attachment metadata doc is written in the **same `WriteBatch`** as the action it belongs to (a payment with files carries the count in `meta.attachments` on its activity entry).
   - Attachments are soft-removed (`removed: true`), never deleted. `transactions` stay immutable: attachments are separate docs, never a field on the transaction.

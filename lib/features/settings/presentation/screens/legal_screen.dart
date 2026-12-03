@@ -32,7 +32,8 @@ const List<LegalSection> privacySections = <LegalSection>[
         'and the ledger your company enters: borrowers (name, phone, '
         'locality, notes and, if saved, location), loans, schedules, payments '
         'and the photos and PDFs members attach. Every entry records who made '
-        'it and when. We do not read your contact book, and we collect no '
+        'it and when, and an activity log records the actions members take '
+        'in the app (who, their role, when and what changed). We do not read your contact book, and we collect no '
         'messages, browsing history, analytics, advertising IDs or credit '
         'information. The app never tracks your location in the background.',
   ),
@@ -65,6 +66,22 @@ const List<LegalSection> privacySections = <LegalSection>[
         'your contacts, Android\'s own picker shares only the one contact you '
         'pick (its name and number). Only the number is saved, and the name '
         'too if the name field was empty.',
+  ),
+  (
+    heading: 'Activity log and reports',
+    body:
+        'Each action a member takes, such as recording a payment, creating a '
+        'loan or editing a borrower, adds one entry to the company\'s '
+        'activity log: who did it and when, the before → after values for '
+        'edits, and the reason given for a cancellation or reversal. Owners '
+        'can see the log of every member\'s actions in their company under '
+        '"Recent activity". Collectors cannot read it; this is enforced by '
+        'the server\'s security rules. The activity log is kept like the '
+        'company\'s other records: entries are only ever added, never edited '
+        'or deleted. Owners can export reports as PDF or Excel files. A '
+        'report is created on the phone and shared only where you choose in '
+        'Android\'s share sheet. Nothing is uploaded by the app when you '
+        'export.',
   ),
   (
     heading: 'What stays on your phone',
@@ -125,9 +142,9 @@ const List<LegalSection> privacySections = <LegalSection>[
         'Your profile, settings and memberships are kept until you delete '
         'your account. Loan and payment records are the company\'s financial '
         'records and are permanent; corrections are recorded as reversals. '
-        'Attachments and borrower locations are kept like the company\'s '
-        'other records: removing an attachment hides it, but the file is not '
-        'deleted.',
+        'The activity log, attachments and borrower locations are kept like '
+        'the company\'s other records: the activity log is never deleted, '
+        'and removing an attachment hides it, but the file is not deleted.',
   ),
   (
     heading: 'Your rights and choices',
@@ -136,7 +153,9 @@ const List<LegalSection> privacySections = <LegalSection>[
         'account removes your sign-in, profile, settings and memberships. '
         'Loan and payment records you entered and files you attached stay '
         'with your company, because they are its records; they keep your '
-        'name as the person who recorded or added them. If you are the only '
+        'name as the person who recorded or added them. Your past activity '
+        'log entries also stay with the company, attributed by your name. '
+        'If you are the only '
         'member of a company, the company is closed and can no longer be '
         'opened. You can refuse location or notification permission and the '
         'rest of the app keeps working. Questions: kaniarasan.n@gmail.com.',
