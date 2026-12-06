@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/errors/app_failure.dart';
 import '../../../../core/phone/indian_phone.dart';
+import '../../../../core/platform/contact_picker.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/validation/onboarding_validators.dart';
 import '../../../../core/widgets/app_card.dart';
@@ -43,6 +46,7 @@ class _InviteFormCardState extends ConsumerState<InviteFormCard> {
   final TextEditingController _name = TextEditingController();
   final TextEditingController _phone = TextEditingController();
   Role _role = Role.collector;
+  AutovalidateMode? _phoneAutovalidate;
   InviteChannel? _busy;
   Invite? _created;
   String? _createdFor;
@@ -109,12 +113,41 @@ class _InviteFormCardState extends ConsumerState<InviteFormCard> {
     }
   }
 
+  /// Fills the mobile (and the name, only when empty) from Android's
+  /// system contact picker. No contacts permission is involved.
+  Future<void> _pickContact() async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final PickedContact? picked;
+    try {
+      picked = await ref.read(contactPickerProvider).pickPhone();
+    } on Object {
+      messenger?.showSnackBar(
+        const SnackBar(content: Text(contactUnreadableMessage)),
+      );
+      return;
+    }
+    if (picked == null || !mounted) return;
+    final text = IndianPhone.pickedFieldText(picked.rawNumber);
+    _phone.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    final name = picked.name?.trim() ?? '';
+    if (_name.text.trim().isEmpty && name.isNotEmpty) {
+      _name.text = name.characters
+          .take(OnboardingValidators.displayNameMax)
+          .toString();
+    }
+    setState(() => _phoneAutovalidate = AutovalidateMode.always);
+  }
+
   void _reset() {
     _formKey.currentState?.reset();
     _name.clear();
     _phone.clear();
     setState(() {
       _role = Role.collector;
+      _phoneAutovalidate = null;
       _created = null;
       _createdFor = null;
     });
@@ -161,6 +194,10 @@ class _InviteFormCardState extends ConsumerState<InviteFormCard> {
               label: 'Mobile',
               required: true,
               textInputAction: TextInputAction.done,
+              autovalidateMode: _phoneAutovalidate,
+              onPickContact: _busy != null
+                  ? null
+                  : () => unawaited(_pickContact()),
             ),
             const SizedBox(height: AppSpacing.md),
             const Text('Role', style: AppTextStyles.labelMd),

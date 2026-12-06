@@ -22,8 +22,7 @@ abstract final class BorrowerCopy {
   static const String updated = 'Borrower updated';
   static const String archived = 'Borrower archived';
   static const String queued = 'Saved · will sync';
-  static const String contactUnreadable =
-      "Couldn't read that contact. Try again or type the number.";
+  static const String contactUnreadable = contactUnreadableMessage;
 
   static String saved(WriteOutcome outcome, String syncedText) =>
       outcome == WriteOutcome.queued ? queued : syncedText;
@@ -52,10 +51,7 @@ class BorrowerForm extends ConsumerStatefulWidget {
   /// as stored in the contact, so the validation error shows and the user
   /// can correct it. Never a different number that merely looks valid
   /// (the input formatter is bypassed).
-  static String pickedPhoneText(String raw) {
-    final e164 = IndianPhone.toE164(raw);
-    return e164 == null ? raw.trim() : IndianPhone.nationalDisplay(e164);
-  }
+  static String pickedPhoneText(String raw) => IndianPhone.pickedFieldText(raw);
 
   @override
   ConsumerState<BorrowerForm> createState() => _BorrowerFormState();

@@ -27,6 +27,11 @@ class PickedContact {
   String toString() => 'PickedContact($name, $rawNumber)';
 }
 
+/// Snackbar shown when a pick fails for any reason (never crash; the user
+/// can type the number instead).
+const String contactUnreadableMessage =
+    "Couldn't read that contact. Try again or type the number.";
+
 /// Why a contact pick failed.
 enum ContactPickerErrorCode {
   /// No activity to launch the picker from, or another pick is in flight.

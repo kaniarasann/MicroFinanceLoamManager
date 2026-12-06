@@ -48,6 +48,16 @@ abstract final class IndianPhone {
     final n = e164.substring(3);
     return '${n.substring(0, 5)} ${n.substring(5)}';
   }
+
+  /// Field text for a number picked from contacts: the national display
+  /// (`98450 12890`) when it is a valid Indian mobile, otherwise the raw
+  /// text so the field's validation error shows. Set it on the controller
+  /// directly: [IndianMobileInputFormatter] would mangle a raw contact
+  /// number (`098450 12890` → `09845 01289`).
+  static String pickedFieldText(String raw) {
+    final e164 = toE164(raw);
+    return e164 == null ? raw.trim() : nationalDisplay(e164);
+  }
 }
 
 /// Input formatter for the national part of a +91 mobile: digits only, max
