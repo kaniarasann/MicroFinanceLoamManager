@@ -33,6 +33,8 @@ final class OnboardContractCommand implements LoanTermsInput {
     required this.pastPayments,
     this.preferredWeekday,
     this.preferredMonthDay,
+    this.scheduleMonthDays,
+    this.everyNWeeks,
     this.previousRef,
     this.guarantor,
     this.notes,
@@ -62,6 +64,10 @@ final class OnboardContractCommand implements LoanTermsInput {
   final int? preferredWeekday;
   @override
   final int? preferredMonthDay;
+  @override
+  final List<int>? scheduleMonthDays;
+  @override
+  final int? everyNWeeks;
   @override
   final CivilDate firstDueDate;
   @override

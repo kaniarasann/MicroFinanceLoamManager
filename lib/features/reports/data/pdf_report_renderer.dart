@@ -4,6 +4,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../../core/money/inr_format.dart';
+import '../../../core/money/money.dart';
 import '../../../core/export/pdf_theme.dart';
 import '../../../core/time/civil_date.dart';
 import '../../../domain/reports/report_model.dart';
@@ -266,6 +267,26 @@ class PdfReportRenderer {
             style: t.muted,
           ),
         ),
+      ..._interestSplit(t, m),
+    ];
+  }
+
+  /// Interest loans only (Sprint 11d): how their cash split, from the
+  /// replay. Nothing is added for an upfront-only report.
+  List<pw.Widget> _interestSplit(PdfReportTheme t, ReportModel m) {
+    final lines = interestSplitLines(m);
+    if (lines.isEmpty) return const <pw.Widget>[];
+    return <pw.Widget>[
+      ..._sectionTitle(t, 'Interest loans', 'Split of payments and waivers'),
+      _table(
+        t,
+        headers: const <String>['Figure', 'Amount'],
+        numeric: const <int>{1},
+        flex: const <double>[5, 3],
+        rows: <List<String>>[
+          for (final l in lines) <String>[l.label, formatInr(l.amount)],
+        ],
+      ),
     ];
   }
 
@@ -382,7 +403,44 @@ class PdfReportRenderer {
             '${m.collectionItems.fold(0, (int a, CollectionItem i) => a + i.attachmentCount)}',
           ],
         ),
-      if (m.waivers.isNotEmpty) ...<pw.Widget>[
+      if (m.waivers.isNotEmpty && m.hasInterestLoans) ...<pw.Widget>[
+        ..._sectionTitle(t, 'Early-closure waivers', 'Not cash'),
+        _table(
+          t,
+          headers: const <String>[
+            'Date',
+            'Loan #',
+            'Borrower',
+            'Amount',
+            'Interest',
+            'Principal',
+            'Recorded by',
+          ],
+          numeric: const <int>{3, 4, 5},
+          flex: const <double>[3, 2, 4, 3, 3, 3, 3],
+          rows: <List<String>>[
+            for (final w in m.waivers)
+              <String>[
+                formatCivilDate(w.date),
+                loanNumber(w.loanNo),
+                w.borrowerName,
+                formatInr(w.amount),
+                w.interest == null ? '—' : formatInr(w.interest!),
+                w.principal == null ? '—' : formatInr(w.principal!),
+                w.recordedBy,
+              ],
+          ],
+          total: <String>[
+            'Total',
+            '',
+            '',
+            formatInr(s.waived),
+            formatInr(_sumOr(m.waivers.map((WaiverRow w) => w.interest))),
+            formatInr(_sumOr(m.waivers.map((WaiverRow w) => w.principal))),
+            '',
+          ],
+        ),
+      ] else if (m.waivers.isNotEmpty) ...<pw.Widget>[
         ..._sectionTitle(t, 'Early-closure waivers', 'Not cash'),
         _table(
           t,
@@ -408,8 +466,57 @@ class PdfReportRenderer {
           total: <String>['Total', '', '', formatInr(s.waived), ''],
         ),
       ],
+      if (m.interestActions.isNotEmpty) ...<pw.Widget>[
+        ..._sectionTitle(
+          t,
+          'Interest waived or added to principal',
+          'Interest loans · not cash',
+        ),
+        _table(
+          t,
+          headers: const <String>[
+            'Date',
+            'Loan #',
+            'Borrower',
+            'Period due',
+            'Action',
+            'Amount',
+            'Recorded by',
+          ],
+          numeric: const <int>{5},
+          flex: const <double>[3, 2, 4, 3, 4, 3, 3],
+          rows: <List<String>>[
+            for (final a in m.interestActions)
+              <String>[
+                formatCivilDate(a.date),
+                loanNumber(a.loanNo),
+                a.borrowerName,
+                formatCivilDate(a.periodDueDate),
+                a.kind.label,
+                formatInr(a.amount),
+                a.recordedBy,
+              ],
+          ],
+          total: <String>[
+            'Total',
+            '',
+            '',
+            '',
+            '',
+            formatInr(
+              Money.sum(
+                m.interestActions.map((InterestActionRow a) => a.amount),
+              ),
+            ),
+            '',
+          ],
+        ),
+      ],
     ];
   }
+
+  static Money _sumOr(Iterable<Money?> values) =>
+      Money.sum(values.map((Money? v) => v ?? Money.zero));
 
   List<pw.Widget> _loansCreated(PdfReportTheme t, ReportModel m) {
     final s = m.summary;

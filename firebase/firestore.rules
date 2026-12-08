@@ -50,6 +50,7 @@ service cloud.firestore {
     function nonNeg(v) { return v is int && v >= 0; }
     function isCivilDate(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
     function optCivilDate(v) { return v == null || isCivilDate(v); }
+    function intIn(v, lo, hi) { return v is int && v >= lo && v <= hi; }
 
     // IST civil-date helpers (Sprint 7b, onboarding). `civilTs` maps a
     // 'yyyy-MM-dd' string to that date's 00:00 on a UTC-labelled clock; `istNow`
@@ -229,7 +230,11 @@ service cloud.firestore {
                   'borrowerAdded', 'borrowerEdited', 'borrowerArchived', 'installmentRescheduled',
                   'companyCreated', 'memberJoined', 'memberRoleChanged', 'memberRemoved',
                   'memberLeft', 'inviteSent', 'inviteRevoked', 'companySettingsChanged',
-                  'attachmentAdded', 'attachmentRemoved', 'borrowerLocationSet'];
+                  'attachmentAdded', 'attachmentRemoved', 'borrowerLocationSet',
+                  // Sprint 11 (Task 46): interest-loan owner actions (owner only,
+                  // via the "every other type" branch below).
+                  'interestRateChanged', 'interestWaived', 'interestCapitalised',
+                  'interestDeferred'];
         }
         function anyMemberTypes() {
           return ['paymentRecorded', 'installmentRescheduled',
@@ -250,7 +255,9 @@ service cloud.firestore {
             'memberLeft': 'team', 'inviteSent': 'team', 'inviteRevoked': 'team',
             'companySettingsChanged': 'team',
             'attachmentAdded': 'money', 'attachmentRemoved': 'money',
-            'borrowerLocationSet': 'borrowers'
+            'borrowerLocationSet': 'borrowers',
+            'interestRateChanged': 'money', 'interestWaived': 'money',
+            'interestCapitalised': 'money', 'interestDeferred': 'money'
           }[t];
         }
         function validActivity(d) {
@@ -620,7 +627,75 @@ service cloud.firestore {
 
         allow read: if member(cid);
 
-        allow create: if owner(cid) && validNewContract(request.resource.data);
+        // Sprint 11 (Task 46): frequencies. `frequency` stays optional on the
+        // upfront branch (as before) but must be a known value when present;
+        // the semi-monthly / custom config fields are validated whenever
+        // present and required by their frequency. Weekday is Dart's 1–7.
+        function frequencies() { return ['daily', 'weekly', 'monthly', 'semimonthly', 'custom']; }
+        function validMonthDays(v) {
+          return v is list && v.size() == 2
+              && intIn(v[0], 1, 31) && intIn(v[1], 1, 31) && v[0] != v[1];
+        }
+        function validFrequencyConfig(d) {
+          let f = d.get('frequency', null);
+          let md = d.get('scheduleMonthDays', null);
+          let nw = d.get('everyNWeeks', null);
+          return (f == null || f in frequencies())
+              && (md == null || validMonthDays(md))
+              && (nw == null || intIn(nw, 1, 8))
+              && (f != 'semimonthly' || md != null)
+              && (f != 'custom'
+                  || (nw != null && intIn(d.get('preferredWeekday', null), 1, 7)));
+        }
+
+        // Upfront (kind absent or 'upfront'): the existing shape, and none of
+        // the interest-only fields.
+        function validUpfrontContract(d) {
+          return d.get('kind', 'upfront') == 'upfront'
+              && d.get('interestRateBps', null) == null
+              && d.get('repaymentStyle', null) == null
+              && d.get('principalPerPeriodPaise', null) == null
+              && validNewContract(d)
+              && validFrequencyConfig(d);
+        }
+
+        // Interest per period (Sprint 11, Phase 1): standard origin only (no
+        // onboarding, no rollover). upfront* = the processing fee;
+        // installmentPaise = the first due (informational); baseInstallmentCount
+        // 0 = open-ended. The rate is the initial rate; changes are events.
+        function validInterestContract(d) {
+          return d.kind == 'interest'
+              && d.borrowerId is string
+              && isInt(d.loanNo)
+              && d.status == 'active'
+              && isInt(d.sanctionedPaise) && d.sanctionedPaise > 0
+              && isInt(d.upfrontPaise) && d.upfrontPaise >= 0 && d.upfrontPaise < d.sanctionedPaise
+              && isInt(d.netDisbursedPaise)
+              && d.netDisbursedPaise == d.sanctionedPaise - d.upfrontPaise
+              && isInt(d.installmentPaise) && d.installmentPaise > 0
+              && intIn(d.baseInstallmentCount, 0, 366)
+              && isInt(d.totalPaidPaise) && d.totalPaidPaise == 0
+              && d.get('totalWaivedPaise', 0) == 0
+              && isCivilDate(d.firstDueDate) && isCivilDate(d.disbursedOn)
+              && d.createdBy == request.auth.uid
+              && d.get('origin', 'standard') == 'standard'
+              && d.get('rolledOverFromContractId', null) == null
+              && d.get('onboardedOn', null) == null
+              && d.get('onboardedPaymentCount', null) == null
+              && d.get('onboardedTotalPaise', null) == null
+              && intIn(d.get('interestRateBps', null), 1, 5000)
+              && ((d.get('repaymentStyle', null) == 'openEnded'
+                    && d.get('principalPerPeriodPaise', null) == null)
+                  || (d.get('repaymentStyle', null) == 'fixedPrincipal'
+                    && isInt(d.get('principalPerPeriodPaise', null))
+                    && d.principalPerPeriodPaise > 0))
+              && d.get('frequency', null) in frequencies()
+              && validFrequencyConfig(d);
+        }
+
+        allow create: if owner(cid)
+          && (validUpfrontContract(request.resource.data)
+              || validInterestContract(request.resource.data));
 
         allow update: if
           (owner(cid)
@@ -628,7 +703,11 @@ service cloud.firestore {
             // origin / onboardedOn / disbursedOn are immutable (Sprint 7b), and
             // so are the onboarding totals (Sprint 7c).
             && !affectedKeys().hasAny(['createdBy', 'createdAt', 'origin', 'onboardedOn', 'disbursedOn',
-                                       'onboardedPaymentCount', 'onboardedTotalPaise'])
+                                       'onboardedPaymentCount', 'onboardedTotalPaise',
+                                       // Sprint 11: the loan type and its initial
+                                       // terms are fixed (rate changes are events).
+                                       'kind', 'interestRateBps', 'repaymentStyle',
+                                       'principalPerPeriodPaise'])
             && request.resource.data.status in contractStatuses()
             && isInt(request.resource.data.sanctionedPaise)
             && isInt(request.resource.data.upfrontPaise)
@@ -649,6 +728,106 @@ service cloud.firestore {
                     && request.resource.data.status in ['active', 'closed'])));
 
         allow delete: if false;
+      }
+
+      // ---------------------------------------------------------- contractEvents
+      // Sprint 11 (Task 46): owner actions on interest loans. Immutable, owner
+      // only, one per action, written in one batch with its activity entry.
+      // Activity ids are random, so the event names its activity in
+      // `activityId`; that doc must be created in the same batch (absent
+      // before, present after) with the matching type and contract. A
+      // reversal's activity carries the reversed event's type and
+      // meta.reversal == true; any other event's activity must not.
+      match /contractEvents/{eventId} {
+        function evDoc(col, id) {
+          return /databases/$(database)/documents/companies/$(cid)/$(col)/$(id);
+        }
+        function eventTypes() {
+          return ['rateChange', 'interestWaive', 'interestCapitalise', 'interestDefer',
+                  'eventReversal'];
+        }
+        function activityTypeFor(t) {
+          return {'rateChange': 'interestRateChanged', 'interestWaive': 'interestWaived',
+                  'interestCapitalise': 'interestCapitalised',
+                  'interestDefer': 'interestDeferred'}[t];
+        }
+        function text200(v) { return v is string && v.trim().size() > 0 && v.size() <= 200; }
+        function absent(d, k) { return d.get(k, null) == null; }
+
+        function validShape(d) {
+          return d.keys().hasOnly(['contractId', 'borrowerId', 'type', 'periodDueDate',
+                   'effectiveFrom', 'rateBpsBefore', 'rateBpsAfter', 'reversesEventId',
+                   'reason', 'note', 'activityId', 'recordedBy', 'recordedByName',
+                   'recordedAt', 'clientRecordedAt', 'deviceId', 'schemaVersion'])
+              && d.type in eventTypes()
+              && d.contractId is string && d.borrowerId is string
+              && d.activityId is string && d.activityId.size() > 0
+              && d.recordedBy == request.auth.uid
+              && d.recordedAt == request.time
+              && d.recordedByName is string && d.recordedByName.size() <= 80
+              && d.clientRecordedAt is timestamp
+              && d.deviceId is string && d.deviceId.size() > 0
+              && d.schemaVersion is int
+              && (absent(d, 'reason') || text200(d.reason))
+              && (absent(d, 'note') || text200(d.note))
+              && ((d.type == 'rateChange'
+                    && isCivilDate(d.get('effectiveFrom', null))
+                    && intIn(d.get('rateBpsBefore', null), 1, 5000)
+                    && intIn(d.get('rateBpsAfter', null), 1, 5000)
+                    && d.rateBpsBefore != d.rateBpsAfter
+                    && absent(d, 'periodDueDate') && absent(d, 'reversesEventId'))
+                  || (d.type in ['interestWaive', 'interestCapitalise', 'interestDefer']
+                    && isCivilDate(d.get('periodDueDate', null))
+                    && (d.type != 'interestWaive' || text200(d.get('reason', null)))
+                    && absent(d, 'effectiveFrom') && absent(d, 'rateBpsBefore')
+                    && absent(d, 'rateBpsAfter') && absent(d, 'reversesEventId'))
+                  || (d.type == 'eventReversal'
+                    && d.get('reversesEventId', null) is string
+                    && d.reversesEventId != eventId
+                    && text200(d.get('reason', null))
+                    && absent(d, 'periodDueDate') && absent(d, 'effectiveFrom')
+                    && absent(d, 'rateBpsBefore') && absent(d, 'rateBpsAfter')));
+        }
+
+        // The contract exists (before this request), is an interest loan and
+        // belongs to the same borrower.
+        function contractOk(d) {
+          let c = get(evDoc('contracts', d.contractId)).data;
+          return c.get('kind', 'upfront') == 'interest' && c.borrowerId == d.borrowerId;
+        }
+
+        // A reversal targets an existing, non-reversal event of the same contract.
+        function reversedOk(d) {
+          return d.type != 'eventReversal'
+              || (exists(evDoc('contractEvents', d.reversesEventId))
+                  && get(evDoc('contractEvents', d.reversesEventId)).data.contractId == d.contractId
+                  && get(evDoc('contractEvents', d.reversesEventId)).data.type != 'eventReversal');
+        }
+
+        function expectedActivityType(d) {
+          return d.type == 'eventReversal'
+              ? activityTypeFor(get(evDoc('contractEvents', d.reversesEventId)).data.type)
+              : activityTypeFor(d.type);
+        }
+
+        // The named activity is created in this same batch with the matching
+        // type, the same contract, and meta.reversal set iff this is a reversal.
+        function activityOk(d) {
+          let ap = evDoc('activity', d.activityId);
+          return !exists(ap) && existsAfter(ap)
+              && getAfter(ap).data.type == expectedActivityType(d)
+              && getAfter(ap).data.get('contractId', null) == d.contractId
+              && ((getAfter(ap).data.get('meta', {}).get('reversal', false) == true)
+                  == (d.type == 'eventReversal'));
+        }
+
+        allow read: if member(cid);
+        allow create: if owner(cid)
+          && validShape(request.resource.data)
+          && contractOk(request.resource.data)
+          && reversedOk(request.resource.data)
+          && activityOk(request.resource.data);
+        allow update, delete: if false;
       }
 
       // ------------------------------------------------- onboarding sync list

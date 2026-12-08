@@ -15,21 +15,27 @@ import '../../../../core/widgets/adaptive_sheet.dart';
 import '../../../../core/widgets/currency_field.dart';
 import '../../../../core/widgets/segmented_toggle.dart';
 import '../../../../core/widgets/status_pill.dart';
+import '../../../../domain/ledger/ledger.dart'
+    show InterestPaymentPreview, InterestProjection;
 import '../../../../domain/models/models.dart';
 import '../../../attachments/application/attachment_providers.dart'
     show AttachmentActions, PreparedAttachment, attachmentActionsProvider;
 import '../../../attachments/presentation/widgets/pending_attachments_field.dart';
 import '../../../company/application/company_providers.dart';
 import '../../../contracts/application/contract_providers.dart';
+import '../../../contracts/application/interest_labels.dart';
 import '../../../contracts/application/loan_label.dart';
 import '../../../contracts/presentation/widgets/date_field.dart';
 import '../../../contracts/presentation/widgets/ledger_banner.dart';
+import '../../application/interest_receipt.dart';
 import '../../application/payment_providers.dart';
 import '../../data/payment_repository.dart';
+import '../widgets/interest_due_header.dart';
+import '../widgets/interest_split_card.dart';
 import '../widgets/payment_mode_selector.dart';
 import '../widgets/receipt_share_panel.dart';
 
-enum _Chip { full, partial, advance, close }
+enum _Chip { full, partial, advance, close, interestOnly, withPrincipal }
 
 enum _Tab { record, rollover }
 
@@ -201,7 +207,13 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
     }
   }
 
-  Future<void> _confirm(ContractView view, CivilDate paidOn) async {
+  /// [split] (interest loans): the engine's split of this payment, for the
+  /// receipt text.
+  Future<void> _confirm(
+    ContractView view,
+    CivilDate paidOn, {
+    InterestPaymentPreview? split,
+  }) async {
     final amount = _amount;
     if (amount == null) return;
     setState(() {
@@ -236,15 +248,26 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
             closed: r.closed,
             queued: queued,
             phone: c.borrowerPhoneE164,
-            message: receiptMessage(
-              amount: amount,
-              borrowerName: c.borrowerName,
-              loanNo: c.loanNo,
-              paidOn: paidOn,
-              mode: _mode,
-              balance: r.balanceAfter,
-              companyName: ref.read(activeCompanyNameProvider),
-            ),
+            principalAfter: split?.principalAfter,
+            message: split != null
+                ? interestReceiptMessage(
+                    amount: amount,
+                    split: split,
+                    borrowerName: c.borrowerName,
+                    loanNo: c.loanNo,
+                    paidOn: paidOn,
+                    mode: _mode,
+                    companyName: ref.read(activeCompanyNameProvider),
+                  )
+                : receiptMessage(
+                    amount: amount,
+                    borrowerName: c.borrowerName,
+                    loanNo: c.loanNo,
+                    paidOn: paidOn,
+                    mode: _mode,
+                    balance: r.balanceAfter,
+                    companyName: ref.read(activeCompanyNameProvider),
+                  ),
           ),
         );
       }
@@ -268,6 +291,7 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
         balance: saved.balance,
         closed: saved.closed,
         waived: saved.waived,
+        principalAfter: saved.principalAfter,
         queued: saved.queued,
         phoneE164: saved.phone,
         message: saved.message,
@@ -292,6 +316,8 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
         ),
       );
     }
+    final ip = view.interest;
+    if (view.contract.isInterest && ip != null) return _interestForm(view, ip);
     return _form(view);
   }
 
@@ -340,10 +366,6 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
     final paidOn = _date ?? today;
     final canSubmit =
         !closed && errors.isEmpty && !_busy && !(waiving && reasonMissing);
-    final label = AppTextStyles.labelMd.copyWith(
-      color: AppColors.textSecondary,
-    );
-
     return Column(
       key: const ValueKey<String>('record_payment_sheet'),
       mainAxisSize: MainAxisSize.min,
@@ -534,54 +556,12 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
           style: AppTextStyles.bodySm,
         ),
         const SizedBox(height: AppSpacing.lg),
-        DateField(
-          fieldKey: const ValueKey<String>('pay_date'),
-          label: 'Date of collection',
-          value: paidOn,
-          first: today.addDays(-maxBackdateDays),
-          last: today,
-          onChanged: (CivilDate d) => setState(() => _date = d),
+        ..._entryFields(
+          today: today,
+          paidOn: paidOn,
+          closed: closed,
+          waiving: waiving,
         ),
-        const SizedBox(height: AppSpacing.md),
-        Text('Payment mode', style: label),
-        const SizedBox(height: AppSpacing.sm),
-        PaymentModeSelector(
-          selected: _mode,
-          onChanged: (PaymentMode m) => setState(() => _mode = m),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        TextField(
-          key: const ValueKey<String>('pay_reference'),
-          controller: _reference,
-          maxLength: 60,
-          decoration: const InputDecoration(
-            labelText: 'Reference (optional)',
-            hintText: 'UPI ref / receipt no.',
-            counterText: '',
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        TextField(
-          key: const ValueKey<String>('pay_note'),
-          controller: _note,
-          textCapitalization: TextCapitalization.sentences,
-          maxLength: 200,
-          decoration: const InputDecoration(
-            labelText: 'Internal note (optional)',
-            counterText: '',
-          ),
-        ),
-        // A waiver close writes its own entries without files; add them to
-        // the payment afterwards from the ledger.
-        if (!closed && !waiving) ...<Widget>[
-          const SizedBox(height: AppSpacing.md),
-          PendingAttachmentsField(
-            files: _files,
-            enabled: !_busy,
-            onChanged: (List<PreparedAttachment> f) =>
-                setState(() => _files = f),
-          ),
-        ],
         const SizedBox(height: AppSpacing.md),
         if (!closed)
           Text(
@@ -674,6 +654,358 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
       ],
     );
   }
+
+  /// Date, mode, reference, note and attachments (both loan kinds).
+  List<Widget> _entryFields({
+    required CivilDate today,
+    required CivilDate paidOn,
+    required bool closed,
+    required bool waiving,
+  }) => <Widget>[
+    DateField(
+      fieldKey: const ValueKey<String>('pay_date'),
+      label: 'Date of collection',
+      value: paidOn,
+      first: today.addDays(-maxBackdateDays),
+      last: today,
+      onChanged: (CivilDate d) => setState(() => _date = d),
+    ),
+    const SizedBox(height: AppSpacing.md),
+    Text(
+      'Payment mode',
+      style: AppTextStyles.labelMd.copyWith(color: AppColors.textSecondary),
+    ),
+    const SizedBox(height: AppSpacing.sm),
+    PaymentModeSelector(
+      selected: _mode,
+      onChanged: (PaymentMode m) => setState(() => _mode = m),
+    ),
+    const SizedBox(height: AppSpacing.md),
+    TextField(
+      key: const ValueKey<String>('pay_reference'),
+      controller: _reference,
+      maxLength: 60,
+      decoration: const InputDecoration(
+        labelText: 'Reference (optional)',
+        hintText: 'UPI ref / receipt no.',
+        counterText: '',
+      ),
+    ),
+    const SizedBox(height: AppSpacing.md),
+    TextField(
+      key: const ValueKey<String>('pay_note'),
+      controller: _note,
+      textCapitalization: TextCapitalization.sentences,
+      maxLength: 200,
+      decoration: const InputDecoration(
+        labelText: 'Internal note (optional)',
+        counterText: '',
+      ),
+    ),
+    // A waiver close writes its own entries without files; add them to
+    // the payment afterwards from the ledger.
+    if (!closed && !waiving) ...<Widget>[
+      const SizedBox(height: AppSpacing.md),
+      PendingAttachmentsField(
+        files: _files,
+        enabled: !_busy,
+        onChanged: (List<PreparedAttachment> f) => setState(() => _files = f),
+      ),
+    ],
+  ];
+
+  /// Record Payment for an interest loan (Stitch 11b): interest due now and
+  /// principal pills, Interest only / Interest + principal / Close loan
+  /// chips, the live split from `previewAllocation`, and the payoff
+  /// refusal. No rollover (interest loans are not rolled over in Phase 1).
+  Widget _interestForm(ContractView view, InterestProjection ip) {
+    final today = ref.watch(todayProvider);
+    final isOwner = ref.watch(currentRoleProvider) == Role.owner;
+    final c = view.contract;
+    final paidOn = _date ?? today;
+    final closed = !c.isActive || ip.isClosed;
+    final f = InterestPaymentFigures.of(ip, paidOn);
+    final payoff = f.payoff;
+    final hasPrincipalChip = f.principalDue.isPositive;
+    final withPrincipal = f.interestDueNow + f.principalDue;
+    if (!_prefilled) {
+      _prefilled = true;
+      final first = hasPrincipalChip ? withPrincipal : f.interestDueNow;
+      if (!closed && first.isPositive) {
+        _amountText.text = formatInrPlain(first);
+        _amount = first;
+      }
+    }
+    final amount = _amount ?? Money.zero;
+    final canClose = !closed && payoff.isPositive;
+    final chip = _closePicked && canClose
+        ? _Chip.close
+        : _partialPicked
+        ? _Chip.partial
+        : amount == payoff && canClose
+        ? _Chip.close
+        : hasPrincipalChip && amount == withPrincipal
+        ? _Chip.withPrincipal
+        : amount == f.interestDueNow && amount.isPositive
+        ? _Chip.interestOnly
+        : _Chip.partial;
+    final showWaive = isOwner && chip == _Chip.close;
+    final waiving = showWaive && _waive;
+    final waiver = WaiverSplit(cash: amount, outstanding: payoff);
+    final reasonMissing = _waiveReason.text.trim().isEmpty;
+    final errors = waiving
+        ? <String>[if (waiver.error != null) waiver.error!]
+        : <String>[
+            if (!amount.isPositive) 'Amount must be more than ₹0.',
+            if (amount > payoff)
+              'The most this loan can take on this date is '
+                  '${formatInr(payoff)} (payoff).',
+          ];
+    final amountError = _touched && errors.isNotEmpty ? errors.first : null;
+    final preview = !closed && !waiving && errors.isEmpty
+        ? ip.previewAllocation(amount, paidOn)
+        : null;
+    final closesLoan = waiving || (preview?.closesLoan ?? false);
+    final canSubmit =
+        !closed && errors.isEmpty && !_busy && !(waiving && reasonMissing);
+    final rateBps = ip.rateBpsFor(ip.nextDue?.date ?? paidOn);
+    final waived = waiver.waiver.isNegative ? Money.zero : waiver.waiver;
+
+    return Column(
+      key: const ValueKey<String>('record_payment_sheet'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  const Text('Record payment', style: AppTextStyles.headlineSm),
+                  Text(
+                    '${c.borrowerName} · ${loanLabel(c.loanNo)} · '
+                    '${frequencyLabel(c.frequency)} · '
+                    '${rateShortLabel(rateBps, c)}',
+                    key: const ValueKey<String>('interest_pay_subtitle'),
+                    style: AppTextStyles.bodyMdTabular.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              key: const ValueKey<String>('record_payment_close'),
+              tooltip: 'Close',
+              onPressed: _close,
+              icon: const Icon(Icons.close),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        if (!closed) InterestDueHeader(figures: f),
+        if (closed) ...<Widget>[
+          const SizedBox(height: AppSpacing.sm),
+          const LedgerBanner(
+            key: ValueKey<String>('closed_note'),
+            text: 'This loan is closed. Payments can no longer be recorded.',
+            kind: StatusKind.neutral,
+            icon: Icons.lock_outline,
+          ),
+        ],
+        const SizedBox(height: AppSpacing.lg),
+        CurrencyField(
+          key: const ValueKey<String>('pay_amount'),
+          controller: _amountText,
+          focusNode: _amountFocus,
+          large: true,
+          label: waiving ? 'Cash received' : 'Amount received',
+          errorText: amountError,
+          enabled: !closed,
+          onChanged: (Money? m) => setState(() {
+            _amount = m;
+            _touched = true;
+            _partialPicked = false;
+            if (!waiving) _closePicked = false;
+          }),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: <Widget>[
+            if (f.interestDueNow.isPositive)
+              ChoiceChip(
+                key: const ValueKey<String>('chip_interest_only'),
+                label: Text(
+                  'Interest only ${formatInr(f.interestDueNow)}',
+                  style: AppTextStyles.labelMdTabular,
+                ),
+                selected: chip == _Chip.interestOnly,
+                onSelected: closed
+                    ? null
+                    : (bool _) => _setAmount(f.interestDueNow),
+              ),
+            if (hasPrincipalChip)
+              ChoiceChip(
+                key: const ValueKey<String>('chip_with_principal'),
+                label: Text(
+                  'Interest + ${formatInr(f.principalDue)} principal',
+                  style: AppTextStyles.labelMdTabular,
+                ),
+                selected: chip == _Chip.withPrincipal,
+                onSelected: closed
+                    ? null
+                    : (bool _) => _setAmount(withPrincipal),
+              ),
+            if (canClose)
+              ChoiceChip(
+                key: const ValueKey<String>('chip_close'),
+                label: Text(
+                  'Close loan ${formatInr(payoff)}',
+                  style: AppTextStyles.labelMdTabular,
+                ),
+                selected: chip == _Chip.close,
+                onSelected: (bool _) => _setAmount(payoff, close: true),
+              ),
+          ],
+        ),
+        if (showWaive) ...<Widget>[
+          const SizedBox(height: AppSpacing.sm),
+          SwitchListTile(
+            key: const ValueKey<String>('waive_toggle'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text(
+              'Settle for less (waive the rest)',
+              style: AppTextStyles.bodyMd,
+            ),
+            value: _waive,
+            onChanged: (bool on) => _toggleWaive(on, payoff),
+          ),
+          if (waiving) ...<Widget>[
+            Text(
+              'Waive ${formatInr(waived)}',
+              key: const ValueKey<String>('waive_amount'),
+              style: AppTextStyles.labelLgTabular,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            TextField(
+              key: const ValueKey<String>('waive_reason'),
+              controller: _waiveReason,
+              maxLength: 200,
+              textCapitalization: TextCapitalization.sentences,
+              onChanged: (String _) => setState(() => _reasonTouched = true),
+              decoration: InputDecoration(
+                labelText: 'Reason for waiver',
+                hintText: 'e.g. Early closure discount',
+                counterText: '',
+                errorText: _reasonTouched && reasonMissing
+                    ? 'Enter a reason for the waiver.'
+                    : null,
+              ),
+            ),
+          ],
+        ],
+        const SizedBox(height: AppSpacing.xs),
+        const Text(
+          'Overdue interest is cleared first, then this period’s interest, '
+          'then principal.',
+          key: ValueKey<String>('interest_helper'),
+          style: AppTextStyles.bodySm,
+        ),
+        if (preview != null && amount.isPositive) ...<Widget>[
+          const SizedBox(height: AppSpacing.md),
+          InterestSplitCard(split: preview),
+        ],
+        if (waiving) ...<Widget>[
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            'Cash ${formatInr(amount)} + waived ${formatInr(waived)} '
+            '= closes the loan',
+            key: const ValueKey<String>('after_line'),
+            style: AppTextStyles.labelLgTabular.copyWith(
+              color: AppColors.collected,
+            ),
+          ),
+        ],
+        const SizedBox(height: AppSpacing.lg),
+        ..._entryFields(
+          today: today,
+          paidOn: paidOn,
+          closed: closed,
+          waiving: waiving,
+        ),
+        ..._submitArea(
+          onPressed: !canSubmit
+              ? null
+              : waiving
+              ? () => unawaited(_confirmWaiver(view, paidOn, waiver))
+              : () => unawaited(_confirm(view, paidOn, split: preview)),
+          label: closesLoan && errors.isEmpty
+              ? 'Confirm & close loan'
+              : errors.isEmpty
+              ? 'Confirm & record ${formatInr(amount)} '
+                    '(${paymentModeLabel(_mode)})'
+              : 'Confirm & record',
+        ),
+      ],
+    );
+  }
+
+  /// The error line, the confirm button and the offline footer.
+  List<Widget> _submitArea({
+    required VoidCallback? onPressed,
+    required String label,
+  }) => <Widget>[
+    if (_error != null) ...<Widget>[
+      const SizedBox(height: AppSpacing.md),
+      Text(
+        _error!,
+        key: const ValueKey<String>('pay_error'),
+        style: AppTextStyles.bodyMd.copyWith(color: AppColors.overdue),
+      ),
+    ],
+    const SizedBox(height: AppSpacing.lg),
+    FilledButton(
+      key: const ValueKey<String>('pay_confirm'),
+      onPressed: onPressed,
+      child: _busy
+          ? const SizedBox.square(
+              dimension: AppSizes.iconSm,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: AppColors.onPrimary,
+              ),
+            )
+          : Text(
+              label,
+              style: AppTextStyles.labelLgTabular.copyWith(
+                color: AppColors.onPrimary,
+              ),
+            ),
+    ),
+    const SizedBox(height: AppSpacing.sm),
+    const Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: <Widget>[
+        Icon(
+          Icons.cloud_done_outlined,
+          size: AppSizes.iconSm,
+          color: AppColors.textSecondary,
+        ),
+        SizedBox(width: AppSpacing.xs),
+        Flexible(
+          child: Text(
+            'Works offline · syncs automatically',
+            key: ValueKey<String>('offline_footer'),
+            style: AppTextStyles.bodySm,
+          ),
+        ),
+      ],
+    ),
+  ];
 }
 
 final class _Saved {
@@ -685,8 +1017,11 @@ final class _Saved {
     required this.phone,
     required this.message,
     this.waived = Money.zero,
+    this.principalAfter,
   });
 
+  /// Interest loans: the principal left after this payment.
+  final Money? principalAfter;
   final Money waived;
   final Money amount;
   final Money balance;

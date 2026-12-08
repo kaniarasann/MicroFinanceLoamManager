@@ -199,6 +199,10 @@ final class _DraftTerms implements LoanTermsInput {
   @override
   int? get preferredMonthDay => _t.monthDay;
   @override
+  List<int>? get scheduleMonthDays => _t.monthDays;
+  @override
+  int? get everyNWeeks => _t.everyNWeeks;
+  @override
   CivilDate get firstDueDate => _t.firstDueDate;
   @override
   CivilDate get disbursedOn => _t.disbursedOn;

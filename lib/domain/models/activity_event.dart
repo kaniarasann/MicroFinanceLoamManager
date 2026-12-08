@@ -39,7 +39,13 @@ enum ActivityType {
   // attachments & borrower location (Sprint 10)
   attachmentAdded,
   attachmentRemoved,
-  borrowerLocationSet;
+  borrowerLocationSet,
+  // interest loans: owner actions (Sprint 11). A reversal of an action
+  // writes the same type with `meta.reversal: true`.
+  interestRateChanged,
+  interestWaived,
+  interestCapitalised,
+  interestDeferred;
 
   /// The fixed primary category (the rules check `categories[0]`).
   ActivityCategory get primaryCategory => switch (this) {
@@ -53,7 +59,11 @@ enum ActivityType {
     openingBalanceReversed ||
     onboardingRepaired ||
     attachmentAdded ||
-    attachmentRemoved => ActivityCategory.money,
+    attachmentRemoved ||
+    interestRateChanged ||
+    interestWaived ||
+    interestCapitalised ||
+    interestDeferred => ActivityCategory.money,
     borrowerAdded ||
     borrowerEdited ||
     borrowerArchived ||

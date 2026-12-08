@@ -195,6 +195,56 @@ final class ActiveTransactionsProvider
 String _$activeTransactionsHash() =>
     r'8bb0995604d35cbd89914741d2d31fcd630c4234';
 
+/// The active company's contract events (Sprint 11, live). One
+/// whole-collection listener: the collection is small and immutable.
+
+@ProviderFor(companyContractEvents)
+final companyContractEventsProvider = CompanyContractEventsProvider._();
+
+/// The active company's contract events (Sprint 11, live). One
+/// whole-collection listener: the collection is small and immutable.
+
+final class CompanyContractEventsProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<List<ContractEvent>>,
+          List<ContractEvent>,
+          Stream<List<ContractEvent>>
+        >
+    with
+        $FutureModifier<List<ContractEvent>>,
+        $StreamProvider<List<ContractEvent>> {
+  /// The active company's contract events (Sprint 11, live). One
+  /// whole-collection listener: the collection is small and immutable.
+  CompanyContractEventsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'companyContractEventsProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$companyContractEventsHash();
+
+  @$internal
+  @override
+  $StreamProviderElement<List<ContractEvent>> $createElement(
+    $ProviderPointer pointer,
+  ) => $StreamProviderElement(pointer);
+
+  @override
+  Stream<List<ContractEvent>> create(Ref ref) {
+    return companyContractEvents(ref);
+  }
+}
+
+String _$companyContractEventsHash() =>
+    r'52e16e9e55ed7ff19ed45f109604306815f3904d';
+
 /// One memo per active company.
 
 @ProviderFor(projectionMemo)
@@ -242,7 +292,8 @@ final class ProjectionMemoProvider
 String _$projectionMemoHash() => r'a2109f2ca5a4002696a17492184a2a18bb1a88de';
 
 /// Projections of the active company's active contracts, keyed by contract
-/// id. Loading until all three live listeners have delivered for the
+/// id. Loading until all four live listeners (contracts, installments,
+/// transactions, contract events) have delivered for the
 /// current company. Recomputes per contract (see [ProjectionMemo]) on any
 /// snapshot change and when [todayProvider] ticks (IST midnight / resume).
 
@@ -250,7 +301,8 @@ String _$projectionMemoHash() => r'a2109f2ca5a4002696a17492184a2a18bb1a88de';
 final activeProjectionsProvider = ActiveProjectionsProvider._();
 
 /// Projections of the active company's active contracts, keyed by contract
-/// id. Loading until all three live listeners have delivered for the
+/// id. Loading until all four live listeners (contracts, installments,
+/// transactions, contract events) have delivered for the
 /// current company. Recomputes per contract (see [ProjectionMemo]) on any
 /// snapshot change and when [todayProvider] ticks (IST midnight / resume).
 
@@ -263,7 +315,8 @@ final class ActiveProjectionsProvider
         >
     with $Provider<AsyncValue<Map<String, ContractProjection>>> {
   /// Projections of the active company's active contracts, keyed by contract
-  /// id. Loading until all three live listeners have delivered for the
+  /// id. Loading until all four live listeners (contracts, installments,
+  /// transactions, contract events) have delivered for the
   /// current company. Recomputes per contract (see [ProjectionMemo]) on any
   /// snapshot change and when [todayProvider] ticks (IST midnight / resume).
   ActiveProjectionsProvider._()
@@ -305,7 +358,7 @@ final class ActiveProjectionsProvider
   }
 }
 
-String _$activeProjectionsHash() => r'd295999a42552c0c2c71c37c740c965736d05892';
+String _$activeProjectionsHash() => r'4c0bab5f0a9218be74ea1d185542a3c54d60d275';
 
 /// Active projections grouped by borrower id.
 

@@ -39,9 +39,13 @@ class ActivityDetailPane extends StatelessWidget {
       color: AppColors.textSecondary,
     );
     final changes = e.changes ?? const <ActivityChange>[];
-    // A reschedule's due-date change is already in its summary.
+    final interest = activityInterestDetails(e);
+    // A reschedule's due-date change is already in its summary; a rate
+    // change's before → after is in its interest lines.
     final showTable =
-        changes.isNotEmpty && e.type != ActivityType.installmentRescheduled;
+        changes.isNotEmpty &&
+        e.type != ActivityType.installmentRescheduled &&
+        !(e.type == ActivityType.interestRateChanged && interest.isNotEmpty);
 
     return ListView(
       key: ValueKey<String>('activity_detail_${e.id}'),
@@ -71,7 +75,7 @@ class ActivityDetailPane extends StatelessWidget {
           spacing: AppSpacing.sm,
           runSpacing: AppSpacing.xs,
           children: <Widget>[
-            activityTypePill(e.type),
+            activityEventPill(e),
             if (offline != null)
               StatusPill(
                 label: offline,
@@ -97,6 +101,23 @@ class ActivityDetailPane extends StatelessWidget {
               ],
             ],
           ),
+        ],
+        if (interest.isNotEmpty) ...<Widget>[
+          const SizedBox(height: AppSpacing.md),
+          for (final line in interest)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+              child: Row(
+                key: ValueKey<String>('activity_detail_line_${line.label}'),
+                children: <Widget>[
+                  Expanded(child: Text(line.label, style: secondary)),
+                  if (line.money != null)
+                    MoneyText(line.money!)
+                  else
+                    Text(line.text!, style: AppTextStyles.bodyMdTabular),
+                ],
+              ),
+            ),
         ],
         if (showTable) ...<Widget>[
           const SizedBox(height: AppSpacing.lg),

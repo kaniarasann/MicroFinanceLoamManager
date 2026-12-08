@@ -310,6 +310,92 @@ final class ContractTransactionsFamily extends $Family
   String toString() => r'contractTransactionsProvider';
 }
 
+/// One contract's owner events, oldest first (live; interest loans).
+
+@ProviderFor(contractEvents)
+final contractEventsProvider = ContractEventsFamily._();
+
+/// One contract's owner events, oldest first (live; interest loans).
+
+final class ContractEventsProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<List<ContractEvent>>,
+          List<ContractEvent>,
+          Stream<List<ContractEvent>>
+        >
+    with
+        $FutureModifier<List<ContractEvent>>,
+        $StreamProvider<List<ContractEvent>> {
+  /// One contract's owner events, oldest first (live; interest loans).
+  ContractEventsProvider._({
+    required ContractEventsFamily super.from,
+    required String super.argument,
+  }) : super(
+         retry: null,
+         name: r'contractEventsProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$contractEventsHash();
+
+  @override
+  String toString() {
+    return r'contractEventsProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $StreamProviderElement<List<ContractEvent>> $createElement(
+    $ProviderPointer pointer,
+  ) => $StreamProviderElement(pointer);
+
+  @override
+  Stream<List<ContractEvent>> create(Ref ref) {
+    final argument = this.argument as String;
+    return contractEvents(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is ContractEventsProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$contractEventsHash() => r'd9ccd46e05d5ba9646f8a934e2b8b8a20da12f32';
+
+/// One contract's owner events, oldest first (live; interest loans).
+
+final class ContractEventsFamily extends $Family
+    with $FunctionalFamilyOverride<Stream<List<ContractEvent>>, String> {
+  ContractEventsFamily._()
+    : super(
+        retry: null,
+        name: r'contractEventsProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// One contract's owner events, oldest first (live; interest loans).
+
+  ContractEventsProvider call(String contractId) =>
+      ContractEventsProvider._(argument: contractId, from: this);
+
+  @override
+  String toString() => r'contractEventsProvider';
+}
+
 /// Whether one contract's transactions are server-confirmed on this
 /// device (not from cache, no pending writes). False until known.
 
@@ -467,7 +553,7 @@ final class ContractViewProvider
   }
 }
 
-String _$contractViewHash() => r'61170881df180482e0d7e69f473e7d3a4f479158';
+String _$contractViewHash() => r'f8e0e0e7ffb60aae20a589842db64ad636ca0da6';
 
 /// The projected contract (any status) with its docs. Data(null) when the
 /// contract does not exist.
@@ -491,6 +577,218 @@ final class ContractViewFamily extends $Family
 
   @override
   String toString() => r'contractViewProvider';
+}
+
+/// The interest replay of one contract (Sprint 11): Data(null) for an
+/// upfront loan or a missing contract. Derived from [contractViewProvider],
+/// so it follows the contract, its transactions, its events and today.
+
+@ProviderFor(interestProjection)
+final interestProjectionProvider = InterestProjectionFamily._();
+
+/// The interest replay of one contract (Sprint 11): Data(null) for an
+/// upfront loan or a missing contract. Derived from [contractViewProvider],
+/// so it follows the contract, its transactions, its events and today.
+
+final class InterestProjectionProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<InterestProjection?>,
+          AsyncValue<InterestProjection?>,
+          AsyncValue<InterestProjection?>
+        >
+    with $Provider<AsyncValue<InterestProjection?>> {
+  /// The interest replay of one contract (Sprint 11): Data(null) for an
+  /// upfront loan or a missing contract. Derived from [contractViewProvider],
+  /// so it follows the contract, its transactions, its events and today.
+  InterestProjectionProvider._({
+    required InterestProjectionFamily super.from,
+    required String super.argument,
+  }) : super(
+         retry: null,
+         name: r'interestProjectionProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$interestProjectionHash();
+
+  @override
+  String toString() {
+    return r'interestProjectionProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $ProviderElement<AsyncValue<InterestProjection?>> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  AsyncValue<InterestProjection?> create(Ref ref) {
+    final argument = this.argument as String;
+    return interestProjection(ref, argument);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(AsyncValue<InterestProjection?> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<AsyncValue<InterestProjection?>>(
+        value,
+      ),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is InterestProjectionProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$interestProjectionHash() =>
+    r'0455d288a4dc75d9de4508322d76c5d05cf367d2';
+
+/// The interest replay of one contract (Sprint 11): Data(null) for an
+/// upfront loan or a missing contract. Derived from [contractViewProvider],
+/// so it follows the contract, its transactions, its events and today.
+
+final class InterestProjectionFamily extends $Family
+    with $FunctionalFamilyOverride<AsyncValue<InterestProjection?>, String> {
+  InterestProjectionFamily._()
+    : super(
+        retry: null,
+        name: r'interestProjectionProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// The interest replay of one contract (Sprint 11): Data(null) for an
+  /// upfront loan or a missing contract. Derived from [contractViewProvider],
+  /// so it follows the contract, its transactions, its events and today.
+
+  InterestProjectionProvider call(String contractId) =>
+      InterestProjectionProvider._(argument: contractId, from: this);
+
+  @override
+  String toString() => r'interestProjectionProvider';
+}
+
+/// What closes one loan today: an interest loan's `payoff(today)`
+/// (principal + interest due up to the current period, in full, +
+/// deferred; ₹0 once closed), an upfront loan's outstanding. Data(null)
+/// for a missing contract.
+
+@ProviderFor(payoff)
+final payoffProvider = PayoffFamily._();
+
+/// What closes one loan today: an interest loan's `payoff(today)`
+/// (principal + interest due up to the current period, in full, +
+/// deferred; ₹0 once closed), an upfront loan's outstanding. Data(null)
+/// for a missing contract.
+
+final class PayoffProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<Money?>,
+          AsyncValue<Money?>,
+          AsyncValue<Money?>
+        >
+    with $Provider<AsyncValue<Money?>> {
+  /// What closes one loan today: an interest loan's `payoff(today)`
+  /// (principal + interest due up to the current period, in full, +
+  /// deferred; ₹0 once closed), an upfront loan's outstanding. Data(null)
+  /// for a missing contract.
+  PayoffProvider._({
+    required PayoffFamily super.from,
+    required String super.argument,
+  }) : super(
+         retry: null,
+         name: r'payoffProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$payoffHash();
+
+  @override
+  String toString() {
+    return r'payoffProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $ProviderElement<AsyncValue<Money?>> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  AsyncValue<Money?> create(Ref ref) {
+    final argument = this.argument as String;
+    return payoff(ref, argument);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(AsyncValue<Money?> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<AsyncValue<Money?>>(value),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is PayoffProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$payoffHash() => r'44af360d72d1ee245daa186fa8492a69123100d3';
+
+/// What closes one loan today: an interest loan's `payoff(today)`
+/// (principal + interest due up to the current period, in full, +
+/// deferred; ₹0 once closed), an upfront loan's outstanding. Data(null)
+/// for a missing contract.
+
+final class PayoffFamily extends $Family
+    with $FunctionalFamilyOverride<AsyncValue<Money?>, String> {
+  PayoffFamily._()
+    : super(
+        retry: null,
+        name: r'payoffProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// What closes one loan today: an interest loan's `payoff(today)`
+  /// (principal + interest due up to the current period, in full, +
+  /// deferred; ₹0 once closed), an upfront loan's outstanding. Data(null)
+  /// for a missing contract.
+
+  PayoffProvider call(String contractId) =>
+      PayoffProvider._(argument: contractId, from: this);
+
+  @override
+  String toString() => r'payoffProvider';
 }
 
 /// `recordedByName` for ledger writes: the member doc's display name, else
@@ -591,3 +889,110 @@ final class ContractActionsProvider
 }
 
 String _$contractActionsHash() => r'07eb9f9e3cd77ad80d1575aab307f8ea7570f1a5';
+
+@ProviderFor(contractEventRepository)
+final contractEventRepositoryProvider = ContractEventRepositoryProvider._();
+
+final class ContractEventRepositoryProvider
+    extends
+        $FunctionalProvider<
+          ContractEventRepository,
+          ContractEventRepository,
+          ContractEventRepository
+        >
+    with $Provider<ContractEventRepository> {
+  ContractEventRepositoryProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'contractEventRepositoryProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$contractEventRepositoryHash();
+
+  @$internal
+  @override
+  $ProviderElement<ContractEventRepository> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  ContractEventRepository create(Ref ref) {
+    return contractEventRepository(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(ContractEventRepository value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<ContractEventRepository>(value),
+    );
+  }
+}
+
+String _$contractEventRepositoryHash() =>
+    r'51308a8ca203ac8fa7db9d194e4834130064e66a';
+
+/// Owner actions on an interest loan (Sprint 11): each writes one
+/// `contractEvents` doc plus its activity entry in one batch. Owner only
+/// (the repository and the rules both check).
+
+@ProviderFor(contractEventActions)
+final contractEventActionsProvider = ContractEventActionsProvider._();
+
+/// Owner actions on an interest loan (Sprint 11): each writes one
+/// `contractEvents` doc plus its activity entry in one batch. Owner only
+/// (the repository and the rules both check).
+
+final class ContractEventActionsProvider
+    extends
+        $FunctionalProvider<
+          ContractEventActions,
+          ContractEventActions,
+          ContractEventActions
+        >
+    with $Provider<ContractEventActions> {
+  /// Owner actions on an interest loan (Sprint 11): each writes one
+  /// `contractEvents` doc plus its activity entry in one batch. Owner only
+  /// (the repository and the rules both check).
+  ContractEventActionsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'contractEventActionsProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$contractEventActionsHash();
+
+  @$internal
+  @override
+  $ProviderElement<ContractEventActions> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  ContractEventActions create(Ref ref) {
+    return contractEventActions(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(ContractEventActions value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<ContractEventActions>(value),
+    );
+  }
+}
+
+String _$contractEventActionsHash() =>
+    r'03c5945bffd40bec410129275ce4a171f3b5cd74';

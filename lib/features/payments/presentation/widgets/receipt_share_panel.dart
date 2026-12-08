@@ -21,8 +21,12 @@ class ReceiptSharePanel extends ConsumerStatefulWidget {
     required this.message,
     required this.onDone,
     this.waived = Money.zero,
+    this.principalAfter,
     super.key,
   });
+
+  /// Interest loans: the principal left, shown instead of the balance.
+  final Money? principalAfter;
 
   /// Early-closure waiver written with this close (not cash).
   final Money waived;
@@ -80,6 +84,9 @@ class _ReceiptSharePanelState extends ConsumerState<ReceiptSharePanel> {
                   '${widget.queued ? ' · will sync' : ''}'
             : widget.closed
             ? 'Loan closed · nothing outstanding'
+            : widget.principalAfter != null
+            ? 'Principal outstanding ${formatInr(widget.principalAfter!)}'
+                  '${widget.queued ? ' · will sync' : ''}'
             : 'Balance ${formatInr(widget.balance)}'
                   '${widget.queued ? ' · will sync' : ''}',
         key: const ValueKey<String>('receipt_balance'),

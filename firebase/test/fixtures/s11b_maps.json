@@ -1,0 +1,1212 @@
+{
+  "generatedBy": "test/features/contracts/s11b_rules_fixture_test.dart",
+  "ownerUid": "uid-owner",
+  "collectorUid": "col",
+  "steps": [
+    {
+      "name": "interest create: open-ended, weekly",
+      "uid": "uid-owner",
+      "batches": [
+        [
+          {
+            "op": "set",
+            "path": "contracts/c-0",
+            "data": {
+              "borrowerId": "b1",
+              "borrowerName": "Anita Sharma",
+              "borrowerPhoneE164": "+919845012890",
+              "loanNo": 4,
+              "purpose": "Shop stock",
+              "status": "active",
+              "kind": "interest",
+              "interestRateBps": 200,
+              "repaymentStyle": "openEnded",
+              "origin": "standard",
+              "onboardedOn": null,
+              "previousRef": null,
+              "onboardedPaymentCount": null,
+              "onboardedTotalPaise": null,
+              "sanctionedPaise": 1000000,
+              "upfrontMode": "flat",
+              "upfrontInput": 20000,
+              "upfrontPaise": 20000,
+              "netDisbursedPaise": 980000,
+              "frequency": "weekly",
+              "preferredWeekday": 1,
+              "preferredMonthDay": null,
+              "installmentPaise": 20000,
+              "baseInstallmentCount": 0,
+              "firstDueDate": "2026-12-07",
+              "disbursedOn": "2026-11-30",
+              "guarantor": null,
+              "notes": null,
+              "totalPaidPaise": 0,
+              "totalWaivedPaise": 0,
+              "lastPaymentOn": null,
+              "closedAt": null,
+              "rolledOverFromContractId": null,
+              "rolledOverToContractId": null,
+              "rolloverSettledPaise": null,
+              "cancelledBy": null,
+              "cancelledByName": null,
+              "cancelledReason": null,
+              "createdBy": "uid-owner",
+              "createdAt": {
+                "__ts": [
+                  1796013000,
+                  0
+                ]
+              },
+              "updatedAt": {
+                "__ts": [
+                  1796013000,
+                  0
+                ]
+              },
+              "schemaVersion": 1
+            }
+          },
+          {
+            "op": "set",
+            "path": "transactions/c-1",
+            "data": {
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "borrowerName": "Anita Sharma",
+              "loanNo": 4,
+              "contractActive": true,
+              "type": "disbursement",
+              "amountPaise": 980000,
+              "paidOn": "2026-11-30",
+              "mode": null,
+              "reference": null,
+              "note": null,
+              "reversesTxId": null,
+              "relatedContractId": null,
+              "rescheduleInfo": null,
+              "origin": "live",
+              "openingBalance": false,
+              "recordedBy": "uid-owner",
+              "recordedByName": "Ravi",
+              "recordedAt": {
+                "__server": true
+              },
+              "clientRecordedAt": {
+                "__ts": [
+                  1796013000,
+                  0
+                ]
+              },
+              "deviceId": "dev-1",
+              "schemaVersion": 1
+            }
+          },
+          {
+            "op": "update",
+            "path": "",
+            "data": {
+              "nextLoanNo": {
+                "__inc": 1
+              }
+            }
+          },
+          {
+            "op": "set",
+            "path": "activity/c-2",
+            "data": {
+              "type": "loanCreated",
+              "categories": [
+                "loans"
+              ],
+              "actorUid": "uid-owner",
+              "actorName": "Ravi",
+              "actorRole": "owner",
+              "occurredAt": {
+                "__ts": [
+                  1796013000,
+                  0
+                ]
+              },
+              "recordedAt": {
+                "__server": true
+              },
+              "deviceId": "dev-1",
+              "subjectKind": "contract",
+              "subjectId": "c-0",
+              "subjectLabel": "Loan #04 · Anita Sharma",
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "loanNo": 4,
+              "amountPaise": 980000,
+              "meta": {
+                "sanctionedPaise": 1000000,
+                "disbursedOn": "2026-11-30",
+                "kind": "interest",
+                "rateBps": 200,
+                "style": "openEnded"
+              },
+              "schemaVersion": 1
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "interest create: fixed principal, semi-monthly, % fee",
+      "uid": "uid-owner",
+      "batches": [
+        [
+          {
+            "op": "set",
+            "path": "contracts/c-3",
+            "data": {
+              "borrowerId": "b1",
+              "borrowerName": "Anita Sharma",
+              "borrowerPhoneE164": "+919845012890",
+              "loanNo": 5,
+              "purpose": null,
+              "status": "active",
+              "kind": "interest",
+              "interestRateBps": 150,
+              "repaymentStyle": "fixedPrincipal",
+              "principalPerPeriodPaise": 300000,
+              "origin": "standard",
+              "onboardedOn": null,
+              "previousRef": null,
+              "onboardedPaymentCount": null,
+              "onboardedTotalPaise": null,
+              "sanctionedPaise": 1200000,
+              "upfrontMode": "percent",
+              "upfrontInput": 100,
+              "upfrontPaise": 12000,
+              "netDisbursedPaise": 1188000,
+              "frequency": "semimonthly",
+              "preferredWeekday": null,
+              "preferredMonthDay": null,
+              "scheduleMonthDays": [
+                1,
+                16
+              ],
+              "installmentPaise": 318000,
+              "baseInstallmentCount": 4,
+              "firstDueDate": "2026-12-16",
+              "disbursedOn": "2026-11-30",
+              "guarantor": null,
+              "notes": null,
+              "totalPaidPaise": 0,
+              "totalWaivedPaise": 0,
+              "lastPaymentOn": null,
+              "closedAt": null,
+              "rolledOverFromContractId": null,
+              "rolledOverToContractId": null,
+              "rolloverSettledPaise": null,
+              "cancelledBy": null,
+              "cancelledByName": null,
+              "cancelledReason": null,
+              "createdBy": "uid-owner",
+              "createdAt": {
+                "__ts": [
+                  1796013000,
+                  0
+                ]
+              },
+              "updatedAt": {
+                "__ts": [
+                  1796013000,
+                  0
+                ]
+              },
+              "schemaVersion": 1
+            }
+          },
+          {
+            "op": "set",
+            "path": "transactions/c-4",
+            "data": {
+              "contractId": "c-3",
+              "borrowerId": "b1",
+              "borrowerName": "Anita Sharma",
+              "loanNo": 5,
+              "contractActive": true,
+              "type": "disbursement",
+              "amountPaise": 1188000,
+              "paidOn": "2026-11-30",
+              "mode": null,
+              "reference": null,
+              "note": null,
+              "reversesTxId": null,
+              "relatedContractId": null,
+              "rescheduleInfo": null,
+              "origin": "live",
+              "openingBalance": false,
+              "recordedBy": "uid-owner",
+              "recordedByName": "Ravi",
+              "recordedAt": {
+                "__server": true
+              },
+              "clientRecordedAt": {
+                "__ts": [
+                  1796013000,
+                  0
+                ]
+              },
+              "deviceId": "dev-1",
+              "schemaVersion": 1
+            }
+          },
+          {
+            "op": "update",
+            "path": "",
+            "data": {
+              "nextLoanNo": {
+                "__inc": 1
+              }
+            }
+          },
+          {
+            "op": "set",
+            "path": "activity/c-5",
+            "data": {
+              "type": "loanCreated",
+              "categories": [
+                "loans"
+              ],
+              "actorUid": "uid-owner",
+              "actorName": "Ravi",
+              "actorRole": "owner",
+              "occurredAt": {
+                "__ts": [
+                  1796013000,
+                  0
+                ]
+              },
+              "recordedAt": {
+                "__server": true
+              },
+              "deviceId": "dev-1",
+              "subjectKind": "contract",
+              "subjectId": "c-3",
+              "subjectLabel": "Loan #05 · Anita Sharma",
+              "contractId": "c-3",
+              "borrowerId": "b1",
+              "loanNo": 5,
+              "amountPaise": 1188000,
+              "meta": {
+                "sanctionedPaise": 1200000,
+                "disbursedOn": "2026-11-30",
+                "kind": "interest",
+                "rateBps": 150,
+                "style": "fixedPrincipal"
+              },
+              "schemaVersion": 1
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "interest create: open-ended, custom every 2 weeks",
+      "uid": "uid-owner",
+      "batches": [
+        [
+          {
+            "op": "set",
+            "path": "contracts/c-6",
+            "data": {
+              "borrowerId": "b1",
+              "borrowerName": "Anita Sharma",
+              "borrowerPhoneE164": "+919845012890",
+              "loanNo": 6,
+              "purpose": null,
+              "status": "active",
+              "kind": "interest",
+              "interestRateBps": 300,
+              "repaymentStyle": "openEnded",
+              "origin": "standard",
+              "onboardedOn": null,
+              "previousRef": null,
+              "onboardedPaymentCount": null,
+              "onboardedTotalPaise": null,
+              "sanctionedPaise": 500000,
+              "upfrontMode": "flat",
+              "upfrontInput": 0,
+              "upfrontPaise": 0,
+              "netDisbursedPaise": 500000,
+              "frequency": "custom",
+              "preferredWeekday": 5,
+              "preferredMonthDay": null,
+              "everyNWeeks": 2,
+              "installmentPaise": 15000,
+              "baseInstallmentCount": 0,
+              "firstDueDate": "2026-12-04",
+              "disbursedOn": "2026-11-30",
+              "guarantor": null,
+              "notes": null,
+              "totalPaidPaise": 0,
+              "totalWaivedPaise": 0,
+              "lastPaymentOn": null,
+              "closedAt": null,
+              "rolledOverFromContractId": null,
+              "rolledOverToContractId": null,
+              "rolloverSettledPaise": null,
+              "cancelledBy": null,
+              "cancelledByName": null,
+              "cancelledReason": null,
+              "createdBy": "uid-owner",
+              "createdAt": {
+                "__ts": [
+                  1796013000,
+                  0
+                ]
+              },
+              "updatedAt": {
+                "__ts": [
+                  1796013000,
+                  0
+                ]
+              },
+              "schemaVersion": 1
+            }
+          },
+          {
+            "op": "set",
+            "path": "transactions/c-7",
+            "data": {
+              "contractId": "c-6",
+              "borrowerId": "b1",
+              "borrowerName": "Anita Sharma",
+              "loanNo": 6,
+              "contractActive": true,
+              "type": "disbursement",
+              "amountPaise": 500000,
+              "paidOn": "2026-11-30",
+              "mode": null,
+              "reference": null,
+              "note": null,
+              "reversesTxId": null,
+              "relatedContractId": null,
+              "rescheduleInfo": null,
+              "origin": "live",
+              "openingBalance": false,
+              "recordedBy": "uid-owner",
+              "recordedByName": "Ravi",
+              "recordedAt": {
+                "__server": true
+              },
+              "clientRecordedAt": {
+                "__ts": [
+                  1796013000,
+                  0
+                ]
+              },
+              "deviceId": "dev-1",
+              "schemaVersion": 1
+            }
+          },
+          {
+            "op": "update",
+            "path": "",
+            "data": {
+              "nextLoanNo": {
+                "__inc": 1
+              }
+            }
+          },
+          {
+            "op": "set",
+            "path": "activity/c-8",
+            "data": {
+              "type": "loanCreated",
+              "categories": [
+                "loans"
+              ],
+              "actorUid": "uid-owner",
+              "actorName": "Ravi",
+              "actorRole": "owner",
+              "occurredAt": {
+                "__ts": [
+                  1796013000,
+                  0
+                ]
+              },
+              "recordedAt": {
+                "__server": true
+              },
+              "deviceId": "dev-1",
+              "subjectKind": "contract",
+              "subjectId": "c-6",
+              "subjectLabel": "Loan #06 · Anita Sharma",
+              "contractId": "c-6",
+              "borrowerId": "b1",
+              "loanNo": 6,
+              "amountPaise": 500000,
+              "meta": {
+                "sanctionedPaise": 500000,
+                "disbursedOn": "2026-11-30",
+                "kind": "interest",
+                "rateBps": 300,
+                "style": "openEnded"
+              },
+              "schemaVersion": 1
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "collector payment ₹200 (interest only)",
+      "uid": "col",
+      "batches": [
+        [
+          {
+            "op": "set",
+            "path": "transactions/p-0",
+            "data": {
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "borrowerName": "Anita Sharma",
+              "loanNo": 4,
+              "contractActive": true,
+              "type": "payment",
+              "amountPaise": 20000,
+              "paidOn": "2026-12-07",
+              "mode": "cash",
+              "reference": null,
+              "note": null,
+              "reversesTxId": null,
+              "relatedContractId": null,
+              "rescheduleInfo": null,
+              "origin": "live",
+              "openingBalance": false,
+              "recordedBy": "col",
+              "recordedByName": "Suresh",
+              "recordedAt": {
+                "__server": true
+              },
+              "clientRecordedAt": {
+                "__ts": [
+                  1796617800,
+                  0
+                ]
+              },
+              "deviceId": "dev-2",
+              "schemaVersion": 1
+            }
+          },
+          {
+            "op": "set",
+            "path": "activity/p-1",
+            "data": {
+              "type": "paymentRecorded",
+              "categories": [
+                "money"
+              ],
+              "actorUid": "col",
+              "actorName": "Suresh",
+              "actorRole": "collector",
+              "occurredAt": {
+                "__ts": [
+                  1796617800,
+                  0
+                ]
+              },
+              "recordedAt": {
+                "__server": true
+              },
+              "deviceId": "dev-2",
+              "subjectKind": "contract",
+              "subjectId": "c-0",
+              "subjectLabel": "Loan #04 · Anita Sharma",
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "loanNo": 4,
+              "amountPaise": 20000,
+              "mode": "cash",
+              "meta": {
+                "txId": "p-0",
+                "paidOn": "2026-12-07",
+                "interestPaise": 20000,
+                "principalPaise": 0
+              },
+              "schemaVersion": 1
+            }
+          },
+          {
+            "op": "update",
+            "path": "contracts/c-0",
+            "data": {
+              "totalPaidPaise": {
+                "__inc": 20000
+              },
+              "lastPaymentOn": "2026-12-07",
+              "updatedAt": {
+                "__ts": [
+                  1796617800,
+                  0
+                ]
+              }
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "collector payment ₹400 (interest + principal)",
+      "uid": "col",
+      "batches": [
+        [
+          {
+            "op": "set",
+            "path": "transactions/p-2",
+            "data": {
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "borrowerName": "Anita Sharma",
+              "loanNo": 4,
+              "contractActive": true,
+              "type": "payment",
+              "amountPaise": 40000,
+              "paidOn": "2026-12-14",
+              "mode": "cash",
+              "reference": null,
+              "note": null,
+              "reversesTxId": null,
+              "relatedContractId": null,
+              "rescheduleInfo": null,
+              "origin": "live",
+              "openingBalance": false,
+              "recordedBy": "col",
+              "recordedByName": "Suresh",
+              "recordedAt": {
+                "__server": true
+              },
+              "clientRecordedAt": {
+                "__ts": [
+                  1797222600,
+                  0
+                ]
+              },
+              "deviceId": "dev-2",
+              "schemaVersion": 1
+            }
+          },
+          {
+            "op": "set",
+            "path": "activity/p-3",
+            "data": {
+              "type": "paymentRecorded",
+              "categories": [
+                "money"
+              ],
+              "actorUid": "col",
+              "actorName": "Suresh",
+              "actorRole": "collector",
+              "occurredAt": {
+                "__ts": [
+                  1797222600,
+                  0
+                ]
+              },
+              "recordedAt": {
+                "__server": true
+              },
+              "deviceId": "dev-2",
+              "subjectKind": "contract",
+              "subjectId": "c-0",
+              "subjectLabel": "Loan #04 · Anita Sharma",
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "loanNo": 4,
+              "amountPaise": 40000,
+              "mode": "cash",
+              "meta": {
+                "txId": "p-2",
+                "paidOn": "2026-12-14",
+                "interestPaise": 20000,
+                "principalPaise": 20000
+              },
+              "schemaVersion": 1
+            }
+          },
+          {
+            "op": "update",
+            "path": "contracts/c-0",
+            "data": {
+              "totalPaidPaise": {
+                "__inc": 40000
+              },
+              "lastPaymentOn": "2026-12-14",
+              "updatedAt": {
+                "__ts": [
+                  1797222600,
+                  0
+                ]
+              }
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "rateChange 2% → 1.5% from 4 Jan",
+      "uid": "uid-owner",
+      "batches": [
+        [
+          {
+            "op": "set",
+            "path": "contractEvents/e-0",
+            "data": {
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "type": "rateChange",
+              "effectiveFrom": "2027-01-04",
+              "rateBpsBefore": 200,
+              "rateBpsAfter": 150,
+              "note": "Agreed at visit",
+              "activityId": "e-1",
+              "recordedBy": "uid-owner",
+              "recordedByName": "Ravi",
+              "clientRecordedAt": {
+                "__ts": [
+                  1798432200,
+                  0
+                ]
+              },
+              "deviceId": "dev-1",
+              "schemaVersion": 1,
+              "recordedAt": {
+                "__server": true
+              }
+            }
+          },
+          {
+            "op": "set",
+            "path": "activity/e-1",
+            "data": {
+              "type": "interestRateChanged",
+              "categories": [
+                "money"
+              ],
+              "actorUid": "uid-owner",
+              "actorName": "Ravi",
+              "actorRole": "owner",
+              "occurredAt": {
+                "__ts": [
+                  1798432200,
+                  0
+                ]
+              },
+              "recordedAt": {
+                "__server": true
+              },
+              "deviceId": "dev-1",
+              "subjectKind": "contract",
+              "subjectId": "c-0",
+              "subjectLabel": "Loan #04 · Anita Sharma",
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "loanNo": 4,
+              "reason": "Agreed at visit",
+              "changes": [
+                {
+                  "field": "Rate per period",
+                  "before": "2%",
+                  "after": "1.5%"
+                }
+              ],
+              "meta": {
+                "eventId": "e-0",
+                "effectiveFrom": "2027-01-04",
+                "rateBpsBefore": 200,
+                "rateBpsAfter": 150
+              },
+              "schemaVersion": 1
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "interestWaive 21 Dec",
+      "uid": "uid-owner",
+      "batches": [
+        [
+          {
+            "op": "set",
+            "path": "contractEvents/e-2",
+            "data": {
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "type": "interestWaive",
+              "periodDueDate": "2026-12-21",
+              "reason": "Hospital bills",
+              "activityId": "e-3",
+              "recordedBy": "uid-owner",
+              "recordedByName": "Ravi",
+              "clientRecordedAt": {
+                "__ts": [
+                  1798432200,
+                  0
+                ]
+              },
+              "deviceId": "dev-1",
+              "schemaVersion": 1,
+              "recordedAt": {
+                "__server": true
+              }
+            }
+          },
+          {
+            "op": "set",
+            "path": "activity/e-3",
+            "data": {
+              "type": "interestWaived",
+              "categories": [
+                "money"
+              ],
+              "actorUid": "uid-owner",
+              "actorName": "Ravi",
+              "actorRole": "owner",
+              "occurredAt": {
+                "__ts": [
+                  1798432200,
+                  0
+                ]
+              },
+              "recordedAt": {
+                "__server": true
+              },
+              "deviceId": "dev-1",
+              "subjectKind": "contract",
+              "subjectId": "c-0",
+              "subjectLabel": "Loan #04 · Anita Sharma",
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "loanNo": 4,
+              "amountPaise": 19600,
+              "reason": "Hospital bills",
+              "meta": {
+                "eventId": "e-2",
+                "periodDueDate": "2026-12-21"
+              },
+              "schemaVersion": 1
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "eventReversal of the waive",
+      "uid": "uid-owner",
+      "batches": [
+        [
+          {
+            "op": "set",
+            "path": "contractEvents/e-4",
+            "data": {
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "type": "eventReversal",
+              "reversesEventId": "e-2",
+              "reason": "Entered by mistake",
+              "activityId": "e-5",
+              "recordedBy": "uid-owner",
+              "recordedByName": "Ravi",
+              "clientRecordedAt": {
+                "__ts": [
+                  1798432200,
+                  0
+                ]
+              },
+              "deviceId": "dev-1",
+              "schemaVersion": 1,
+              "recordedAt": {
+                "__server": true
+              }
+            }
+          },
+          {
+            "op": "set",
+            "path": "activity/e-5",
+            "data": {
+              "type": "interestWaived",
+              "categories": [
+                "money"
+              ],
+              "actorUid": "uid-owner",
+              "actorName": "Ravi",
+              "actorRole": "owner",
+              "occurredAt": {
+                "__ts": [
+                  1798432200,
+                  0
+                ]
+              },
+              "recordedAt": {
+                "__server": true
+              },
+              "deviceId": "dev-1",
+              "subjectKind": "contract",
+              "subjectId": "c-0",
+              "subjectLabel": "Loan #04 · Anita Sharma",
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "loanNo": 4,
+              "amountPaise": 19600,
+              "reason": "Entered by mistake",
+              "meta": {
+                "eventId": "e-4",
+                "reversesEventId": "e-2",
+                "reversal": true,
+                "periodDueDate": "2026-12-21"
+              },
+              "schemaVersion": 1
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "interestCapitalise 21 Dec",
+      "uid": "uid-owner",
+      "batches": [
+        [
+          {
+            "op": "set",
+            "path": "contractEvents/e-6",
+            "data": {
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "type": "interestCapitalise",
+              "periodDueDate": "2026-12-21",
+              "activityId": "e-7",
+              "recordedBy": "uid-owner",
+              "recordedByName": "Ravi",
+              "clientRecordedAt": {
+                "__ts": [
+                  1798432200,
+                  0
+                ]
+              },
+              "deviceId": "dev-1",
+              "schemaVersion": 1,
+              "recordedAt": {
+                "__server": true
+              }
+            }
+          },
+          {
+            "op": "set",
+            "path": "activity/e-7",
+            "data": {
+              "type": "interestCapitalised",
+              "categories": [
+                "money"
+              ],
+              "actorUid": "uid-owner",
+              "actorName": "Ravi",
+              "actorRole": "owner",
+              "occurredAt": {
+                "__ts": [
+                  1798432200,
+                  0
+                ]
+              },
+              "recordedAt": {
+                "__server": true
+              },
+              "deviceId": "dev-1",
+              "subjectKind": "contract",
+              "subjectId": "c-0",
+              "subjectLabel": "Loan #04 · Anita Sharma",
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "loanNo": 4,
+              "amountPaise": 19600,
+              "meta": {
+                "eventId": "e-6",
+                "periodDueDate": "2026-12-21"
+              },
+              "schemaVersion": 1
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "eventReversal of the rate change",
+      "uid": "uid-owner",
+      "batches": [
+        [
+          {
+            "op": "set",
+            "path": "contractEvents/e-8",
+            "data": {
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "type": "eventReversal",
+              "reversesEventId": "e-0",
+              "reason": "Wrong loan",
+              "activityId": "e-9",
+              "recordedBy": "uid-owner",
+              "recordedByName": "Ravi",
+              "clientRecordedAt": {
+                "__ts": [
+                  1798432200,
+                  0
+                ]
+              },
+              "deviceId": "dev-1",
+              "schemaVersion": 1,
+              "recordedAt": {
+                "__server": true
+              }
+            }
+          },
+          {
+            "op": "set",
+            "path": "activity/e-9",
+            "data": {
+              "type": "interestRateChanged",
+              "categories": [
+                "money"
+              ],
+              "actorUid": "uid-owner",
+              "actorName": "Ravi",
+              "actorRole": "owner",
+              "occurredAt": {
+                "__ts": [
+                  1798432200,
+                  0
+                ]
+              },
+              "recordedAt": {
+                "__server": true
+              },
+              "deviceId": "dev-1",
+              "subjectKind": "contract",
+              "subjectId": "c-0",
+              "subjectLabel": "Loan #04 · Anita Sharma",
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "loanNo": 4,
+              "reason": "Wrong loan",
+              "changes": [
+                {
+                  "field": "Rate per period",
+                  "before": "1.5%",
+                  "after": "2%"
+                }
+              ],
+              "meta": {
+                "eventId": "e-8",
+                "reversesEventId": "e-0",
+                "reversal": true,
+                "effectiveFrom": "2027-01-04",
+                "rateBpsBefore": 200,
+                "rateBpsAfter": 150
+              },
+              "schemaVersion": 1
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "interestDefer 16 Dec (fixed loan)",
+      "uid": "uid-owner",
+      "batches": [
+        [
+          {
+            "op": "set",
+            "path": "contractEvents/e-10",
+            "data": {
+              "contractId": "c-3",
+              "borrowerId": "b1",
+              "type": "interestDefer",
+              "periodDueDate": "2026-12-16",
+              "note": "Till harvest",
+              "activityId": "e-11",
+              "recordedBy": "uid-owner",
+              "recordedByName": "Ravi",
+              "clientRecordedAt": {
+                "__ts": [
+                  1798432200,
+                  0
+                ]
+              },
+              "deviceId": "dev-1",
+              "schemaVersion": 1,
+              "recordedAt": {
+                "__server": true
+              }
+            }
+          },
+          {
+            "op": "set",
+            "path": "activity/e-11",
+            "data": {
+              "type": "interestDeferred",
+              "categories": [
+                "money"
+              ],
+              "actorUid": "uid-owner",
+              "actorName": "Ravi",
+              "actorRole": "owner",
+              "occurredAt": {
+                "__ts": [
+                  1798432200,
+                  0
+                ]
+              },
+              "recordedAt": {
+                "__server": true
+              },
+              "deviceId": "dev-1",
+              "subjectKind": "contract",
+              "subjectId": "c-3",
+              "subjectLabel": "Loan #05 · Anita Sharma",
+              "contractId": "c-3",
+              "borrowerId": "b1",
+              "loanNo": 5,
+              "amountPaise": 18000,
+              "reason": "Till harvest",
+              "meta": {
+                "eventId": "e-10",
+                "periodDueDate": "2026-12-16"
+              },
+              "schemaVersion": 1
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "collector pays the payoff: closes the loan",
+      "uid": "col",
+      "batches": [
+        [
+          {
+            "op": "set",
+            "path": "transactions/p-4",
+            "data": {
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "borrowerName": "Anita Sharma",
+              "loanNo": 4,
+              "contractActive": false,
+              "type": "payment",
+              "amountPaise": 1019200,
+              "paidOn": "2026-12-28",
+              "mode": "cash",
+              "reference": null,
+              "note": null,
+              "reversesTxId": null,
+              "relatedContractId": null,
+              "rescheduleInfo": null,
+              "origin": "live",
+              "openingBalance": false,
+              "recordedBy": "col",
+              "recordedByName": "Suresh",
+              "recordedAt": {
+                "__server": true
+              },
+              "clientRecordedAt": {
+                "__ts": [
+                  1798432200,
+                  0
+                ]
+              },
+              "deviceId": "dev-2",
+              "schemaVersion": 1
+            }
+          },
+          {
+            "op": "set",
+            "path": "activity/p-5",
+            "data": {
+              "type": "paymentRecorded",
+              "categories": [
+                "money",
+                "loans"
+              ],
+              "actorUid": "col",
+              "actorName": "Suresh",
+              "actorRole": "collector",
+              "occurredAt": {
+                "__ts": [
+                  1798432200,
+                  0
+                ]
+              },
+              "recordedAt": {
+                "__server": true
+              },
+              "deviceId": "dev-2",
+              "subjectKind": "contract",
+              "subjectId": "c-0",
+              "subjectLabel": "Loan #04 · Anita Sharma",
+              "contractId": "c-0",
+              "borrowerId": "b1",
+              "loanNo": 4,
+              "amountPaise": 1019200,
+              "mode": "cash",
+              "meta": {
+                "txId": "p-4",
+                "paidOn": "2026-12-28",
+                "closesLoan": true,
+                "interestPaise": 19600,
+                "principalPaise": 999600
+              },
+              "schemaVersion": 1
+            }
+          },
+          {
+            "op": "update",
+            "path": "contracts/c-0",
+            "data": {
+              "status": "closed",
+              "totalPaidPaise": {
+                "__inc": 1019200
+              },
+              "lastPaymentOn": "2026-12-28",
+              "closedAt": {
+                "__ts": [
+                  1798432200,
+                  0
+                ]
+              },
+              "updatedAt": {
+                "__ts": [
+                  1798432200,
+                  0
+                ]
+              }
+            }
+          },
+          {
+            "op": "update",
+            "path": "transactions/c-1",
+            "data": {
+              "contractActive": false
+            }
+          },
+          {
+            "op": "update",
+            "path": "transactions/p-0",
+            "data": {
+              "contractActive": false
+            }
+          },
+          {
+            "op": "update",
+            "path": "transactions/p-2",
+            "data": {
+              "contractActive": false
+            }
+          }
+        ]
+      ]
+    }
+  ]
+}

@@ -124,6 +124,64 @@ List<ActivityChange> borrowerDiff(Borrower before, Borrower after) =>
       ?borrowerLocationChange(before.location, after.location),
     ];
 
+/// A rate in basis points as a percent without trailing zeros:
+/// 200 → `2%`, 150 → `1.5%`, 125 → `1.25%`, 5 → `0.05%`.
+String activityRatePercent(int bps) {
+  final whole = bps ~/ 100;
+  final frac = bps % 100;
+  if (frac == 0) return '$whole%';
+  final digits = frac.toString().padLeft(2, '0');
+  return '$whole.${digits.endsWith('0') ? digits[0] : digits}%';
+}
+
+/// `loanCreated` meta of an interest loan: `kind`, `rateBps`, `style`
+/// (empty for upfront loans, whose entries keep their pre-Sprint 11 shape).
+Map<String, dynamic> interestLoanMeta(Contract contract) => contract.isInterest
+    ? <String, dynamic>{
+        'kind': contract.kind.name,
+        'rateBps': ?contract.interestRateBps,
+        'style': ?contract.repaymentStyle?.name,
+      }
+    : const <String, dynamic>{};
+
+/// The engine's split of one interest-loan payment or waiver, as an
+/// informational activity snapshot (reports use the replay):
+/// `meta.interestPaise` (regular interest), `meta.principalPaise` and,
+/// when > 0, `meta.deferredPaise` (deferred interest paid).
+final class InterestSplit {
+  const InterestSplit({
+    required this.interest,
+    required this.principal,
+    this.deferred = Money.zero,
+  });
+
+  final Money interest;
+  final Money principal;
+  final Money deferred;
+
+  Map<String, dynamic> get meta => <String, dynamic>{
+    'interestPaise': interest.paise,
+    'principalPaise': principal.paise,
+    if (deferred.isPositive) 'deferredPaise': deferred.paise,
+  };
+}
+
+/// The activity type recording a [ContractEventType]. An `eventReversal`
+/// has no type of its own: it records its original's type (see
+/// [ActivityBuilder.contractEventReversed]), so it throws here.
+ActivityType activityTypeForContractEvent(ContractEventType type) =>
+    switch (type) {
+      ContractEventType.rateChange => ActivityType.interestRateChanged,
+      ContractEventType.interestWaive => ActivityType.interestWaived,
+      ContractEventType.interestCapitalise => ActivityType.interestCapitalised,
+      ContractEventType.interestDefer => ActivityType.interestDeferred,
+      ContractEventType.eventReversal => throw ArgumentError.value(
+        type,
+        'type',
+        'a reversal records the type of the event it reverses',
+      ),
+    };
+
 /// Factories for every [ActivityType]. [id] is a client uuid v4; [now] is
 /// the client time of the action (UTC).
 abstract final class ActivityBuilder {
@@ -222,6 +280,7 @@ abstract final class ActivityBuilder {
       'sanctionedPaise': contract.sanctioned.paise,
       'disbursedOn': contract.disbursedOn.toString(),
       if (attachments > 0) 'attachments': attachments,
+      ...interestLoanMeta(contract),
     },
   );
 
@@ -311,6 +370,7 @@ abstract final class ActivityBuilder {
     required ActivityActor actor,
     required DateTime now,
     int attachments = 0,
+    InterestSplit? split,
   }) => _onContract(
     id: id,
     type: ActivityType.paymentRecorded,
@@ -327,6 +387,7 @@ abstract final class ActivityBuilder {
       'paidOn': payment.paidOn.toString(),
       if (closes) 'closesLoan': true,
       if (attachments > 0) 'attachments': attachments,
+      ...?split?.meta,
     },
   );
 
@@ -370,6 +431,7 @@ abstract final class ActivityBuilder {
     required ActivityActor actor,
     required DateTime now,
     PaymentMode? mode,
+    InterestSplit? split,
   }) => _onContract(
     id: id,
     type: ActivityType.waiverRecorded,
@@ -380,7 +442,11 @@ abstract final class ActivityBuilder {
     amount: waiver,
     mode: cash.isPositive ? mode : null,
     reason: reason,
-    meta: <String, dynamic>{'cashPaise': cash.paise, 'closesLoan': true},
+    meta: <String, dynamic>{
+      'cashPaise': cash.paise,
+      'closesLoan': true,
+      ...?split?.meta,
+    },
   );
 
   static ActivityEvent openingBalanceReversed({
@@ -427,6 +493,208 @@ abstract final class ActivityBuilder {
       if (closes) 'closesLoan': true,
     },
   );
+
+  // ------------------------------------- interest loans (owner actions)
+
+  /// A `rateChange` event: `changes` holds the rate before → after.
+  static ActivityEvent interestRateChanged({
+    required Contract contract,
+    required ContractEvent event,
+    required ActivityActor actor,
+    required DateTime now,
+  }) {
+    _requireEventType(event, ContractEventType.rateChange);
+    return _contractEventEntry(
+      id: event.activityId,
+      type: ActivityType.interestRateChanged,
+      contract: contract,
+      event: event,
+      actor: actor,
+      now: now,
+      reason: event.reason ?? event.note,
+      reversal: false,
+    );
+  }
+
+  /// An `interestWaive` event. [amount] is the period's unpaid interest
+  /// forgiven, when known (informational).
+  static ActivityEvent interestWaived({
+    required Contract contract,
+    required ContractEvent event,
+    required ActivityActor actor,
+    required DateTime now,
+    Money? amount,
+  }) => _periodAction(
+    type: ActivityType.interestWaived,
+    eventType: ContractEventType.interestWaive,
+    contract: contract,
+    event: event,
+    actor: actor,
+    now: now,
+    amount: amount,
+  );
+
+  /// An `interestCapitalise` event. [amount] is the interest added to the
+  /// principal, when known (informational).
+  static ActivityEvent interestCapitalised({
+    required Contract contract,
+    required ContractEvent event,
+    required ActivityActor actor,
+    required DateTime now,
+    Money? amount,
+  }) => _periodAction(
+    type: ActivityType.interestCapitalised,
+    eventType: ContractEventType.interestCapitalise,
+    contract: contract,
+    event: event,
+    actor: actor,
+    now: now,
+    amount: amount,
+  );
+
+  /// An `interestDefer` event. [amount] is the interest deferred, when
+  /// known (informational).
+  static ActivityEvent interestDeferred({
+    required Contract contract,
+    required ContractEvent event,
+    required ActivityActor actor,
+    required DateTime now,
+    Money? amount,
+  }) => _periodAction(
+    type: ActivityType.interestDeferred,
+    eventType: ContractEventType.interestDefer,
+    contract: contract,
+    event: event,
+    actor: actor,
+    now: now,
+    amount: amount,
+  );
+
+  /// An `eventReversal` [reversal] of [original]: the entry has
+  /// [original]'s activity type with `meta.reversal: true`. For a rate
+  /// change, `changes` shows the rate going back (after → before).
+  static ActivityEvent contractEventReversed({
+    required Contract contract,
+    required ContractEvent original,
+    required ContractEvent reversal,
+    required ActivityActor actor,
+    required DateTime now,
+    Money? amount,
+  }) {
+    _requireEventType(reversal, ContractEventType.eventReversal);
+    if (reversal.reversesEventId != original.id) {
+      throw ArgumentError.value(
+        reversal.reversesEventId,
+        'reversal.reversesEventId',
+        'does not reverse ${original.id}',
+      );
+    }
+    return _contractEventEntry(
+      id: reversal.activityId,
+      type: activityTypeForContractEvent(original.type),
+      contract: contract,
+      event: original,
+      actor: actor,
+      now: now,
+      amount: amount,
+      reason: reversal.reason,
+      reversal: true,
+      reversalEventId: reversal.id,
+    );
+  }
+
+  static ActivityEvent _periodAction({
+    required ActivityType type,
+    required ContractEventType eventType,
+    required Contract contract,
+    required ContractEvent event,
+    required ActivityActor actor,
+    required DateTime now,
+    Money? amount,
+  }) {
+    _requireEventType(event, eventType);
+    return _contractEventEntry(
+      id: event.activityId,
+      type: type,
+      contract: contract,
+      event: event,
+      actor: actor,
+      now: now,
+      amount: amount,
+      reason: event.reason ?? event.note,
+      reversal: false,
+    );
+  }
+
+  static void _requireEventType(ContractEvent event, ContractEventType t) {
+    if (event.type != t) {
+      throw ArgumentError.value(event.type, 'event.type', 'expected $t');
+    }
+  }
+
+  /// One entry for [event] (the action itself, or the action a reversal
+  /// cancels). `meta.eventId` is the doc written in the same batch: the
+  /// reversal's id when [reversal], with `reversesEventId` = [event]'s.
+  static ActivityEvent _contractEventEntry({
+    required String id,
+    required ActivityType type,
+    required Contract contract,
+    required ContractEvent event,
+    required ActivityActor actor,
+    required DateTime now,
+    required bool reversal,
+    String? reversalEventId,
+    Money? amount,
+    String? reason,
+  }) {
+    final before = event.rateBpsBefore;
+    final after = event.rateBpsAfter;
+    final rate =
+        type == ActivityType.interestRateChanged &&
+            before != null &&
+            after != null
+        ? (reversal
+              ? activityChange(
+                  'Rate per period',
+                  activityRatePercent(after),
+                  activityRatePercent(before),
+                )
+              : activityChange(
+                  'Rate per period',
+                  activityRatePercent(before),
+                  activityRatePercent(after),
+                ))
+        : null;
+    return _event(
+      id: id,
+      type: type,
+      actor: actor,
+      now: now,
+      subjectKind: ActivitySubjectKind.contract,
+      subjectId: contract.id,
+      subjectLabel: activityContractLabel(
+        contract.loanNo,
+        contract.borrowerName,
+      ),
+      contractId: contract.id,
+      borrowerId: contract.borrowerId,
+      loanNo: contract.loanNo,
+      amount: amount,
+      reason: reason,
+      changes: rate == null ? null : <ActivityChange>[rate],
+      meta: <String, dynamic>{
+        'eventId': reversalEventId ?? event.id,
+        if (reversal) 'reversesEventId': event.id,
+        if (reversal) 'reversal': true,
+        if (event.periodDueDate != null)
+          'periodDueDate': event.periodDueDate.toString(),
+        if (event.effectiveFrom != null)
+          'effectiveFrom': event.effectiveFrom.toString(),
+        'rateBpsBefore': ?before,
+        'rateBpsAfter': ?after,
+      },
+    );
+  }
 
   // ------------------------------------------------- borrowers & schedule
 
@@ -820,6 +1088,8 @@ String activitySummary(ActivityEvent e) {
   final amount = e.amount == null ? '' : formatInr(e.amount!);
   final mode = e.mode == null ? '' : ' ${activityModeLabel(e.mode!)}';
   final closes = e.meta?['closesLoan'] == true;
+  final reversal = e.meta?['reversal'] == true;
+  final interest = amount.isEmpty ? '' : '$amount ';
   final label = e.subjectLabel;
   return switch (e.type) {
     ActivityType.loanCreated => 'Created $label · $amount disbursed',
@@ -866,6 +1136,21 @@ String activitySummary(ActivityEvent e) {
       final String a when a.startsWith('set') => 'Saved the location of $label',
       _ => 'Updated the location of $label',
     },
+    ActivityType.interestRateChanged =>
+      '${reversal ? 'Reversed rate change' : 'Changed rate'} on $label'
+          '${(e.changes?.isEmpty ?? true) ? '' : ' · ${e.changes!.first.before} → ${e.changes!.first.after}'}',
+    ActivityType.interestWaived =>
+      reversal
+          ? 'Reversed interest waiver on $label'
+          : 'Waived ${interest}interest on $label',
+    ActivityType.interestCapitalised =>
+      reversal
+          ? 'Reversed interest added to principal on $label'
+          : 'Added ${interest}interest to principal on $label',
+    ActivityType.interestDeferred =>
+      reversal
+          ? 'Reversed interest deferral on $label'
+          : 'Deferred ${interest}interest on $label',
   };
 }
 

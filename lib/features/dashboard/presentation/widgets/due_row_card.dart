@@ -31,6 +31,8 @@ class DueRowCard extends ConsumerWidget {
     final amount = item.isPaid ? item.amount : item.remaining;
     final instLabel = item.isExtension
         ? (item.sourceLabel == null ? 'Added' : 'Added · ${item.sourceLabel}')
+        : item.isInterest
+        ? 'Interest · period ${item.seq}'
         : 'Inst. ${item.seq}/${item.cyclesTotal}';
     return AppCard(
       key: ValueKey<String>('due_row_$id'),

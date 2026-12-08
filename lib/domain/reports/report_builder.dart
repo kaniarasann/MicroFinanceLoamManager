@@ -1,8 +1,10 @@
 import '../../core/money/money.dart';
 import '../../core/time/civil_date.dart';
+import '../ledger/interest_projection.dart';
 import '../ledger/tx_order.dart';
 import '../models/attachment.dart';
 import '../models/contract.dart';
+import '../models/contract_event.dart';
 import '../models/enums.dart';
 import '../models/ledger_transaction.dart';
 import 'report_model.dart';
@@ -35,6 +37,18 @@ const String reportPlaceholder = '—';
 /// - **Attachments:** each itemised payment or reversal carries the number
 ///   of not-removed transaction attachments whose `txId` is its own id
 ///   (Q4). Counts only; no money total changes.
+/// - **Interest loans (Sprint 11d):** each loan in
+///   [ReportData.interestLoans] is replayed with `projectInterestLoan`
+///   (its whole transaction history and events; never activity meta).
+///   Window figures come from the replay's per-item results, so they
+///   respect the range exactly like Collected: a payment dated in the
+///   range carries its [InterestAllocation] split (interest = regular +
+///   deferred), a waiver its forgiven interest / principal, and an
+///   `interestWaive` / `interestCapitalise` action counts when it was
+///   recorded (IST, as the replay dates it) in the range. A reversal, and
+///   a payment or waiver reversed since, carry a zero split (the replay
+///   drops both). Upfront entries carry no split, so upfront-only reports
+///   are unchanged ([ReportSummary.hasInterestLoans] false).
 ///
 /// [ReportSection.summary] is always included. Rows outside [range] and
 /// duplicate ids are ignored.
@@ -63,6 +77,7 @@ ReportModel buildReport({
     for (final t in txs)
       if (t.type == TxType.disbursement) t.contractId: t,
   };
+  final interest = _replayInterestLoans(data, range);
 
   // ---------------------------------------------------------- money rows
   final modes = <PaymentMode?, _ModeAcc>{
@@ -79,7 +94,15 @@ ReportModel buildReport({
   for (final t in txs) {
     switch (t.type) {
       case TxType.payment:
-        _addCash(t, modes, days, items, attachmentsByTx, payment: true);
+        _addCash(
+          t,
+          modes,
+          days,
+          items,
+          attachmentsByTx,
+          interest,
+          payment: true,
+        );
         if (t.isOnboarding) onboardingCash += t.amount.paise;
       case TxType.reversal:
         final original = t.reversesTxId == null
@@ -90,13 +113,21 @@ ReportModel buildReport({
         final isWaiver =
             original == TxType.waiver || (original == null && t.mode == null);
         if (isPayment) {
-          _addCash(t, modes, days, items, attachmentsByTx, payment: false);
+          _addCash(
+            t,
+            modes,
+            days,
+            items,
+            attachmentsByTx,
+            interest,
+            payment: false,
+          );
           if (t.isOnboarding) onboardingCash -= t.amount.paise;
         } else if (isWaiver) {
-          waivers.add(_waiver(t, -t.amount.paise));
+          waivers.add(_waiver(t, -t.amount.paise, interest));
         }
       case TxType.waiver:
-        waivers.add(_waiver(t, t.amount.paise));
+        waivers.add(_waiver(t, t.amount.paise, interest));
       case TxType.disbursement:
         if (!cancelledIds.contains(t.contractId)) {
           disbursements.add(
@@ -233,6 +264,32 @@ ReportModel buildReport({
     rolloverSettled: Money.sum(rollovers.map((RolloverRow r) => r.settled)),
     rolloverNetCash: Money.sum(rollovers.map((RolloverRow r) => r.netCash)),
     cancelledCount: cancelled.length,
+    hasInterestLoans:
+        items.any((CollectionItem i) => i.hasSplit) ||
+        waivers.any((WaiverRow w) => w.hasSplit) ||
+        interest.actions.isNotEmpty,
+    interestCollected: Money.sum(
+      items.map((CollectionItem i) => i.interest ?? Money.zero),
+    ),
+    principalCollected: Money.sum(
+      items.map((CollectionItem i) => i.principal ?? Money.zero),
+    ),
+    interestWaived:
+        Money.sum(waivers.map((WaiverRow w) => w.interest ?? Money.zero)) +
+        Money.sum(
+          interest.actions
+              .where(
+                (InterestActionRow a) => a.kind == InterestActionKind.waived,
+              )
+              .map((InterestActionRow a) => a.amount),
+        ),
+    interestCapitalised: Money.sum(
+      interest.actions
+          .where(
+            (InterestActionRow a) => a.kind == InterestActionKind.capitalised,
+          )
+          .map((InterestActionRow a) => a.amount),
+    ),
   );
 
   final included = <ReportSection>{ReportSection.summary, ...sections};
@@ -251,6 +308,7 @@ ReportModel buildReport({
     rollovers: List<RolloverRow>.unmodifiable(rollovers),
     cancelled: List<CancelledRow>.unmodifiable(cancelled),
     overdue: included.contains(ReportSection.overdue) ? overdue : null,
+    interestActions: List<InterestActionRow>.unmodifiable(interest.actions),
   );
 }
 
@@ -287,9 +345,11 @@ void _addCash(
   Map<PaymentMode?, _ModeAcc> modes,
   Map<CivilDate, _DayAcc> days,
   List<CollectionItem> items,
-  Map<String, int> attachmentsByTx, {
+  Map<String, int> attachmentsByTx,
+  _InterestSplits interest, {
   required bool payment,
 }) {
+  final split = interest.splitOf(t);
   final mode = modes.putIfAbsent(t.mode, _ModeAcc.new);
   final day = days.putIfAbsent(t.paidOn, _DayAcc.new);
   final amount = t.amount.paise;
@@ -319,17 +379,121 @@ void _addCash(
       recordedBy: t.recordedByName,
       onboarding: t.isOnboarding,
       attachmentCount: files,
+      interest: split?.$1,
+      principal: split?.$2,
     ),
   );
 }
 
-WaiverRow _waiver(LedgerTransaction t, int signed) => WaiverRow(
-  date: t.paidOn,
-  loanNo: t.loanNo,
-  borrowerName: t.borrowerName,
-  amount: Money(signed),
-  recordedBy: t.recordedByName,
-);
+WaiverRow _waiver(LedgerTransaction t, int signed, _InterestSplits interest) {
+  final split = interest.splitOf(t);
+  return WaiverRow(
+    date: t.paidOn,
+    loanNo: t.loanNo,
+    borrowerName: t.borrowerName,
+    amount: Money(signed),
+    recordedBy: t.recordedByName,
+    interest: split?.$1,
+    principal: split?.$2,
+  );
+}
+
+/// The interest-loan replay results a report needs.
+final class _InterestSplits {
+  const _InterestSplits(this.contractIds, this.allocations, this.actions);
+
+  /// Interest loans replayed.
+  final Set<String> contractIds;
+
+  /// Replay split of every non-reversed payment / waiver tx, by tx id.
+  final Map<String, InterestAllocation> allocations;
+
+  /// Waive / capitalise actions recorded in the range.
+  final List<InterestActionRow> actions;
+
+  /// (interest, principal) of [t]: null for an upfront loan, zero for an
+  /// interest-loan entry the replay dropped (a reversal, or reversed).
+  (Money, Money)? splitOf(LedgerTransaction t) {
+    if (!contractIds.contains(t.contractId)) return null;
+    final a = allocations[t.id];
+    if (a == null) return (Money.zero, Money.zero);
+    return (a.interest + a.deferred, a.principal);
+  }
+}
+
+/// Replays every interest loan of [data] once (as of [range]'s last day;
+/// allocations depend only on earlier items, so the day does not change
+/// any split).
+_InterestSplits _replayInterestLoans(ReportData data, ReportRange range) {
+  final ids = <String>{};
+  final allocations = <String, InterestAllocation>{};
+  final actions = <InterestActionRow>[];
+  if (data.interestLoans.isEmpty) {
+    return _InterestSplits(ids, allocations, actions);
+  }
+  final txsByContract = <String, Map<String, LedgerTransaction>>{};
+  for (final t in <LedgerTransaction>[
+    ...data.interestTransactions,
+    ...data.transactions,
+  ]) {
+    (txsByContract[t.contractId] ??= <String, LedgerTransaction>{})[t.id] = t;
+  }
+  final eventsByContract = <String, Map<String, ContractEvent>>{};
+  for (final e in data.contractEvents) {
+    (eventsByContract[e.contractId] ??= <String, ContractEvent>{})[e.id] = e;
+  }
+  for (final c in data.interestLoans) {
+    if (!c.isInterest || !ids.add(c.id)) continue;
+    final ip = projectInterestLoan(
+      contract: c,
+      transactions:
+          txsByContract[c.id]?.values.toList() ?? const <LedgerTransaction>[],
+      events:
+          eventsByContract[c.id]?.values.toList() ?? const <ContractEvent>[],
+      today: range.to,
+    );
+    for (final a in ip.allocations) {
+      allocations[a.txId] = a;
+    }
+    for (final p in ip.periods) {
+      final e = p.actionEvent;
+      if (e == null) continue;
+      final (kind, amount) = switch (e.type) {
+        ContractEventType.interestWaive => (
+          InterestActionKind.waived,
+          p.interestWaived,
+        ),
+        ContractEventType.interestCapitalise => (
+          InterestActionKind.capitalised,
+          p.interestCapitalised,
+        ),
+        // Deferred interest is still owed; it is collected later.
+        _ => (null, Money.zero),
+      };
+      if (kind == null || amount.isZero) continue;
+      final date = istCivilDateOf(e.clientRecordedAt);
+      if (!range.contains(date)) continue;
+      actions.add(
+        InterestActionRow(
+          date: date,
+          loanNo: c.loanNo,
+          borrowerName: c.borrowerName,
+          periodDueDate: p.dueDate,
+          kind: kind,
+          amount: amount,
+          recordedBy: e.recordedByName,
+        ),
+      );
+    }
+  }
+  actions.sort((InterestActionRow a, InterestActionRow b) {
+    final byDateLoan = _byDateThenLoan(a.date, a.loanNo, b.date, b.loanNo);
+    return byDateLoan != 0
+        ? byDateLoan
+        : a.periodDueDate.compareTo(b.periodDueDate);
+  });
+  return _InterestSplits(ids, allocations, actions);
+}
 
 final class _ModeAcc {
   int payments = 0;

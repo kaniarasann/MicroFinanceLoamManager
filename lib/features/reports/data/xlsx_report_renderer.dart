@@ -11,7 +11,9 @@ import 'report_format.dart';
 ///
 /// Sheets: Summary (always), then one per included section: Loans created,
 /// Disbursements, Collections (itemised: every payment and reversal),
-/// Waivers (when any), Rollovers, Cancelled and Overdue. Amounts are numeric
+/// Waivers (when any), Interest actions (when any), Rollovers, Cancelled and
+/// Overdue. Interest-loan split rows and columns appear only when the report
+/// has an interest-loan entry. Amounts are numeric
 /// rupee cells in the Indian format; dates are real date cells; header rows
 /// are frozen.
 class XlsxReportRenderer {
@@ -31,6 +33,8 @@ class XlsxReportRenderer {
     if (m.includes(ReportSection.collections)) _collections(m),
     if (m.includes(ReportSection.collections) && m.waivers.isNotEmpty)
       _waivers(m),
+    if (m.includes(ReportSection.collections) && m.interestActions.isNotEmpty)
+      _interestActions(m),
     if (m.includes(ReportSection.rollovers)) _rollovers(m),
     if (m.includes(ReportSection.cancelled)) _cancelled(m),
     if (m.overdue != null) _overdue(m.overdue!),
@@ -80,6 +84,10 @@ class XlsxReportRenderer {
       <XlsxCell?>[_t('Reversals'), _n(s.reversalCount)],
       <XlsxCell?>[_t('Of which onboarding cash'), _r(s.onboardingCash)],
       <XlsxCell?>[_t('Waived (not cash)'), _r(s.waived)],
+      // Interest loans only (Sprint 11d); none for an upfront-only report.
+      if (m.hasInterestLoans) <XlsxCell?>[_b('Interest loans')],
+      for (final l in interestSplitLines(m))
+        <XlsxCell?>[_t(l.label), _r(l.amount)],
       <XlsxCell?>[_b('Rolled over'), _n(s.rolloverCount)],
       <XlsxCell?>[
         _t('Settled into new loans (not cash)'),
@@ -194,68 +202,161 @@ class XlsxReportRenderer {
     ],
   );
 
-  XlsxSheet _collections(ReportModel m) => XlsxSheet(
-    name: 'Collections',
+  XlsxSheet _collections(ReportModel m) {
+    // Interest loans (Sprint 11d): two more columns, only when the range
+    // has an interest-loan entry; upfront rows leave them blank.
+    final split = m.hasInterestLoans;
+    return XlsxSheet(
+      name: 'Collections',
+      frozenRows: 1,
+      columnWidths: <double>[
+        14,
+        10,
+        28,
+        12,
+        12,
+        16,
+        18,
+        14,
+        12,
+        if (split) ...<double>[16, 16],
+      ],
+      rows: <List<XlsxCell?>>[
+        _headers(<String>[
+          'Date',
+          'Loan #',
+          'Borrower',
+          'Type',
+          'Mode',
+          'Amount',
+          'Recorded by',
+          'Source',
+          'Attachments',
+          if (split) ...<String>['Interest', 'Principal'],
+        ]),
+        for (final i in m.collectionItems)
+          <XlsxCell?>[
+            XlsxCell.date(i.date),
+            _t(loanNumber(i.loanNo)),
+            _t(i.borrowerName),
+            _t(i.kind.label),
+            _t(modeLabel(i.mode)),
+            _r(i.amount),
+            _t(i.recordedBy),
+            _t(i.onboarding ? 'Onboarding' : 'Live'),
+            _n(i.attachmentCount),
+            if (split) ...<XlsxCell?>[
+              i.interest == null ? _gap : _r(i.interest!),
+              i.principal == null ? _gap : _r(i.principal!),
+            ],
+          ],
+        <XlsxCell?>[
+          _b('Total collected (net of reversals)'),
+          _gap,
+          _gap,
+          _gap,
+          _gap,
+          _r(m.summary.collected, bold: true),
+          if (split) ...<XlsxCell?>[
+            _gap,
+            _gap,
+            _gap,
+            _r(m.summary.interestCollected, bold: true),
+            _r(m.summary.principalCollected, bold: true),
+          ],
+        ],
+      ],
+    );
+  }
+
+  XlsxSheet _interestActions(ReportModel m) => XlsxSheet(
+    name: 'Interest actions',
     frozenRows: 1,
-    columnWidths: const <double>[14, 10, 28, 12, 12, 16, 18, 14, 12],
+    columnWidths: const <double>[14, 10, 28, 14, 22, 16, 18],
     rows: <List<XlsxCell?>>[
       _headers(<String>[
         'Date',
         'Loan #',
         'Borrower',
-        'Type',
-        'Mode',
+        'Period due',
+        'Action (not cash)',
         'Amount',
         'Recorded by',
-        'Source',
-        'Attachments',
       ]),
-      for (final i in m.collectionItems)
+      for (final a in m.interestActions)
         <XlsxCell?>[
-          XlsxCell.date(i.date),
-          _t(loanNumber(i.loanNo)),
-          _t(i.borrowerName),
-          _t(i.kind.label),
-          _t(modeLabel(i.mode)),
-          _r(i.amount),
-          _t(i.recordedBy),
-          _t(i.onboarding ? 'Onboarding' : 'Live'),
-          _n(i.attachmentCount),
+          XlsxCell.date(a.date),
+          _t(loanNumber(a.loanNo)),
+          _t(a.borrowerName),
+          XlsxCell.date(a.periodDueDate),
+          _t(a.kind.label),
+          _r(a.amount),
+          _t(a.recordedBy),
         ],
       <XlsxCell?>[
-        _b('Total collected (net of reversals)'),
+        _b('Total'),
         _gap,
         _gap,
         _gap,
         _gap,
-        _r(m.summary.collected, bold: true),
+        _r(
+          Money.sum(m.interestActions.map((InterestActionRow a) => a.amount)),
+          bold: true,
+        ),
       ],
     ],
   );
 
-  XlsxSheet _waivers(ReportModel m) => XlsxSheet(
-    name: 'Waivers',
-    frozenRows: 1,
-    columnWidths: const <double>[14, 10, 28, 16, 18],
-    rows: <List<XlsxCell?>>[
-      _headers(<String>[
-        'Date',
-        'Loan #',
-        'Borrower',
-        'Waived (not cash)',
-        'Recorded by',
-      ]),
-      for (final w in m.waivers)
+  XlsxSheet _waivers(ReportModel m) {
+    final split = m.hasInterestLoans;
+    Money sum(Iterable<Money?> v) =>
+        Money.sum(v.map((Money? x) => x ?? Money.zero));
+    return XlsxSheet(
+      name: 'Waivers',
+      frozenRows: 1,
+      columnWidths: <double>[
+        14,
+        10,
+        28,
+        16,
+        18,
+        if (split) ...<double>[16, 16],
+      ],
+      rows: <List<XlsxCell?>>[
+        _headers(<String>[
+          'Date',
+          'Loan #',
+          'Borrower',
+          'Waived (not cash)',
+          'Recorded by',
+          if (split) ...<String>['Interest', 'Principal'],
+        ]),
+        for (final w in m.waivers)
+          <XlsxCell?>[
+            XlsxCell.date(w.date),
+            _t(loanNumber(w.loanNo)),
+            _t(w.borrowerName),
+            _r(w.amount),
+            _t(w.recordedBy),
+            if (split) ...<XlsxCell?>[
+              w.interest == null ? _gap : _r(w.interest!),
+              w.principal == null ? _gap : _r(w.principal!),
+            ],
+          ],
         <XlsxCell?>[
-          XlsxCell.date(w.date),
-          _t(loanNumber(w.loanNo)),
-          _t(w.borrowerName),
-          _r(w.amount),
-          _t(w.recordedBy),
+          _b('Total'),
+          _gap,
+          _gap,
+          _r(m.summary.waived, bold: true),
+          if (split) ...<XlsxCell?>[
+            _gap,
+            _r(sum(m.waivers.map((WaiverRow w) => w.interest)), bold: true),
+            _r(sum(m.waivers.map((WaiverRow w) => w.principal)), bold: true),
+          ],
         ],
-      <XlsxCell?>[_b('Total'), _gap, _gap, _r(m.summary.waived, bold: true)],
-    ],
-  );
+      ],
+    );
+  }
 
   XlsxSheet _rollovers(ReportModel m) => XlsxSheet(
     name: 'Rollovers',

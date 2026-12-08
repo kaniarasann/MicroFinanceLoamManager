@@ -66,6 +66,8 @@ List<Installment> scheduleFor(Contract c) =>
           firstDueDate: c.firstDueDate,
           preferredWeekday: c.preferredWeekday,
           preferredMonthDay: c.preferredMonthDay,
+          scheduleMonthDays: c.scheduleMonthDays,
+          everyNWeeks: c.everyNWeeks,
         )
         .map(
           (PlannedInstallment p) => installment(c, p.seq, p.dueDate, p.amount),

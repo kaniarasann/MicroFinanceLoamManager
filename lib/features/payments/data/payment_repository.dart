@@ -30,14 +30,29 @@ final class ContractSnapshot {
     required this.contract,
     required this.installments,
     required this.transactions,
+    this.events = const <ContractEvent>[],
   });
 
   final Contract contract;
   final List<Installment> installments;
   final List<LedgerTransaction> transactions;
 
-  /// sanctioned − (payments + settlements + waivers − reversals), floored
-  /// at 0.
+  /// The contract's owner events (interest loans; empty for upfront).
+  final List<ContractEvent> events;
+
+  /// The interest replay on [today] (null for an upfront loan).
+  InterestProjection? interestOn(CivilDate today) => contract.isInterest
+      ? projectInterestLoan(
+          contract: contract,
+          transactions: transactions,
+          events: events,
+          today: today,
+        )
+      : null;
+
+  /// Upfront loans: sanctioned − (payments + settlements + waivers −
+  /// reversals), floored at 0. Interest loans use [interestOn] instead
+  /// (`payoff`), since they collect more than sanctioned.
   Money get outstanding {
     final left = contract.sanctioned - paidPool(contract.id, transactions);
     return left.isNegative ? Money.zero : left;
@@ -516,6 +531,25 @@ const String waiverAmountField = 'waiverAmount';
 const String waiverReasonField = 'waiverReason';
 const String waiverModeField = 'mode';
 
+/// Why an interest-loan payment of [amount] is refused, or null when it is
+/// within the [payoff] (> ₹0 and ≤ payoff). The message names the payoff.
+ValidationFailure? interestPaymentError(Money amount, Money payoff) {
+  if (!amount.isPositive) {
+    return const ValidationFailure(
+      LedgerFields.amount,
+      'Amount must be more than ₹0.',
+    );
+  }
+  if (amount > payoff) {
+    return ValidationFailure(
+      LedgerFields.amount,
+      'The most this loan can take on this date is ${formatInr(payoff)} '
+      '(payoff).',
+    );
+  }
+  return null;
+}
+
 /// Result of [PaymentRepository.closeWithWaiver]: the payment id (null
 /// when no cash was received), the waiver id and the ack outcome.
 final class WaiverWriteResult {
@@ -571,22 +605,41 @@ class PaymentRepository {
     final c = snap.contract;
     final outstanding = snap.outstanding;
     final late = c.status == ContractStatus.rolledOver;
+    const closedFailure = ValidationFailure(
+      LedgerFields.amount,
+      'This loan is closed. Payments can no longer be recorded.',
+    );
     if (c.status == ContractStatus.cancelled ||
+        (c.isInterest && c.status != ContractStatus.active) ||
         (c.status == ContractStatus.closed && outstanding.isZero)) {
-      return Future<PaymentWriteResult>.error(
-        const ValidationFailure(
-          LedgerFields.amount,
-          'This loan is closed. Payments can no longer be recorded.',
-        ),
-      );
+      return Future<PaymentWriteResult>.error(closedFailure);
     }
-    final errors = late
-        ? validatePaymentAmount(cmd.amount, cmd.amount)
-        : validatePaymentAmount(cmd.amount, outstanding);
-    if (errors.isNotEmpty) {
-      return Future<PaymentWriteResult>.error(
-        ValidationFailure(errors.first.field, errors.first.message),
-      );
+    // Interest loans (Sprint 11): at most the payoff on paidOn, from the
+    // current replay (contract + transactions + events); the engine's
+    // split goes on the activity entry and closure follows the replay.
+    InterestPaymentPreview? split;
+    Money? payoff;
+    if (c.isInterest) {
+      final ip = snap.interestOn(CivilDate.todayIst(_clock))!;
+      payoff = ip.payoff(cmd.paidOn);
+      final over = interestPaymentError(cmd.amount, payoff);
+      if (over != null) return Future<PaymentWriteResult>.error(over);
+      split = ip.previewAllocation(cmd.amount, cmd.paidOn);
+      // Defensive: the replay must agree with the payoff check.
+      if (split.refusedOver.isPositive) {
+        return Future<PaymentWriteResult>.error(
+          interestPaymentError(payoff + split.refusedOver, payoff)!,
+        );
+      }
+    } else {
+      final errors = late
+          ? validatePaymentAmount(cmd.amount, cmd.amount)
+          : validatePaymentAmount(cmd.amount, outstanding);
+      if (errors.isNotEmpty) {
+        return Future<PaymentWriteResult>.error(
+          ValidationFailure(errors.first.field, errors.first.message),
+        );
+      }
     }
     try {
       AttachmentRepository.validateFiles(cmd.attachments);
@@ -596,8 +649,15 @@ class PaymentRepository {
 
     final now = _clock.nowIst().toUtc();
     final txId = _uuid.v4();
-    final after = late ? Money.zero : outstanding - cmd.amount;
-    final closes = c.status == ContractStatus.active && after.isZero;
+    final Money after;
+    final bool closes;
+    if (split != null) {
+      after = payoff! - cmd.amount;
+      closes = split.closesLoan;
+    } else {
+      after = late ? Money.zero : outstanding - cmd.amount;
+      closes = c.status == ContractStatus.active && after.isZero;
+    }
     final payment = LedgerTransaction(
       id: txId,
       contractId: c.id,
@@ -632,6 +692,13 @@ class PaymentRepository {
             actor: cmd.actor.activity,
             now: now,
             attachments: cmd.attachments.length,
+            split: split == null
+                ? null
+                : InterestSplit(
+                    interest: split.interest,
+                    principal: split.principal,
+                    deferred: split.deferred,
+                  ),
           ),
         ),
       )
@@ -799,7 +866,11 @@ class PaymentRepository {
     if (cmd.role != Role.owner) return fail(const PermissionDeniedFailure());
     final snap = cmd.snapshot;
     final c = snap.contract;
-    final outstanding = snap.outstanding;
+    final today = CivilDate.todayIst(_clock);
+    // Interest loans settle their payoff on paidOn (principal + interest
+    // due up to the current period + deferred), not sanctioned − paid.
+    final ip = snap.interestOn(today);
+    final outstanding = ip == null ? snap.outstanding : ip.payoff(cmd.paidOn);
     final cash = cmd.cashAmount;
     final waiver = cmd.waiverAmount;
     if (c.status != ContractStatus.active || outstanding.isZero) {
@@ -878,20 +949,48 @@ class PaymentRepository {
       clientRecordedAt: now,
       deviceId: cmd.actor.deviceId,
     );
-    final out = ChunkedBatch(_db, limit: batchLimit);
-    if (payId != null) {
-      final pay = entry(
-        payId,
-        TxType.payment,
-        cash,
-        mode: mode,
-        reference: optionalText(cmd.reference),
+    final pay = payId == null
+        ? null
+        : entry(
+            payId,
+            TxType.payment,
+            cash,
+            mode: mode,
+            reference: optionalText(cmd.reference),
+          );
+    final waived = entry(waiverId, TxType.waiver, waiver, note: reason);
+    // Interest loans: the replay with the cash + waiver must close the
+    // loan; the waiver's interest / principal split goes on the entry.
+    InterestSplit? split;
+    if (ip != null) {
+      final after = projectInterestLoan(
+        contract: c,
+        transactions: <LedgerTransaction>[...snap.transactions, ?pay, waived],
+        events: snap.events,
+        today: today,
       );
-      out.primary(
-        (WriteBatch b) => b.set(_refs.transaction(cmd.cid, payId), pay),
+      if (!after.isClosed) {
+        return fail(
+          const ValidationFailure(
+            waiverAmountField,
+            'Cash plus waiver must equal the outstanding balance.',
+          ),
+        );
+      }
+      final a = after.allocations.firstWhere(
+        (InterestAllocation a) => a.txId == waiverId,
+      );
+      split = InterestSplit(
+        interest: a.interest + a.deferred,
+        principal: a.principal,
       );
     }
-    final waived = entry(waiverId, TxType.waiver, waiver, note: reason);
+    final out = ChunkedBatch(_db, limit: batchLimit);
+    if (pay != null) {
+      out.primary(
+        (WriteBatch b) => b.set(_refs.transaction(cmd.cid, payId!), pay),
+      );
+    }
     out
       ..primary(
         (WriteBatch b) => b.set(_refs.transaction(cmd.cid, waiverId), waived),
@@ -908,6 +1007,7 @@ class PaymentRepository {
             reason: reason,
             actor: _owner(cmd.actor),
             now: now,
+            split: split,
           ),
         ),
       )
@@ -982,16 +1082,12 @@ class PaymentRepository {
     final now = _clock.nowIst().toUtc();
     final txId = _uuid.v4();
     final poolAfter = paidPool(c.id, snap.transactions) - original.amount;
-    final reopens =
-        c.status == ContractStatus.closed && poolAfter < c.sanctioned;
-    final activeAfter = c.isActive || reopens;
-    final reversal = LedgerTransaction(
+    final draft = LedgerTransaction(
       id: txId,
       contractId: c.id,
       borrowerId: c.borrowerId,
       borrowerName: c.borrowerName,
       loanNo: c.loanNo,
-      contractActive: activeAfter,
       type: TxType.reversal,
       amount: original.amount,
       // An onboarding correction is dated on the original date, so
@@ -1007,6 +1103,21 @@ class PaymentRepository {
       clientRecordedAt: now,
       deviceId: cmd.actor.deviceId,
     );
+    // Interest loans: reopen when the replay without the entry is no
+    // longer cleared; the balance is its payoff today.
+    final ipAfter = c.isInterest
+        ? projectInterestLoan(
+            contract: c,
+            transactions: <LedgerTransaction>[...snap.transactions, draft],
+            events: snap.events,
+            today: cmd.today,
+          )
+        : null;
+    final reopens =
+        c.status == ContractStatus.closed &&
+        (ipAfter == null ? poolAfter < c.sanctioned : !ipAfter.isClosed);
+    final activeAfter = c.isActive || reopens;
+    final reversal = draft.copyWith(contractActive: activeAfter);
     final out = ChunkedBatch(_db, limit: batchLimit)
       ..primary(
         (WriteBatch b) => b.set(_refs.transaction(cmd.cid, txId), reversal),
@@ -1055,7 +1166,7 @@ class PaymentRepository {
       txId,
       'reversal',
       closed: false,
-      balanceAfter: c.sanctioned - poolAfter,
+      balanceAfter: ipAfter?.payoff(cmd.today) ?? c.sanctioned - poolAfter,
     );
   }
 

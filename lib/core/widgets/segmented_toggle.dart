@@ -19,6 +19,7 @@ class SegmentedToggle<T> extends StatelessWidget {
     required this.onChanged,
     this.expand = false,
     this.scrollable = false,
+    this.wrapLabels = false,
     super.key,
   });
 
@@ -35,6 +36,11 @@ class SegmentedToggle<T> extends StatelessWidget {
   /// is cut.
   final bool scrollable;
 
+  /// Long labels wrap onto a second line (centred) instead of being cut,
+  /// so two long options stay side by side on narrow phones and at large
+  /// text scales.
+  final bool wrapLabels;
+
   @override
   Widget build(BuildContext context) {
     if (expand && scrollable) return _scrollable(context);
@@ -49,6 +55,7 @@ class SegmentedToggle<T> extends StatelessWidget {
   }) => _Segment(
     label: segment.label,
     padding: padding,
+    wrap: wrapLabels,
     selected: segment.value == selected,
     onTap: () => onChanged(segment.value),
   );
@@ -125,10 +132,12 @@ class _Segment extends StatelessWidget {
     required this.selected,
     required this.onTap,
     required this.padding,
+    this.wrap = false,
   });
 
   final String label;
   final EdgeInsets padding;
+  final bool wrap;
   final bool selected;
   final VoidCallback onTap;
 
@@ -155,7 +164,8 @@ class _Segment extends StatelessWidget {
                 widthFactor: 1,
                 child: Text(
                   label,
-                  maxLines: 1,
+                  maxLines: wrap ? 2 : 1,
+                  textAlign: wrap ? TextAlign.center : null,
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.labelLgTabular.copyWith(
                     color: selected

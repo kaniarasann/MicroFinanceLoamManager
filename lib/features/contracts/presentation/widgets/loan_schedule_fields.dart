@@ -3,12 +3,12 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/civil_date.dart';
 import '../../../../core/widgets/currency_field.dart';
-import '../../../../core/widgets/segmented_toggle.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../../../domain/models/enums.dart';
 import '../../application/contract_draft.dart';
 import 'collection_day_picker.dart';
 import 'date_field.dart';
+import 'frequency_picker.dart';
 import 'loan_terms_controller.dart';
 import 'schedule_preview.dart';
 
@@ -49,6 +49,14 @@ class LoanScheduleFields extends StatelessWidget {
   String? _show(String field, {required bool touched}) =>
       showAllErrors || touched ? draft.errorFor(field) : null;
 
+  String? _dayError(Frequency frequency) {
+    for (final field in collectionDayErrorFields(frequency)) {
+      final e = _show(field, touched: true);
+      if (e != null) return e;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final schedule = draft.schedule;
@@ -57,25 +65,7 @@ class LoanScheduleFields extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Text(
-          'Frequency',
-          style: AppTextStyles.labelMd.copyWith(color: AppColors.textSecondary),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        SegmentedToggle<Frequency>(
-          key: const ValueKey<String>('frequency_toggle'),
-          expand: true,
-          segments: const <ToggleSegment<Frequency>>[
-            ToggleSegment<Frequency>(value: Frequency.daily, label: 'Daily'),
-            ToggleSegment<Frequency>(value: Frequency.weekly, label: 'Weekly'),
-            ToggleSegment<Frequency>(
-              value: Frequency.monthly,
-              label: 'Monthly',
-            ),
-          ],
-          selected: frequency,
-          onChanged: terms.frequencyChanged,
-        ),
+        FrequencyPicker(selected: frequency, onChanged: terms.frequencyChanged),
         const SizedBox(height: AppSpacing.md),
         CurrencyField(
           key: const ValueKey<String>('installment_field'),
@@ -98,11 +88,13 @@ class LoanScheduleFields extends StatelessWidget {
           frequency: frequency,
           weekday: draft.weekday,
           monthDay: draft.monthDay,
-          errorText: frequency == Frequency.weekly
-              ? _show(LedgerFields.preferredWeekday, touched: true)
-              : _show(LedgerFields.preferredMonthDay, touched: true),
+          monthDays: terms.monthDays,
+          everyNWeeks: terms.everyNWeeks,
+          errorText: _dayError(frequency),
           onWeekday: terms.weekdayChanged,
           onMonthDay: terms.monthDayChanged,
+          onMonthDayPair: terms.monthDayPairChanged,
+          onEveryNWeeks: terms.everyNWeeksChanged,
         ),
         const SizedBox(height: AppSpacing.md),
         DateField(

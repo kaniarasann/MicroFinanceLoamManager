@@ -8,6 +8,7 @@ export 'borrower.dart';
 export 'borrower_location.dart';
 export 'company.dart';
 export 'contract.dart';
+export 'contract_event.dart';
 export 'enums.dart';
 export 'installment.dart';
 export 'invite.dart';

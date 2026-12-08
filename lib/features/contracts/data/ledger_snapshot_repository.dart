@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../../core/firebase/converters.dart';
@@ -64,6 +66,62 @@ class LedgerSnapshotRepository {
       .where('contractActive', isEqualTo: true)
       .snapshots()
       .map(_docs);
+
+  /// Every `contractEvents` doc of the company (Sprint 11: owner actions on
+  /// interest loans). A whole-collection listener: the collection is small
+  /// (a few events per interest loan) and immutable, and the active-set
+  /// projections need the events of every active interest loan.
+  Stream<List<ContractEvent>> watchContractEvents(String cid) =>
+      _refs.contractEvents(cid).snapshots().map(_docs);
+
+  /// One contract's events, oldest first (index `contractEvents
+  /// (contractId, clientRecordedAt)`).
+  Stream<List<ContractEvent>> watchContractEventsOf(
+    String cid,
+    String contractId,
+  ) => _refs
+      .contractEvents(cid)
+      .where('contractId', isEqualTo: contractId)
+      .orderBy('clientRecordedAt')
+      .snapshots()
+      .map(_docs);
+
+  /// Every transaction of the contracts [contractIds] (any status), in
+  /// single-field `whereIn` chunks of 30 merged into one list. Feeds the
+  /// replays of closed interest loans (their full history is needed, not
+  /// just the chart window). Emits once every chunk has delivered.
+  Stream<List<LedgerTransaction>> watchTransactionsOfContracts(
+    String cid,
+    List<String> contractIds,
+  ) {
+    if (contractIds.isEmpty) {
+      return Stream<List<LedgerTransaction>>.value(const <LedgerTransaction>[]);
+    }
+    final chunks = <List<String>>[
+      for (var i = 0; i < contractIds.length; i += 30)
+        contractIds.sublist(
+          i,
+          i + 30 > contractIds.length ? contractIds.length : i + 30,
+        ),
+    ];
+    if (chunks.length == 1) {
+      return _refs
+          .transactions(cid)
+          .where('contractId', whereIn: chunks.first)
+          .snapshots()
+          .map(_docs);
+    }
+    return combineLatestLists<LedgerTransaction>(
+      <Stream<List<LedgerTransaction>>>[
+        for (final ids in chunks)
+          _refs
+              .transactions(cid)
+              .where('contractId', whereIn: ids)
+              .snapshots()
+              .map(_docs),
+      ],
+    );
+  }
 
   // ------------------------------------------------------ dashboard history
 
@@ -195,4 +253,36 @@ class LedgerSnapshotRepository {
         (QuerySnapshot<LedgerTransaction> s) =>
             !s.metadata.isFromCache && !s.metadata.hasPendingWrites,
       );
+}
+
+/// Concatenates the latest list of every stream in [sources]. Emits once
+/// each source has delivered, then on every change; errors pass through.
+/// Cancelling the result cancels every source.
+Stream<List<T>> combineLatestLists<T>(List<Stream<List<T>>> sources) {
+  late final StreamController<List<T>> controller;
+  final latest = List<List<T>?>.filled(sources.length, null);
+  final subs = <StreamSubscription<List<T>>>[];
+  void emit() {
+    if (latest.any((List<T>? l) => l == null)) return;
+    controller.add(<T>[for (final l in latest) ...l!]);
+  }
+
+  controller = StreamController<List<T>>(
+    onListen: () {
+      for (var i = 0; i < sources.length; i++) {
+        subs.add(
+          sources[i].listen((List<T> v) {
+            latest[i] = v;
+            emit();
+          }, onError: controller.addError),
+        );
+      }
+    },
+    onCancel: () async {
+      for (final s in subs) {
+        await s.cancel();
+      }
+    },
+  );
+  return controller.stream;
 }

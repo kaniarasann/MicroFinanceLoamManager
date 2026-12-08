@@ -62,6 +62,8 @@ final class CreateContractCommand implements LoanTermsInput {
     required this.actor,
     this.preferredWeekday,
     this.preferredMonthDay,
+    this.scheduleMonthDays,
+    this.everyNWeeks,
     this.guarantor,
     this.notes,
     this.purpose,
@@ -90,6 +92,10 @@ final class CreateContractCommand implements LoanTermsInput {
   @override
   final int? preferredMonthDay;
   @override
+  final List<int>? scheduleMonthDays;
+  @override
+  final int? everyNWeeks;
+  @override
   final CivilDate firstDueDate;
   @override
   final CivilDate disbursedOn;
@@ -116,6 +122,12 @@ abstract interface class LoanTermsInput {
   Frequency get frequency;
   int? get preferredWeekday;
   int? get preferredMonthDay;
+
+  /// Semi-monthly: the two collection days (1–31, ascending).
+  List<int>? get scheduleMonthDays;
+
+  /// Custom: every N (1–8) weeks on [preferredWeekday].
+  int? get everyNWeeks;
   CivilDate get firstDueDate;
   CivilDate get disbursedOn;
 
@@ -209,24 +221,33 @@ enum ResumeOutcome {
   complete,
 }
 
-/// Validates the terms of [cmd] (weekday only for weekly, month day only
-/// for monthly). Empty = valid. Shared by create and rollover.
-List<ValidationError> validateCommandTerms(LoanTermsInput cmd) =>
-    validateContractTerms(
-      sanctioned: cmd.sanctioned,
-      upfrontMode: cmd.upfrontMode,
-      upfrontInput: cmd.upfrontInput,
-      installmentAmount: cmd.installmentAmount,
-      frequency: cmd.frequency,
-      preferredWeekday: cmd.frequency == Frequency.weekly
-          ? cmd.preferredWeekday
-          : null,
-      preferredMonthDay: cmd.frequency == Frequency.monthly
-          ? cmd.preferredMonthDay
-          : null,
-      firstDueDate: cmd.firstDueDate,
-      disbursedOn: cmd.disbursedOn,
-    );
+/// Only the anchors [cmd]'s frequency uses (see [SchedulePrefs.only]).
+SchedulePrefs commandAnchors(LoanTermsInput cmd) => SchedulePrefs.only(
+  cmd.frequency,
+  weekday: cmd.preferredWeekday,
+  monthDay: cmd.preferredMonthDay,
+  monthDays: cmd.scheduleMonthDays,
+  everyNWeeks: cmd.everyNWeeks,
+);
+
+/// Validates the terms of [cmd] (only the anchors its frequency uses).
+/// Empty = valid. Shared by create, rollover and onboarding.
+List<ValidationError> validateCommandTerms(LoanTermsInput cmd) {
+  final a = commandAnchors(cmd);
+  return validateContractTerms(
+    sanctioned: cmd.sanctioned,
+    upfrontMode: cmd.upfrontMode,
+    upfrontInput: cmd.upfrontInput,
+    installmentAmount: cmd.installmentAmount,
+    frequency: cmd.frequency,
+    preferredWeekday: a.weekday,
+    preferredMonthDay: a.monthDay,
+    scheduleMonthDays: a.monthDays,
+    everyNWeeks: a.everyNWeeks,
+    firstDueDate: cmd.firstDueDate,
+    disbursedOn: cmd.disbursedOn,
+  );
+}
 
 /// The documents of a new contract: the contract, its base installments
 /// and its disbursement transaction. Built by [planNewContract] and shared
@@ -275,12 +296,9 @@ NewContractPlan planNewContract({
   String? previousRef,
 }) {
   final onboarded = origin == ContractOrigin.onboarded;
-  final weekday = cmd.frequency == Frequency.weekly
-      ? cmd.preferredWeekday
-      : null;
-  final monthDay = cmd.frequency == Frequency.monthly
-      ? cmd.preferredMonthDay
-      : null;
+  final anchors = commandAnchors(cmd);
+  final weekday = anchors.weekday;
+  final monthDay = anchors.monthDay;
   final schedule = generateSchedule(
     sanctioned: cmd.sanctioned,
     installmentAmount: cmd.installmentAmount,
@@ -288,6 +306,8 @@ NewContractPlan planNewContract({
     firstDueDate: cmd.firstDueDate,
     preferredWeekday: weekday,
     preferredMonthDay: monthDay,
+    scheduleMonthDays: anchors.monthDays,
+    everyNWeeks: anchors.everyNWeeks,
   );
   final upfront = computeUpfront(
     cmd.sanctioned,
@@ -316,6 +336,8 @@ NewContractPlan planNewContract({
     frequency: cmd.frequency,
     preferredWeekday: weekday,
     preferredMonthDay: monthDay,
+    scheduleMonthDays: anchors.monthDays,
+    everyNWeeks: anchors.everyNWeeks,
     installmentAmount: cmd.installmentAmount,
     baseInstallmentCount: schedule.length,
     firstDueDate: schedule.first.dueDate,
@@ -364,6 +386,172 @@ NewContractPlan planNewContract({
             clientRecordedAt: now,
             deviceId: cmd.actor.deviceId,
           ),
+  );
+}
+
+/// Create and disburse an interest-per-period loan (owner only; Sprint 11
+/// Phase 1: standard origin, never onboarded or rolled over).
+final class CreateInterestLoanCommand {
+  const CreateInterestLoanCommand({
+    required this.cid,
+    required this.borrower,
+    required this.sanctioned,
+    required this.interestRateBps,
+    required this.repaymentStyle,
+    required this.frequency,
+    required this.firstDueDate,
+    required this.disbursedOn,
+    required this.cachedNextLoanNo,
+    required this.actor,
+    this.feeMode = UpfrontMode.flat,
+    this.feeInput = 0,
+    this.principalPerPeriod,
+    this.preferredWeekday,
+    this.preferredMonthDay,
+    this.scheduleMonthDays,
+    this.everyNWeeks,
+    this.guarantor,
+    this.notes,
+    this.purpose,
+    this.attachments = const <PreparedAttachment>[],
+  });
+
+  final String cid;
+  final Borrower borrower;
+
+  /// The principal lent.
+  final Money sanctioned;
+
+  /// The processing fee: paise (flat) or basis points (percent). Stored in
+  /// the `upfront*` fields; net cash = sanctioned − fee.
+  final UpfrontMode feeMode;
+  final int feeInput;
+
+  /// Rate per period, 1–5000 bps.
+  final int interestRateBps;
+  final RepaymentStyle repaymentStyle;
+
+  /// Fixed style only (ignored for open-ended).
+  final Money? principalPerPeriod;
+  final Frequency frequency;
+  final int? preferredWeekday;
+  final int? preferredMonthDay;
+  final List<int>? scheduleMonthDays;
+  final int? everyNWeeks;
+  final CivilDate firstDueDate;
+  final CivilDate disbursedOn;
+
+  /// `company.nextLoanNo` as last seen in the cache.
+  final int cachedNextLoanNo;
+  final LedgerActor actor;
+  final String? guarantor;
+  final String? notes;
+  final String? purpose;
+
+  /// Files picked on the New loan form (≤ 10), already in the outbox.
+  final List<PreparedAttachment> attachments;
+
+  SchedulePrefs get anchors => SchedulePrefs.only(
+    frequency,
+    weekday: preferredWeekday,
+    monthDay: preferredMonthDay,
+    monthDays: scheduleMonthDays,
+    everyNWeeks: everyNWeeks,
+  );
+
+  /// Every validation failure (empty = valid).
+  List<ValidationError> get errors {
+    final a = anchors;
+    return validateInterestLoanTerms(
+      sanctioned: sanctioned,
+      feeMode: feeMode,
+      feeInput: feeInput,
+      interestRateBps: interestRateBps,
+      repaymentStyle: repaymentStyle,
+      principalPerPeriod: principalPerPeriod,
+      frequency: frequency,
+      preferredWeekday: a.weekday,
+      preferredMonthDay: a.monthDay,
+      scheduleMonthDays: a.monthDays,
+      everyNWeeks: a.everyNWeeks,
+      firstDueDate: firstDueDate,
+      disbursedOn: disbursedOn,
+    );
+  }
+}
+
+/// The docs of a new interest loan from already validated [cmd]: the
+/// contract (`kind: interest`, no installment docs) and its disbursement.
+/// `firstDueDate` is stored as d_1 (the first period due date on or after
+/// the chosen date), as upfront loans store their first row's date.
+NewContractPlan planInterestLoan({
+  required CreateInterestLoanCommand cmd,
+  required String contractId,
+  required DateTime now,
+  required Uuid uuid,
+}) {
+  final b = cmd.borrower;
+  final a = cmd.anchors;
+  final fixed = cmd.repaymentStyle == RepaymentStyle.fixedPrincipal;
+  final figures = interestLoanFigures(
+    sanctioned: cmd.sanctioned,
+    feeMode: cmd.feeMode,
+    feeInput: cmd.feeInput,
+    interestRateBps: cmd.interestRateBps,
+    repaymentStyle: cmd.repaymentStyle,
+    principalPerPeriod: cmd.principalPerPeriod,
+  );
+  final loanNo = cmd.cachedNextLoanNo + 1;
+  final uid = cmd.actor.uid;
+  final draft = Contract(
+    id: contractId,
+    borrowerId: b.id,
+    borrowerName: b.name,
+    borrowerPhoneE164: b.phoneE164,
+    loanNo: loanNo,
+    purpose: optionalText(cmd.purpose),
+    kind: ContractKind.interest,
+    interestRateBps: cmd.interestRateBps,
+    repaymentStyle: cmd.repaymentStyle,
+    principalPerPeriod: fixed ? cmd.principalPerPeriod : null,
+    sanctioned: cmd.sanctioned,
+    upfrontMode: cmd.feeMode,
+    upfrontInput: cmd.feeInput,
+    upfront: figures.fee,
+    netDisbursed: figures.netDisbursed,
+    frequency: cmd.frequency,
+    preferredWeekday: a.weekday,
+    preferredMonthDay: a.monthDay,
+    scheduleMonthDays: a.monthDays,
+    everyNWeeks: a.everyNWeeks,
+    installmentAmount: figures.firstDue,
+    baseInstallmentCount: figures.periodCount,
+    firstDueDate: cmd.firstDueDate,
+    disbursedOn: cmd.disbursedOn,
+    guarantor: optionalText(cmd.guarantor),
+    notes: optionalText(cmd.notes),
+    createdBy: uid,
+    createdAt: now,
+    updatedAt: now,
+  );
+  final contract = draft.copyWith(firstDueDate: interestFirstDue(draft));
+  return NewContractPlan(
+    contract: contract,
+    installments: const <Installment>[],
+    disbursement: LedgerTransaction(
+      id: uuid.v4(),
+      contractId: contractId,
+      borrowerId: b.id,
+      borrowerName: b.name,
+      loanNo: loanNo,
+      type: TxType.disbursement,
+      amount: figures.netDisbursed,
+      paidOn: cmd.disbursedOn,
+      recordedBy: uid,
+      recordedByName: cmd.actor.name,
+      clientRecordedAt: now,
+      deviceId: cmd.actor.deviceId,
+    ),
   );
 }
 
@@ -470,6 +658,61 @@ class ContractRepository {
       ),
     );
     return _commit(batch, plan.contract.id, 'contract create');
+  }
+
+  /// Owner only: creates and disburses an interest-per-period loan in ONE
+  /// batch: the contract (`kind: interest`, no installment docs), the
+  /// disbursement of sanctioned − fee, the company's `nextLoanNo`
+  /// increment, the attachment docs and one `loanCreated` activity entry
+  /// (`meta.kind` / `rateBps` / `style`). Throws [PermissionDeniedFailure]
+  /// / [ValidationFailure] (first error); nothing is written then.
+  Future<LedgerWriteResult> createInterestLoan(CreateInterestLoanCommand cmd) {
+    if (cmd.actor.role != Role.owner) {
+      return Future<LedgerWriteResult>.error(const PermissionDeniedFailure());
+    }
+    final errors = cmd.errors;
+    if (errors.isNotEmpty) {
+      return Future<LedgerWriteResult>.error(
+        ValidationFailure(errors.first.field, errors.first.message),
+      );
+    }
+    try {
+      AttachmentRepository.validateFiles(cmd.attachments);
+    } on ValidationFailure catch (f) {
+      return Future<LedgerWriteResult>.error(f);
+    }
+    final now = _clock.nowIst().toUtc();
+    final plan = planInterestLoan(
+      cmd: cmd,
+      contractId: _uuid.v4(),
+      now: now,
+      uuid: _uuid,
+    );
+    final batch = _db.batch();
+    plan.writeTo(batch, _refs, cmd.cid);
+    batch.update(_db.doc(FirestorePaths.company(cmd.cid)), <String, Object?>{
+      'nextLoanNo': FieldValue.increment(1),
+    });
+    _addContractAttachments(
+      (Attachment doc) => batch.set(_refs.attachment(cmd.cid, doc.id), doc),
+      cmd.cid,
+      plan.contract,
+      cmd.attachments,
+      cmd.actor,
+      now,
+    );
+    _activity.addTo(
+      batch,
+      cmd.cid,
+      ActivityBuilder.loanCreated(
+        id: _uuid.v4(),
+        contract: plan.contract,
+        actor: cmd.actor.activity,
+        now: now,
+        attachments: cmd.attachments.length,
+      ),
+    );
+    return _commit(batch, plan.contract.id, 'interest loan create');
   }
 
   /// Owner only: onboards an existing, in-progress loan. Writes the

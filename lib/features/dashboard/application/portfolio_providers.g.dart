@@ -193,6 +193,224 @@ final class HistoryInstallmentsProvider
 String _$historyInstallmentsHash() =>
     r'99c93e21622f707335490f85e271399fba18d366';
 
+/// Ids of the closed / rolled-over INTEREST loans, sorted and joined (a
+/// stable key, so the listener below re-attaches only when the set
+/// changes).
+
+@ProviderFor(historyInterestIds)
+final historyInterestIdsProvider = HistoryInterestIdsProvider._();
+
+/// Ids of the closed / rolled-over INTEREST loans, sorted and joined (a
+/// stable key, so the listener below re-attaches only when the set
+/// changes).
+
+final class HistoryInterestIdsProvider
+    extends $FunctionalProvider<String, String, String>
+    with $Provider<String> {
+  /// Ids of the closed / rolled-over INTEREST loans, sorted and joined (a
+  /// stable key, so the listener below re-attaches only when the set
+  /// changes).
+  HistoryInterestIdsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'historyInterestIdsProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$historyInterestIdsHash();
+
+  @$internal
+  @override
+  $ProviderElement<String> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  String create(Ref ref) {
+    return historyInterestIds(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(String value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<String>(value),
+    );
+  }
+}
+
+String _$historyInterestIdsHash() =>
+    r'464f2c87052b1a8b20c039312a010b46a363e55a';
+
+/// Every transaction of the closed interest loans (Sprint 11). Their
+/// replays need the full history, not just the chart window, so that
+/// interest earned and the excess check use the exact splits.
+
+@ProviderFor(historyInterestTransactions)
+final historyInterestTransactionsProvider =
+    HistoryInterestTransactionsProvider._();
+
+/// Every transaction of the closed interest loans (Sprint 11). Their
+/// replays need the full history, not just the chart window, so that
+/// interest earned and the excess check use the exact splits.
+
+final class HistoryInterestTransactionsProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<List<LedgerTransaction>>,
+          List<LedgerTransaction>,
+          Stream<List<LedgerTransaction>>
+        >
+    with
+        $FutureModifier<List<LedgerTransaction>>,
+        $StreamProvider<List<LedgerTransaction>> {
+  /// Every transaction of the closed interest loans (Sprint 11). Their
+  /// replays need the full history, not just the chart window, so that
+  /// interest earned and the excess check use the exact splits.
+  HistoryInterestTransactionsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'historyInterestTransactionsProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$historyInterestTransactionsHash();
+
+  @$internal
+  @override
+  $StreamProviderElement<List<LedgerTransaction>> $createElement(
+    $ProviderPointer pointer,
+  ) => $StreamProviderElement(pointer);
+
+  @override
+  Stream<List<LedgerTransaction>> create(Ref ref) {
+    return historyInterestTransactions(ref);
+  }
+}
+
+String _$historyInterestTransactionsHash() =>
+    r'7e8cc77b281dcf3ec24e74a509ddf53d6380fa6f';
+
+/// One memo for the closed interest loans of the active company.
+
+@ProviderFor(historyProjectionMemo)
+final historyProjectionMemoProvider = HistoryProjectionMemoProvider._();
+
+/// One memo for the closed interest loans of the active company.
+
+final class HistoryProjectionMemoProvider
+    extends $FunctionalProvider<ProjectionMemo, ProjectionMemo, ProjectionMemo>
+    with $Provider<ProjectionMemo> {
+  /// One memo for the closed interest loans of the active company.
+  HistoryProjectionMemoProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'historyProjectionMemoProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$historyProjectionMemoHash();
+
+  @$internal
+  @override
+  $ProviderElement<ProjectionMemo> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  ProjectionMemo create(Ref ref) {
+    return historyProjectionMemo(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(ProjectionMemo value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<ProjectionMemo>(value),
+    );
+  }
+}
+
+String _$historyProjectionMemoHash() =>
+    r'f767e6f493b6003b1f8932dd7e0e654429df97d2';
+
+/// Replays of the closed / rolled-over interest loans (memoised; the
+/// events come from the company-wide listener). Passed to
+/// [computePortfolio] so their interest earned counts and their excess is
+/// the replay's.
+
+@ProviderFor(historyInterestProjections)
+final historyInterestProjectionsProvider =
+    HistoryInterestProjectionsProvider._();
+
+/// Replays of the closed / rolled-over interest loans (memoised; the
+/// events come from the company-wide listener). Passed to
+/// [computePortfolio] so their interest earned counts and their excess is
+/// the replay's.
+
+final class HistoryInterestProjectionsProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<List<ContractProjection>>,
+          AsyncValue<List<ContractProjection>>,
+          AsyncValue<List<ContractProjection>>
+        >
+    with $Provider<AsyncValue<List<ContractProjection>>> {
+  /// Replays of the closed / rolled-over interest loans (memoised; the
+  /// events come from the company-wide listener). Passed to
+  /// [computePortfolio] so their interest earned counts and their excess is
+  /// the replay's.
+  HistoryInterestProjectionsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'historyInterestProjectionsProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$historyInterestProjectionsHash();
+
+  @$internal
+  @override
+  $ProviderElement<AsyncValue<List<ContractProjection>>> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  AsyncValue<List<ContractProjection>> create(Ref ref) {
+    return historyInterestProjections(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(AsyncValue<List<ContractProjection>> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride:
+          $SyncValueProvider<AsyncValue<List<ContractProjection>>>(value),
+    );
+  }
+}
+
+String _$historyInterestProjectionsHash() =>
+    r'fe2ef41e1791e3cdf00154cf9ff3cca71b5c8c8c';
+
 /// One holder per active company (see [portfolioProvider]).
 
 @ProviderFor(portfolioHolder)
@@ -302,7 +520,7 @@ final class PortfolioProvider
   }
 }
 
-String _$portfolioHash() => r'9eb96df3d40ccfc3fe527b458f4543fb453bf8db';
+String _$portfolioHash() => r'6dafba253b8860bdeee92602558691a9bf80ccd4';
 
 /// Memoised collections chart series for [period].
 

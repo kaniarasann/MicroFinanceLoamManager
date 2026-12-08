@@ -17,6 +17,7 @@ import '../../application/portfolio_providers.dart';
 import '../widgets/collections_chart.dart';
 import '../widgets/due_today_list.dart';
 import '../widgets/excess_review_card.dart';
+import '../widgets/interest_earned_card.dart';
 import '../widgets/kpi_grid.dart';
 import '../widgets/overdue_alert_card.dart';
 import '../widgets/receivable_breakdown_card.dart';
@@ -133,6 +134,14 @@ class _DashboardBodyState extends ConsumerState<_DashboardBody> {
     final excess = m.excessToReview.isEmpty
         ? null
         : ExcessReviewCard(items: m.excessToReview, isOwner: isOwner);
+    // Only companies with an interest loan (or interest earned) see it.
+    final interest = m.showsInterestEarned
+        ? InterestEarnedCard(
+            key: const ValueKey<String>('interest_earned_card'),
+            interestThisMonth: m.interestEarnedThisMonth,
+            principalThisMonth: m.principalRecoveredThisMonth,
+          )
+        : null;
     final chart = CollectionsChart(allowYear: !size.isCompact);
     final breakdown = ReceivableBreakdownCard(
       receivable: m.sanctionedReceivable,
@@ -160,7 +169,16 @@ class _DashboardBodyState extends ConsumerState<_DashboardBody> {
           children: <Widget>[
             Expanded(flex: 8, child: chart),
             const SizedBox(width: AppSpacing.md),
-            Expanded(flex: 4, child: breakdown),
+            Expanded(
+              flex: 4,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  if (interest != null) ...<Widget>[interest, gap],
+                  breakdown,
+                ],
+              ),
+            ),
           ],
         ),
         gap,
@@ -188,6 +206,7 @@ class _DashboardBodyState extends ConsumerState<_DashboardBody> {
       children = <Widget>[
         header,
         kpis,
+        if (interest != null) ...<Widget>[gap, interest],
         if (alert != null) ...<Widget>[gap, alert],
         if (excess != null) ...<Widget>[gap, excess],
         gap,

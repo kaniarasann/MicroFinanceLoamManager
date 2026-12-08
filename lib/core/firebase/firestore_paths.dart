@@ -35,6 +35,11 @@ abstract final class FirestorePaths {
   static String transaction(String cid, String txId) =>
       '${transactions(cid)}/$txId';
 
+  /// Owner actions on interest loans (Sprint 11): append-only, immutable.
+  static String contractEvents(String cid) => '${company(cid)}/contractEvents';
+  static String contractEvent(String cid, String eventId) =>
+      '${contractEvents(cid)}/$eventId';
+
   /// Append-only audit feed (Sprint 9b): one doc per user action.
   static String activity(String cid) => '${company(cid)}/activity';
   static String activityDoc(String cid, String activityId) =>

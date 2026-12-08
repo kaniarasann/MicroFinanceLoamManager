@@ -16,6 +16,7 @@ import '../../attachments/application/attachment_providers.dart'
 import '../../auth/application/device_id_provider.dart';
 import '../../auth/application/session_controller.dart';
 import '../../company/application/company_providers.dart';
+import '../data/contract_event_repository.dart';
 import '../data/contract_repository.dart';
 import 'contract_draft.dart';
 import 'loan_number.dart';
@@ -69,6 +70,18 @@ Stream<List<LedgerTransaction>> contractTransactions(
   );
 }
 
+/// One contract's owner events, oldest first (live; interest loans).
+@riverpod
+Stream<List<ContractEvent>> contractEvents(Ref ref, String contractId) {
+  final repo = ref.watch(ledgerSnapshotRepositoryProvider);
+  return watchCompanyScoped<List<ContractEvent>>(
+    ref,
+    label: 'contract events',
+    none: const <ContractEvent>[],
+    attach: (String cid) => repo.watchContractEventsOf(cid, contractId),
+  );
+}
+
 /// Whether one contract's transactions are server-confirmed on this
 /// device (not from cache, no pending writes). False until known.
 @riverpod
@@ -89,6 +102,7 @@ final class ContractView {
     required this.projection,
     required List<Installment> installments,
     required this.transactions,
+    this.events = const <ContractEvent>[],
   }) : installments = <String, Installment>{
          for (final i in installments) i.id: i,
        },
@@ -99,6 +113,12 @@ final class ContractView {
   /// Stored installments by id.
   final Map<String, Installment> installments;
   final List<LedgerTransaction> transactions;
+
+  /// Owner events (interest loans; empty for upfront loans).
+  final List<ContractEvent> events;
+
+  /// The interest replay (null for an upfront loan).
+  InterestProjection? get interest => projection.interest;
 
   /// Paid rows' cleared date and mode, by installment id.
   final Map<String, RowSettlement> settlements;
@@ -138,11 +158,13 @@ AsyncValue<ContractView?> contractView(Ref ref, String contractId) {
   final contract = ref.watch(contractDocProvider(contractId));
   final inst = ref.watch(contractInstallmentsProvider(contractId));
   final txs = ref.watch(contractTransactionsProvider(contractId));
+  final events = ref.watch(contractEventsProvider(contractId));
   final today = ref.watch(todayProvider);
   for (final AsyncValue<Object?> v in <AsyncValue<Object?>>[
     contract,
     inst,
     txs,
+    events,
   ]) {
     if (v.hasError) {
       return AsyncError<ContractView?>(
@@ -156,18 +178,47 @@ AsyncValue<ContractView?> contractView(Ref ref, String contractId) {
   if (c == null) return const AsyncData<ContractView?>(null);
   final installments = inst.requireValue;
   final transactions = txs.requireValue;
+  final evs = events.requireValue;
   return AsyncData<ContractView?>(
     ContractView(
-      projection: projectContract(
+      projection: projectAny(
         contract: c,
         installments: installments,
         transactions: transactions,
+        events: evs,
         today: today,
       ),
       installments: installments,
       transactions: transactions,
+      events: evs,
     ),
   );
+}
+
+/// The interest replay of one contract (Sprint 11): Data(null) for an
+/// upfront loan or a missing contract. Derived from [contractViewProvider],
+/// so it follows the contract, its transactions, its events and today.
+@riverpod
+AsyncValue<InterestProjection?> interestProjection(
+  Ref ref,
+  String contractId,
+) => ref
+    .watch(contractViewProvider(contractId))
+    .whenData((ContractView? v) => v?.interest);
+
+/// What closes one loan today: an interest loan's `payoff(today)`
+/// (principal + interest due up to the current period, in full, +
+/// deferred; ₹0 once closed), an upfront loan's outstanding. Data(null)
+/// for a missing contract.
+@riverpod
+AsyncValue<Money?> payoff(Ref ref, String contractId) {
+  final today = ref.watch(todayProvider);
+  return ref.watch(contractViewProvider(contractId)).whenData((
+    ContractView? v,
+  ) {
+    if (v == null) return null;
+    return v.interest?.payoff(today) ?? v.projection.outstanding;
+  });
 }
 
 /// Timeline filter chips.
@@ -272,6 +323,8 @@ class ContractActions {
               frequency: draft.frequency,
               preferredWeekday: draft.weekday,
               preferredMonthDay: draft.monthDay,
+              scheduleMonthDays: draft.monthDays,
+              everyNWeeks: draft.everyNWeeks,
               firstDueDate: draft.firstDueDate,
               disbursedOn: draft.disbursedOn,
               cachedNextLoanNo: loanBase,
@@ -300,6 +353,8 @@ class ContractActions {
     required List<PastPaymentInput> pastPayments,
     int? preferredWeekday,
     int? preferredMonthDay,
+    List<int>? scheduleMonthDays,
+    int? everyNWeeks,
     String? previousRef,
     String? guarantor,
     String? notes,
@@ -326,6 +381,8 @@ class ContractActions {
               frequency: frequency,
               preferredWeekday: preferredWeekday,
               preferredMonthDay: preferredMonthDay,
+              scheduleMonthDays: scheduleMonthDays,
+              everyNWeeks: everyNWeeks,
               firstDueDate: firstDueDate,
               disbursedOn: disbursedOn,
               cachedNextLoanNo: loanBase,
@@ -347,6 +404,66 @@ class ContractActions {
       unawaited(_ref.read(onboardingResumerProvider).resume(r.id));
     }
     return r;
+  }
+
+  /// Owner only: create and disburse an interest-per-period loan (Sprint
+  /// 11). [feeInput] is paise (flat) or basis points (percent);
+  /// [principalPerPeriod] is used for the fixed style only.
+  Future<LedgerWriteResult> createInterestLoan({
+    required Borrower borrower,
+    required Money sanctioned,
+    required int interestRateBps,
+    required RepaymentStyle repaymentStyle,
+    required Frequency frequency,
+    required CivilDate firstDueDate,
+    required CivilDate disbursedOn,
+    UpfrontMode feeMode = UpfrontMode.flat,
+    int feeInput = 0,
+    Money? principalPerPeriod,
+    int? preferredWeekday,
+    int? preferredMonthDay,
+    List<int>? scheduleMonthDays,
+    int? everyNWeeks,
+    String? guarantor,
+    String? notes,
+    String? purpose,
+    List<PreparedAttachment> attachments = const <PreparedAttachment>[],
+  }) async {
+    final actor = await _actor();
+    final cid = _cid;
+    final loanBase = await resolveCachedNextLoanNo(_ref, cid);
+    return runWithAttachments<LedgerWriteResult>(
+      _ref,
+      cid: cid,
+      files: attachments,
+      commit: () => _ref
+          .read(contractRepositoryProvider)
+          .createInterestLoan(
+            CreateInterestLoanCommand(
+              cid: cid,
+              borrower: borrower,
+              sanctioned: sanctioned,
+              feeMode: feeMode,
+              feeInput: feeInput,
+              interestRateBps: interestRateBps,
+              repaymentStyle: repaymentStyle,
+              principalPerPeriod: principalPerPeriod,
+              frequency: frequency,
+              preferredWeekday: preferredWeekday,
+              preferredMonthDay: preferredMonthDay,
+              scheduleMonthDays: scheduleMonthDays,
+              everyNWeeks: everyNWeeks,
+              firstDueDate: firstDueDate,
+              disbursedOn: disbursedOn,
+              cachedNextLoanNo: loanBase,
+              actor: actor,
+              guarantor: guarantor,
+              notes: notes,
+              purpose: purpose,
+              attachments: attachments,
+            ),
+          ),
+    );
   }
 
   Future<LedgerWriteResult> reschedule({
@@ -375,4 +492,88 @@ class ContractActions {
           ),
         );
   }
+}
+
+@Riverpod(keepAlive: true)
+ContractEventRepository contractEventRepository(Ref ref) =>
+    ContractEventRepository(
+      firestore: ref.watch(firestoreProvider),
+      clock: ref.watch(clockProvider),
+    );
+
+/// Owner actions on an interest loan (Sprint 11): each writes one
+/// `contractEvents` doc plus its activity entry in one batch. Owner only
+/// (the repository and the rules both check).
+@Riverpod(keepAlive: true)
+ContractEventActions contractEventActions(Ref ref) => ContractEventActions(ref);
+
+class ContractEventActions {
+  ContractEventActions(this._ref);
+
+  final Ref _ref;
+
+  ContractEventRepository get _repo =>
+      _ref.read(contractEventRepositoryProvider);
+
+  Future<ContractEventTarget> _target(ContractView view) async =>
+      ContractEventTarget(
+        cid: requireActiveCid(_ref),
+        snapshot: ContractSnapshot(
+          contract: view.contract,
+          installments: view.installments.values.toList(),
+          transactions: view.transactions,
+          events: view.events,
+        ),
+        actor: await readLedgerActor(_ref),
+        role: _ref.read(currentRoleProvider),
+      );
+
+  Future<LedgerWriteResult> changeRate({
+    required ContractView view,
+    required CivilDate effectiveFrom,
+    required int newRateBps,
+    String? note,
+  }) async => _repo.changeRate(
+    await _target(view),
+    effectiveFrom: effectiveFrom,
+    newRateBps: newRateBps,
+    note: note,
+  );
+
+  Future<LedgerWriteResult> waiveInterest({
+    required ContractView view,
+    required CivilDate periodDueDate,
+    required String reason,
+  }) async => _repo.waiveInterest(
+    await _target(view),
+    periodDueDate: periodDueDate,
+    reason: reason,
+  );
+
+  Future<LedgerWriteResult> capitaliseInterest({
+    required ContractView view,
+    required CivilDate periodDueDate,
+    String? note,
+  }) async => _repo.capitaliseInterest(
+    await _target(view),
+    periodDueDate: periodDueDate,
+    note: note,
+  );
+
+  Future<LedgerWriteResult> deferInterest({
+    required ContractView view,
+    required CivilDate periodDueDate,
+    String? note,
+  }) async => _repo.deferInterest(
+    await _target(view),
+    periodDueDate: periodDueDate,
+    note: note,
+  );
+
+  Future<LedgerWriteResult> reverseEvent({
+    required ContractView view,
+    required String eventId,
+    required String reason,
+  }) async =>
+      _repo.reverseEvent(await _target(view), eventId: eventId, reason: reason);
 }

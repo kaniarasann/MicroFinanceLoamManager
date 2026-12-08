@@ -108,6 +108,10 @@ const _$ActivityTypeEnumMap = {
   ActivityType.attachmentAdded: 'attachmentAdded',
   ActivityType.attachmentRemoved: 'attachmentRemoved',
   ActivityType.borrowerLocationSet: 'borrowerLocationSet',
+  ActivityType.interestRateChanged: 'interestRateChanged',
+  ActivityType.interestWaived: 'interestWaived',
+  ActivityType.interestCapitalised: 'interestCapitalised',
+  ActivityType.interestDeferred: 'interestDeferred',
 };
 
 const _$ActivityCategoryEnumMap = {

@@ -7,8 +7,11 @@
 /// the device time zone.
 library;
 
+import '../../core/money/inr_format.dart';
+import '../../core/money/money.dart';
 import '../../core/time/civil_date.dart';
 import '../models/models.dart';
+import 'activity_builder.dart' show activityRatePercent;
 
 /// India has no DST: IST is always UTC+05:30.
 const Duration istOffset = Duration(hours: 5, minutes: 30);
@@ -336,8 +339,10 @@ ActivityTone activityTone(ActivityType t) => switch (t) {
   ActivityType.openingBalanceReversed ||
   ActivityType.memberRemoved ||
   ActivityType.inviteRevoked ||
-  ActivityType.attachmentRemoved => ActivityTone.destructive,
-  ActivityType.installmentRescheduled => ActivityTone.schedule,
+  ActivityType.attachmentRemoved ||
+  ActivityType.interestWaived => ActivityTone.destructive,
+  ActivityType.installmentRescheduled ||
+  ActivityType.interestDeferred => ActivityTone.schedule,
   _ => ActivityTone.neutral,
 };
 
@@ -367,6 +372,10 @@ String activityTypeLabel(ActivityType t) => switch (t) {
   ActivityType.attachmentAdded => 'Attachment added',
   ActivityType.attachmentRemoved => 'Attachment removed',
   ActivityType.borrowerLocationSet => 'Location saved',
+  ActivityType.interestRateChanged => 'Rate changed',
+  ActivityType.interestWaived => 'Interest waived',
+  ActivityType.interestCapitalised => 'Interest added to principal',
+  ActivityType.interestDeferred => 'Interest deferred',
 };
 
 /// "1 field updated" / "3 fields updated", or null without changes.
@@ -380,3 +389,151 @@ String? activityChangesLabel(ActivityEvent e) {
 String activityFeedEndNote(CivilDate oldest) =>
     'Activity is recorded from ${formatCivilDate(oldest)}. Use Reports for '
     'earlier loans and payments.';
+
+// ------------------------------------------- interest loans (Sprint 11d)
+
+/// Whether [e] records the reversal of an earlier interest-loan action
+/// (`meta.reversal: true`; the entry carries the original's type).
+bool isActivityReversal(ActivityEvent e) => e.meta?['reversal'] == true;
+
+/// The tone of one entry: a reversal is always terracotta, otherwise the
+/// tone of its type.
+ActivityTone activityEventTone(ActivityEvent e) =>
+    isActivityReversal(e) ? ActivityTone.destructive : activityTone(e.type);
+
+/// The pill label of one entry: reversals read as reversals.
+String activityEventLabel(ActivityEvent e) {
+  if (!isActivityReversal(e)) return activityTypeLabel(e.type);
+  return switch (e.type) {
+    ActivityType.interestRateChanged => 'Rate change reversed',
+    ActivityType.interestWaived => 'Interest waiver reversed',
+    ActivityType.interestCapitalised => 'Interest to principal reversed',
+    ActivityType.interestDeferred => 'Interest deferral reversed',
+    _ => '${activityTypeLabel(e.type)} reversed',
+  };
+}
+
+/// One labelled line of an entry's interest details: a [text] value, or a
+/// [money] amount (rendered with `MoneyText`).
+final class ActivityDetailLine {
+  const ActivityDetailLine(this.label, {this.text, this.money})
+    : assert(
+        (text == null) != (money == null),
+        'exactly one of text and money',
+      );
+
+  final String label;
+  final String? text;
+  final Money? money;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ActivityDetailLine &&
+      other.label == label &&
+      other.text == text &&
+      other.money == money;
+
+  @override
+  int get hashCode => Object.hash(label, text, money);
+
+  @override
+  String toString() => 'ActivityDetailLine($label, ${text ?? money})';
+}
+
+CivilDate? _metaDate(ActivityEvent e, String key) {
+  final v = e.meta?[key];
+  return v is String ? CivilDate.tryParse(v) : null;
+}
+
+int? _metaInt(ActivityEvent e, String key) {
+  final v = e.meta?[key];
+  return v is num ? v.toInt() : null;
+}
+
+/// The rate as it moved in [e]: "2% → 1.5%" (a reversal moves it back,
+/// "1.5% → 2%"), or null without both rates in `meta`.
+String? activityRateMove(ActivityEvent e) {
+  final before = _metaInt(e, 'rateBpsBefore');
+  final after = _metaInt(e, 'rateBpsAfter');
+  if (before == null || after == null) return null;
+  final (from, to) = isActivityReversal(e) ? (after, before) : (before, after);
+  return '${activityRatePercent(from)} → ${activityRatePercent(to)}';
+}
+
+/// The interest-loan detail lines of [e] (empty for other entries):
+/// - rate change: "Rate per period" before → after and "Effective from";
+/// - waive / capitalise / defer: "Period due";
+/// - a payment or waiver with the engine's split: "Interest", "Principal"
+///   and, when > 0, "Deferred interest" (`meta.*Paise`).
+List<ActivityDetailLine> activityInterestDetails(ActivityEvent e) {
+  final lines = <ActivityDetailLine>[];
+  switch (e.type) {
+    case ActivityType.interestRateChanged:
+      final move = activityRateMove(e);
+      if (move != null) {
+        lines.add(ActivityDetailLine('Rate per period', text: move));
+      }
+      final from = _metaDate(e, 'effectiveFrom');
+      if (from != null) {
+        lines.add(
+          ActivityDetailLine('Effective from', text: formatCivilDate(from)),
+        );
+      }
+    case ActivityType.interestWaived ||
+        ActivityType.interestCapitalised ||
+        ActivityType.interestDeferred:
+      final due = _metaDate(e, 'periodDueDate');
+      if (due != null) {
+        lines.add(ActivityDetailLine('Period due', text: formatCivilDate(due)));
+      }
+    case ActivityType.paymentRecorded || ActivityType.waiverRecorded:
+      final interest = _metaInt(e, 'interestPaise');
+      final principal = _metaInt(e, 'principalPaise');
+      final deferred = _metaInt(e, 'deferredPaise');
+      if (interest != null) {
+        lines.add(ActivityDetailLine('Interest', money: Money(interest)));
+      }
+      if (principal != null) {
+        lines.add(ActivityDetailLine('Principal', money: Money(principal)));
+      }
+      if (deferred != null && deferred > 0) {
+        lines.add(
+          ActivityDetailLine('Deferred interest', money: Money(deferred)),
+        );
+      }
+    default:
+      break;
+  }
+  return lines;
+}
+
+/// The one-line interest brief of a feed row, or null:
+/// "2% → 1.5% from 22 Dec", "Period due 15 Dec",
+/// "Interest ₹200 · Principal ₹0 · Deferred ₹50".
+String? activityInterestBrief(ActivityEvent e) {
+  switch (e.type) {
+    case ActivityType.interestRateChanged:
+      final move = activityRateMove(e);
+      final from = _metaDate(e, 'effectiveFrom');
+      if (move == null) {
+        return from == null ? null : 'From ${formatCivilDateDayMonth(from)}';
+      }
+      return from == null
+          ? move
+          : '$move from ${formatCivilDateDayMonth(from)}';
+    case ActivityType.interestWaived ||
+        ActivityType.interestCapitalised ||
+        ActivityType.interestDeferred:
+      final due = _metaDate(e, 'periodDueDate');
+      return due == null ? null : 'Period due ${formatCivilDateDayMonth(due)}';
+    case ActivityType.paymentRecorded || ActivityType.waiverRecorded:
+      final parts = <String>[
+        for (final l in activityInterestDetails(e))
+          '${l.label == 'Deferred interest' ? 'Deferred' : l.label} '
+              '${formatInr(l.money!)}',
+      ];
+      return parts.isEmpty ? null : parts.join(' · ');
+    default:
+      return null;
+  }
+}

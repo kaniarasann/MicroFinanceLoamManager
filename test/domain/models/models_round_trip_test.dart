@@ -141,10 +141,12 @@ void main() {
         'owner',
         'collector',
       ]);
-      expect(Frequency.values.map((Frequency e) => e.name), <String>[
+      expect(Frequency.values.map((Frequency e) => e.storedName), <String>[
         'daily',
         'weekly',
         'monthly',
+        'semimonthly',
+        'custom',
       ]);
       expect(UpfrontMode.values.map((UpfrontMode e) => e.name), <String>[
         'flat',
@@ -191,7 +193,11 @@ void main() {
       }
       for (final f in Frequency.values) {
         final json = Fixtures.contract.copyWith(frequency: f).toJson();
-        expect(json['frequency'], f.name);
+        expect(json['frequency'], f.storedName);
+        expect(
+          Contract.fromJson(<String, dynamic>{...json, 'id': 'x'}).frequency,
+          f,
+        );
       }
       for (final m in UpfrontMode.values) {
         final json = Fixtures.contract.copyWith(upfrontMode: m).toJson();

@@ -38,9 +38,7 @@ class _CollectionsChartState extends ConsumerState<CollectionsChart> {
         const <CollectionBucket>[];
     final totals = SeriesTotals.of(buckets);
     final name = chartPeriodName(period);
-    final summary =
-        '$name collection rate ${wholePercent(totals.rateBps)} · '
-        '${formatInr(totals.collected)} of ${formatInr(totals.due)}';
+    final summary = collectionsSummary(name, totals);
 
     return AppCard(
       key: const ValueKey<String>('collections_chart'),
@@ -258,6 +256,23 @@ class _CollectionsChartState extends ConsumerState<CollectionsChart> {
       ),
     );
   }
+}
+
+/// The chart's summary line (also the end of its semantics label) for the
+/// period called [name]:
+/// - something due: "8 weeks collection rate 75% · ₹300 of ₹400";
+/// - nothing due, cash collected: "₹400 collected · nothing was due" (no
+///   rate: a rate of nothing is meaningless);
+/// - nothing due or collected: "Nothing due or collected in 8 weeks".
+String collectionsSummary(String name, SeriesTotals totals) {
+  if (totals.due.isPositive) {
+    return '$name collection rate ${wholePercent(totals.rateBps)} · '
+        '${formatInr(totals.collected)} of ${formatInr(totals.due)}';
+  }
+  if (!totals.collected.isZero) {
+    return '${formatInr(totals.collected)} collected · nothing was due';
+  }
+  return 'Nothing due or collected in $name';
 }
 
 /// A "nice" y-axis step (1, 2, 2.5 or 5 × 10ⁿ rupees) so that four steps

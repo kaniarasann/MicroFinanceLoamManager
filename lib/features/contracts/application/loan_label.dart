@@ -7,11 +7,13 @@ String loanNumber(int loanNo) => '#${loanNo.toString().padLeft(2, '0')}';
 /// "Loan #04".
 String loanLabel(int loanNo) => 'Loan ${loanNumber(loanNo)}';
 
-/// "Daily" / "Weekly" / "Monthly".
+/// "Daily" / "Weekly" / "Monthly" / "Semi-monthly" / "Every N weeks".
 String frequencyLabel(Frequency f) => switch (f) {
   Frequency.daily => 'Daily',
   Frequency.weekly => 'Weekly',
   Frequency.monthly => 'Monthly',
+  Frequency.semiMonthly => 'Semi-monthly',
+  Frequency.custom => 'Every N weeks',
 };
 
 /// "UPI" / "Cash" / "Bank".

@@ -58,13 +58,15 @@ class _RolloverScreenState extends ConsumerState<RolloverScreen> {
   void _changed() => setState(() {});
 
   /// Prefilled from the old contract's terms (sanctioned, installment,
-  /// frequency, collection day); the upfront starts empty.
+  /// frequency, collection day(s), every N weeks); the upfront starts empty.
   LoanTermsController _termsFor(Contract c) => _terms ??= LoanTermsController(
     sanctioned: c.sanctioned,
     installment: c.installmentAmount,
     frequency: c.frequency,
     weekday: c.preferredWeekday,
     monthDay: c.preferredMonthDay,
+    monthDays: c.scheduleMonthDays,
+    everyNWeeks: c.everyNWeeks,
   )..addListener(_changed);
 
   void _leave(String message) {

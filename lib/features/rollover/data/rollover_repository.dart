@@ -22,6 +22,11 @@ export '../../contracts/data/contract_repository.dart'
 /// Field name for the rollover's net-cash validation error.
 const String rolloverNetField = 'netCash';
 
+/// Why an interest loan cannot be rolled over (Sprint 11, Phase 1).
+const String interestRolloverMessage =
+    'An interest-per-period loan cannot be rolled over. Close it with its '
+    'payoff, or settle it for less.';
+
 /// Close an active contract into a new one (owner only). The new loan's
 /// terms implement [LoanTermsInput]; `disbursedOn` is the rollover day.
 final class RolloverCommand implements LoanTermsInput {
@@ -39,6 +44,8 @@ final class RolloverCommand implements LoanTermsInput {
     required this.actor,
     this.preferredWeekday,
     this.preferredMonthDay,
+    this.scheduleMonthDays,
+    this.everyNWeeks,
     this.guarantor,
     this.notes,
     this.purpose,
@@ -65,6 +72,10 @@ final class RolloverCommand implements LoanTermsInput {
   final int? preferredWeekday;
   @override
   final int? preferredMonthDay;
+  @override
+  final List<int>? scheduleMonthDays;
+  @override
+  final int? everyNWeeks;
   @override
   final CivilDate firstDueDate;
   @override
@@ -118,6 +129,11 @@ class RolloverRepository {
   /// would be negative.
   Future<LedgerWriteResult> rollover(RolloverCommand cmd) {
     final old = cmd.old.contract;
+    // Sprint 11 Phase 1: an interest loan is closed by paying its payoff
+    // (or settling for less), never rolled over.
+    if (old.isInterest) {
+      return _fail(rolloverNetField, interestRolloverMessage);
+    }
     if (!old.isActive) {
       return _fail(rolloverNetField, 'Only an active loan can be rolled over.');
     }

@@ -35,11 +35,15 @@ final class RowSettlement {
 /// effective rows (the same FIFO order as the projection). A row is cleared
 /// by the transaction after which the running pool first covers it; a
 /// reversal that drops the pool below a row's cumulative due un-clears it,
-/// and the next covering payment clears it again.
+/// and the next covering payment clears it again. Empty for an interest
+/// loan.
 Map<String, RowSettlement> rowSettlements(
   ContractProjection projection,
   Iterable<LedgerTransaction> transactions,
 ) {
+  // Interest loans have no stored rows (their periods carry the
+  // replay's own split); nothing to key by.
+  if (projection.interest != null) return const <String, RowSettlement>{};
   final contractId = projection.contract.id;
   final txs =
       transactions

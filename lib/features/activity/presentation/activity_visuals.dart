@@ -30,6 +30,10 @@ IconData activityTypeIcon(ActivityType t) => switch (t) {
   ActivityType.attachmentAdded => Icons.attach_file,
   ActivityType.attachmentRemoved => Icons.delete_outline,
   ActivityType.borrowerLocationSet => Icons.location_on_outlined,
+  ActivityType.interestRateChanged => Icons.percent,
+  ActivityType.interestWaived => Icons.money_off_outlined,
+  ActivityType.interestCapitalised => Icons.add_circle_outline,
+  ActivityType.interestDeferred => Icons.update,
 };
 
 /// Token colours of a tone: navy (neutral), sage (money in), terracotta
@@ -47,4 +51,13 @@ StatusPill activityTypePill(ActivityType t, {Key? key}) => StatusPill(
   label: activityTypeLabel(t),
   kind: activityStatusKind(activityTone(t)),
   icon: activityTypeIcon(t),
+);
+
+/// The pill of one entry: like [activityTypePill], but a reversal of an
+/// interest-loan action reads "… reversed" with an undo icon in terracotta.
+StatusPill activityEventPill(ActivityEvent e, {Key? key}) => StatusPill(
+  key: key,
+  label: activityEventLabel(e),
+  kind: activityStatusKind(activityEventTone(e)),
+  icon: isActivityReversal(e) ? Icons.undo : activityTypeIcon(e.type),
 );

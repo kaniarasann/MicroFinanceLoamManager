@@ -3,13 +3,24 @@ import 'package:flutter/widgets.dart';
 import '../../../../core/money/inr_format.dart';
 import '../../../../core/money/money.dart';
 import '../../../../core/time/civil_date.dart';
+import '../../../../domain/ledger/ledger.dart'
+    show defaultScheduleMonthDays, maxEveryNWeeks;
 import '../../../../domain/models/enums.dart';
 import '../../application/contract_draft.dart';
+import '../../application/interest_loan_draft.dart';
+
+/// Custom frequency's default step: every 2 weeks (every 1 week is the
+/// same as weekly).
+const int defaultEveryNWeeks = 2;
 
 /// Holds the loan-terms inputs shared by the create-contract and rollover
 /// screens (sanctioned, upfront, frequency, installment, collection day,
-/// first due date) and builds the live [ContractDraft]. The screen listens
-/// and rebuilds; [LoanAmountFields] and [LoanScheduleFields] edit it.
+/// semi-monthly day pair, every-N-weeks, first due date) and builds the
+/// live [ContractDraft]. The New loan screen's interest-per-period inputs
+/// (rate, repayment style, principal per period) live here too and build
+/// the [InterestLoanDraft]; the processing fee reuses the upfront Flat / %
+/// inputs. The screen listens and rebuilds; [LoanAmountFields] and
+/// [LoanScheduleFields] edit it.
 class LoanTermsController extends ChangeNotifier {
   LoanTermsController({
     Money? sanctioned,
@@ -17,9 +28,15 @@ class LoanTermsController extends ChangeNotifier {
     Frequency frequency = Frequency.weekly,
     int? weekday,
     int? monthDay,
+    List<int>? monthDays,
+    int? everyNWeeks,
   }) : _frequency = frequency,
        _weekday = weekday,
-       _monthDay = monthDay {
+       _monthDay = monthDay,
+       _monthDays = monthDays != null && monthDays.length == 2
+           ? List<int>.unmodifiable(monthDays)
+           : defaultScheduleMonthDays,
+       _everyNWeeks = everyNWeeks ?? defaultEveryNWeeks {
     if (sanctioned != null) setSanctioned(sanctioned, notify: false);
     if (installment != null) {
       this.installment.text = formatInrPlain(installment);
@@ -31,6 +48,8 @@ class LoanTermsController extends ChangeNotifier {
   final TextEditingController upfrontFlat = TextEditingController();
   final TextEditingController upfrontPct = TextEditingController();
   final TextEditingController installment = TextEditingController();
+  final TextEditingController rate = TextEditingController();
+  final TextEditingController principalPerPeriod = TextEditingController();
 
   Money? _sanctionedValue;
   Money? _flatValue;
@@ -41,6 +60,11 @@ class LoanTermsController extends ChangeNotifier {
   int? _weekday;
   int? _monthDay;
   CivilDate? _firstDuePicked;
+  List<int> _monthDays;
+  int _everyNWeeks;
+  int? _rateBps;
+  RepaymentStyle _style = RepaymentStyle.openEnded;
+  Money? _pppValue;
 
   Money? get sanctionedValue => _sanctionedValue;
   Money? get flatValue => _flatValue;
@@ -48,6 +72,18 @@ class LoanTermsController extends ChangeNotifier {
   Money? get installmentValue => _installmentValue;
   UpfrontMode get mode => _mode;
   Frequency get frequency => _frequency;
+
+  /// Semi-monthly: the two collection days, ascending.
+  List<int> get monthDays => _monthDays;
+
+  /// Custom: every N weeks (1–8).
+  int get everyNWeeks => _everyNWeeks;
+
+  /// Interest loans: the rate per period in basis points (null while empty
+  /// or malformed), the repayment style and the principal per period.
+  int? get rateBps => _rateBps;
+  RepaymentStyle get repaymentStyle => _style;
+  Money? get principalPerPeriodValue => _pppValue;
 
   /// Sets the sanctioned field's text and value (quick chips, prefill).
   void setSanctioned(Money m, {bool notify = true}) {
@@ -76,6 +112,24 @@ class LoanTermsController extends ChangeNotifier {
     _monthDay = d;
     _firstDuePicked = null;
   });
+
+  /// Semi-monthly: sets day [index] (0 or 1) to [day]; the pair is kept
+  /// ascending.
+  void monthDayPairChanged(int index, int day) => _set(() {
+    final next = <int>[..._monthDays]..[index] = day;
+    next.sort();
+    _monthDays = List<int>.unmodifiable(next);
+    _firstDuePicked = null;
+  });
+
+  void everyNWeeksChanged(int n) => _set(() {
+    _everyNWeeks = n.clamp(1, maxEveryNWeeks);
+    _firstDuePicked = null;
+  });
+
+  void rateChanged(String text) => _set(() => _rateBps = parsePercentBps(text));
+  void repaymentStyleChanged(RepaymentStyle s) => _set(() => _style = s);
+  void principalPerPeriodChanged(Money? m) => _set(() => _pppValue = m);
 
   void firstDuePicked(CivilDate d) => _set(() => _firstDuePicked = d);
 
@@ -115,6 +169,8 @@ class LoanTermsController extends ChangeNotifier {
       frequency: _frequency,
       weekday: weekday,
       monthDay: monthDay,
+      monthDays: _monthDays,
+      everyNWeeks: _everyNWeeks,
       firstDueDate:
           _firstDuePicked ??
           defaultFirstDue(
@@ -122,8 +178,32 @@ class LoanTermsController extends ChangeNotifier {
             _frequency,
             weekday: weekday,
             monthDay: monthDay,
+            monthDays: _monthDays,
+            everyNWeeks: _everyNWeeks,
           ),
       disbursedOn: base,
+    );
+  }
+
+  /// The live interest-per-period draft, disbursed on [today], with the
+  /// same frequency, anchors and first due date as [draft] and the upfront
+  /// Flat / % inputs as the processing fee.
+  InterestLoanDraft interestDraft(CivilDate today) {
+    final d = draft(today);
+    return InterestLoanDraft(
+      sanctioned: d.sanctioned,
+      feeMode: d.upfrontMode,
+      feeInput: d.upfrontInput,
+      interestRateBps: _rateBps,
+      repaymentStyle: _style,
+      principalPerPeriod: _pppValue,
+      frequency: d.frequency,
+      weekday: d.weekday,
+      monthDay: d.monthDay,
+      monthDays: d.monthDays,
+      everyNWeeks: d.everyNWeeks,
+      firstDueDate: d.firstDueDate,
+      disbursedOn: d.disbursedOn,
     );
   }
 
@@ -133,6 +213,8 @@ class LoanTermsController extends ChangeNotifier {
     upfrontFlat.dispose();
     upfrontPct.dispose();
     installment.dispose();
+    rate.dispose();
+    principalPerPeriod.dispose();
     super.dispose();
   }
 }

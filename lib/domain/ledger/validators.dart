@@ -39,6 +39,12 @@ abstract final class LedgerFields {
   static const String newDueDate = 'newDueDate';
   static const String paidOn = 'paidOn';
 
+  // Sprint 11: interest loans and the new frequencies.
+  static const String interestRateBps = 'interestRateBps';
+  static const String scheduleMonthDays = 'scheduleMonthDays';
+  static const String everyNWeeks = 'everyNWeeks';
+  static const String principalPerPeriod = 'principalPerPeriod';
+
   // Onboarding an existing loan.
   static const String disbursedOn = 'disbursedOn';
   static const String pastPayments = 'pastPayments';
@@ -66,6 +72,8 @@ List<ValidationError> validateContractTerms({
   required Frequency frequency,
   int? preferredWeekday,
   int? preferredMonthDay,
+  List<int>? scheduleMonthDays,
+  int? everyNWeeks,
   required CivilDate firstDueDate,
   required CivilDate disbursedOn,
 }) {
@@ -133,32 +141,15 @@ List<ValidationError> validateContractTerms({
     );
   }
 
-  switch (frequency) {
-    case Frequency.daily:
-      break;
-    case Frequency.weekly:
-      if (preferredWeekday == null ||
-          preferredWeekday < 1 ||
-          preferredWeekday > 7) {
-        errors.add(
-          const ValidationError(
-            LedgerFields.preferredWeekday,
-            'Choose a collection weekday.',
-          ),
-        );
-      }
-    case Frequency.monthly:
-      if (preferredMonthDay == null ||
-          preferredMonthDay < 1 ||
-          preferredMonthDay > 31) {
-        errors.add(
-          const ValidationError(
-            LedgerFields.preferredMonthDay,
-            'Choose a collection day between 1 and 31.',
-          ),
-        );
-      }
-  }
+  errors.addAll(
+    validateFrequencyConfig(
+      frequency: frequency,
+      preferredWeekday: preferredWeekday,
+      preferredMonthDay: preferredMonthDay,
+      scheduleMonthDays: scheduleMonthDays,
+      everyNWeeks: everyNWeeks,
+    ),
+  );
 
   if (sanctionedOk && installmentOk) {
     final n = installmentCount(sanctioned, installmentAmount);
@@ -181,6 +172,59 @@ List<ValidationError> validateContractTerms({
       ),
     );
   }
+  return errors;
+}
+
+/// The anchors each [frequency] needs (shared by both loan types):
+/// - daily: none;
+/// - weekly: a weekday 1–7;
+/// - monthly: a day 1–31;
+/// - semiMonthly: [validateScheduleMonthDays];
+/// - custom: a weekday 1–7 and [validateEveryNWeeks].
+List<ValidationError> validateFrequencyConfig({
+  required Frequency frequency,
+  int? preferredWeekday,
+  int? preferredMonthDay,
+  List<int>? scheduleMonthDays,
+  int? everyNWeeks,
+}) {
+  final errors = <ValidationError>[];
+  void checkWeekday() {
+    if (preferredWeekday == null ||
+        preferredWeekday < 1 ||
+        preferredWeekday > 7) {
+      errors.add(
+        const ValidationError(
+          LedgerFields.preferredWeekday,
+          'Choose a collection weekday.',
+        ),
+      );
+    }
+  }
+
+  switch (frequency) {
+    case Frequency.daily:
+      break;
+    case Frequency.weekly:
+      checkWeekday();
+    case Frequency.semiMonthly:
+      errors.addAll(validateScheduleMonthDays(scheduleMonthDays));
+    case Frequency.custom:
+      checkWeekday();
+      errors.addAll(validateEveryNWeeks(everyNWeeks));
+    case Frequency.monthly:
+      if (preferredMonthDay == null ||
+          preferredMonthDay < 1 ||
+          preferredMonthDay > 31) {
+        errors.add(
+          const ValidationError(
+            LedgerFields.preferredMonthDay,
+            'Choose a collection day between 1 and 31.',
+          ),
+        );
+      }
+  }
+
   return errors;
 }
 
@@ -231,6 +275,91 @@ List<ValidationError> validatePaymentAmount(Money amount, Money outstanding) {
       ValidationError(
         LedgerFields.amount,
         'Amount cannot exceed the outstanding ${formatInr(outstanding)}.',
+      ),
+    ];
+  }
+  return const <ValidationError>[];
+}
+
+/// Lowest interest rate per period: 1 bp (0.01%).
+const int minInterestRateBps = 1;
+
+/// Highest interest rate per period: 5000 bps (50.00%).
+const int maxInterestRateBps = 5000;
+
+/// Most weeks between custom-frequency due dates.
+const int maxEveryNWeeks = 8;
+
+/// An interest loan's rate per period must be 1–5000 bps (0.01%–50%).
+List<ValidationError> validateInterestRateBps(int? rateBps) {
+  if (rateBps == null ||
+      rateBps < minInterestRateBps ||
+      rateBps > maxInterestRateBps) {
+    return const <ValidationError>[
+      ValidationError(
+        LedgerFields.interestRateBps,
+        'Enter a rate between 0.01% and 50% per period.',
+      ),
+    ];
+  }
+  return const <ValidationError>[];
+}
+
+/// Semi-monthly days: exactly 2, each 1–31, distinct and ascending.
+List<ValidationError> validateScheduleMonthDays(List<int>? days) {
+  if (days == null ||
+      days.length != 2 ||
+      days.any((int d) => d < 1 || d > 31)) {
+    return const <ValidationError>[
+      ValidationError(
+        LedgerFields.scheduleMonthDays,
+        'Choose two collection days between 1 and 31.',
+      ),
+    ];
+  }
+  if (days[0] >= days[1]) {
+    return const <ValidationError>[
+      ValidationError(
+        LedgerFields.scheduleMonthDays,
+        'Choose two different days, the earlier one first.',
+      ),
+    ];
+  }
+  return const <ValidationError>[];
+}
+
+/// Custom frequency: every 1–8 weeks.
+List<ValidationError> validateEveryNWeeks(int? weeks) {
+  if (weeks == null || weeks < 1 || weeks > maxEveryNWeeks) {
+    return const <ValidationError>[
+      ValidationError(
+        LedgerFields.everyNWeeks,
+        'Choose every 1 to $maxEveryNWeeks weeks.',
+      ),
+    ];
+  }
+  return const <ValidationError>[];
+}
+
+/// Fixed-principal interest loans: the principal part per period must be
+/// more than ₹0 and at most the [sanctioned] principal.
+List<ValidationError> validatePrincipalPerPeriod(
+  Money? principalPerPeriod,
+  Money sanctioned,
+) {
+  if (principalPerPeriod == null || !principalPerPeriod.isPositive) {
+    return const <ValidationError>[
+      ValidationError(
+        LedgerFields.principalPerPeriod,
+        'Principal per period must be more than ₹0.',
+      ),
+    ];
+  }
+  if (sanctioned.isPositive && principalPerPeriod > sanctioned) {
+    return const <ValidationError>[
+      ValidationError(
+        LedgerFields.principalPerPeriod,
+        'Principal per period cannot exceed the principal.',
       ),
     ];
   }

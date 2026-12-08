@@ -5,11 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/money/inr_format.dart';
+import '../../../../core/money/money.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_breakpoints.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/civil_date.dart';
+import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/empty_state.dart';
+import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/status_pill.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../../../domain/models/models.dart';
@@ -27,9 +30,18 @@ import '../../../payments/presentation/widgets/reverse_opening_dialog.dart';
 import '../../../payments/presentation/widgets/reverse_payment_dialog.dart';
 import '../../../rollover/presentation/widgets/rollover_link_banner.dart';
 import '../../application/contract_providers.dart';
+import '../../application/interest_labels.dart';
+import '../../application/loan_label.dart';
 import '../../application/onboarding_resumer.dart';
 import '../widgets/contract_header_card.dart';
 import '../widgets/installment_row_card.dart';
+import '../widgets/interest_events_card.dart';
+import '../widgets/interest_owner_action_sheet.dart';
+import '../widgets/interest_period_card.dart';
+import '../widgets/interest_rate_change_sheet.dart';
+import '../widgets/interest_rate_history_card.dart';
+import '../widgets/interest_summary_tiles.dart';
+import '../widgets/undo_interest_event_dialog.dart';
 import '../widgets/ledger_banner.dart';
 import '../widgets/reschedule_sheet.dart';
 
@@ -100,6 +112,13 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
         isOwner &&
         !view.contract.isOnboarded &&
         view.contract.status != ContractStatus.cancelled;
+    final canChangeRate =
+        view != null &&
+        isOwner &&
+        view.contract.isInterest &&
+        view.contract.isActive &&
+        view.interest != null &&
+        !view.interest!.isClosed;
     final queuePending =
         ref
             .watch(onboardingQueueProvider(widget.contractId))
@@ -108,9 +127,15 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
         false;
     return Scaffold(
       appBar: AppBar(
-        title: Text(view == null ? 'Loan' : 'Loan schedule'),
+        title: Text(
+          view == null
+              ? 'Loan'
+              : view.contract.isInterest
+              ? 'Interest loan'
+              : 'Loan schedule',
+        ),
         actions: <Widget>[
-          if (canReverseOpening || canCancel || canCancelLoan)
+          if (canReverseOpening || canCancel || canCancelLoan || canChangeRate)
             PopupMenuButton<String>(
               key: const ValueKey<String>('contract_menu'),
               tooltip: 'Loan options',
@@ -122,9 +147,19 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
                   queuePending: queuePending,
                 ),
                 'cancel_loan' => showCancelLoanDialog(context, view: view),
+                'change_rate' => showInterestRateChangeSheet(
+                  context,
+                  view: view,
+                ),
                 _ => showReverseOpeningDialog(context, view: view),
               }),
               itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+                if (canChangeRate)
+                  const PopupMenuItem<String>(
+                    key: ValueKey<String>('menu_change_rate'),
+                    value: 'change_rate',
+                    child: Text('Change interest rate'),
+                  ),
                 if (canReverseOpening)
                   const PopupMenuItem<String>(
                     key: ValueKey<String>('reverse_opening_balance'),
@@ -245,6 +280,16 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
         loading: attachmentsAsync.isLoading && !attachmentsAsync.hasValue,
       ),
     );
+    final ip = view.interest;
+    if (view.contract.isInterest && ip != null) {
+      return _interestBody(
+        view,
+        ip,
+        isOwner: isOwner,
+        ledger: ledger,
+        attachments: attachments,
+      );
+    }
     final empty = Padding(
       padding: AppInsets.emptyState,
       child: Text(
@@ -507,6 +552,10 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
   );
 
   Widget? _footer(ContractView view) {
+    final ip = view.interest;
+    if (view.contract.isInterest && ip != null) {
+      return _interestFooter(view, ip);
+    }
     final p = view.projection;
     if (!view.contract.isActive || p.isSettled) return null;
     final immediate = view.immediate;
@@ -517,39 +566,300 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
         ? 'Outstanding ${formatInr(p.outstanding)}'
         : 'Next due ${formatInr(next.remaining)} · '
               '${formatCivilDateDayMonth(next.dueDate)}';
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.border)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: AppInsets.cardCompact,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(
-                label,
-                key: const ValueKey<String>('contract_footer_label'),
-                style: AppTextStyles.labelLgTabular.copyWith(
-                  color: immediate.isPositive && p.hasOverdue
-                      ? AppColors.overdue
-                      : AppColors.textPrimary,
+    return _footerBar(
+      label: label,
+      color: immediate.isPositive && p.hasOverdue
+          ? AppColors.overdue
+          : AppColors.textPrimary,
+    );
+  }
+
+  Widget _footerBar({required String label, required Color color}) =>
+      DecoratedBox(
+        decoration: const BoxDecoration(
+          color: AppColors.surface,
+          border: Border(top: BorderSide(color: AppColors.border)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: AppInsets.cardCompact,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text(
+                  label,
+                  key: const ValueKey<String>('contract_footer_label'),
+                  style: AppTextStyles.labelLgTabular.copyWith(color: color),
+                  maxLines: 2,
                 ),
-                maxLines: 2,
+                const SizedBox(height: AppSpacing.sm),
+                FilledButton(
+                  key: const ValueKey<String>('record_repayment'),
+                  onPressed: _pay,
+                  child: const Text('Record repayment'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  /// Interest loan detail (Stitch 11c): header, tiles, banners, next due,
+  /// rate history, owner actions, the period timeline, ledger and
+  /// attachments. No reschedule (periods have no installment docs).
+  Widget _interestBody(
+    ContractView view,
+    InterestProjection ip, {
+    required bool isOwner,
+    required Widget ledger,
+    required Widget attachments,
+  }) {
+    final window = WindowSize.of(context);
+    final margin = window.margin;
+    final c = view.contract;
+    final p = view.projection;
+    final cancelled = c.status == ContractStatus.cancelled;
+    final active = c.isActive && !ip.isClosed;
+    final canUndo =
+        isOwner &&
+        (c.status == ContractStatus.active ||
+            c.status == ContractStatus.closed);
+    final next = ip.nextDue;
+    final summary = <Widget>[
+      Column(
+        key: const ValueKey<String>('interest_header'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(c.borrowerName, style: AppTextStyles.headlineSm),
+          Text(
+            '${loanLabel(c.loanNo)} · Interest per period · '
+            '${frequencyLabel(c.frequency)}',
+            style: AppTextStyles.bodyMdTabular.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: AppSpacing.md),
+      InterestSummaryTiles(interest: ip),
+      ..._links(c),
+      if (cancelled) ...<Widget>[
+        const SizedBox(height: AppSpacing.md),
+        LedgerBanner(
+          key: const ValueKey<String>('cancelled_note'),
+          text:
+              'This loan is cancelled'
+              '${_cancelledBy(c)}. Nothing is due or collected '
+              'on it, and it is left out of the dashboard.',
+          kind: StatusKind.neutral,
+          icon: Icons.block,
+        ),
+      ] else ...<Widget>[
+        if (ip.hasOverdue) ...<Widget>[
+          const SizedBox(height: AppSpacing.md),
+          LedgerBanner(
+            key: const ValueKey<String>('overdue_banner'),
+            text: interestOverdueLabel(ip),
+            kind: StatusKind.overdue,
+            icon: Icons.warning_amber_rounded,
+          ),
+        ],
+        if (p.hasExcess) ...<Widget>[
+          const SizedBox(height: AppSpacing.md),
+          LedgerBanner(
+            key: const ValueKey<String>('excess_banner'),
+            text:
+                'Excess collected ${formatInr(p.excess)}. Review and reverse '
+                'the duplicate payment.',
+            kind: StatusKind.upcoming,
+            icon: Icons.report_outlined,
+          ),
+        ],
+        if (ip.isClosed) ...<Widget>[
+          const SizedBox(height: AppSpacing.md),
+          LedgerBanner(
+            key: const ValueKey<String>('interest_closed_note'),
+            text: 'Loan closed on ${formatCivilDate(ip.closedOn!)}.',
+            kind: StatusKind.collected,
+            icon: Icons.check_circle_outline,
+          ),
+        ],
+        if (active && next != null) ...<Widget>[
+          const SizedBox(height: AppSpacing.md),
+          AppCard(
+            key: const ValueKey<String>('interest_next_due'),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    'Next due · ${formatCivilDateWithWeekday(next.date)}',
+                    style: AppTextStyles.bodyMdTabular,
+                  ),
+                ),
+                MoneyText(next.amount),
+              ],
+            ),
+          ),
+        ],
+        if (ip.deferredOutstanding.isPositive) ...<Widget>[
+          const SizedBox(height: AppSpacing.md),
+          LedgerBanner(
+            key: const ValueKey<String>('deferred_note'),
+            text:
+                '${formatInr(ip.deferredOutstanding)} interest deferred to '
+                'closing. It is collected with the final payoff.',
+            kind: StatusKind.info,
+            icon: Icons.flag_outlined,
+          ),
+        ],
+        const SizedBox(height: AppSpacing.md),
+        const LedgerBanner(
+          key: ValueKey<String>('interest_note'),
+          text:
+              'Interest is charged on the principal at the start of each '
+              'period. Payments clear overdue interest first, then the '
+              'current period, then principal.',
+          kind: StatusKind.info,
+          icon: Icons.info_outline,
+        ),
+      ],
+      const SizedBox(height: AppSpacing.md),
+      InterestRateHistoryCard(
+        interest: ip,
+        onChangeRate: isOwner && active
+            ? () => unawaited(showInterestRateChangeSheet(context, view: view))
+            : null,
+      ),
+      if (view.events.isNotEmpty) ...<Widget>[
+        const SizedBox(height: AppSpacing.md),
+        InterestEventsCard(
+          events: view.events,
+          onUndo: canUndo
+              ? (ContractEvent e) => unawaited(
+                  showUndoInterestEventDialog(context, view: view, event: e),
+                )
+              : null,
+        ),
+      ],
+    ];
+    final principalPaid = principalPaidByPeriod(ip);
+    final periods = <Widget>[
+      const Text(
+        'Periods',
+        key: ValueKey<String>('periods_title'),
+        style: AppTextStyles.headlineSm,
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      if (ip.periods.isEmpty)
+        Padding(
+          padding: AppInsets.emptyState,
+          child: Text(
+            'No periods yet.',
+            textAlign: TextAlign.center,
+            style: AppTextStyles.bodyMd.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ),
+      for (final period in ip.periods)
+        Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+          child: InterestPeriodCard(
+            key: ValueKey<String>('period_${period.seq}'),
+            period: period,
+            principalPaid: principalPaid[period.seq] ?? Money.zero,
+            onActions:
+                isOwner &&
+                    active &&
+                    period.status == InterestPeriodStatus.overdue &&
+                    period.unpaidInterest.isPositive
+                ? () => unawaited(
+                    showInterestOwnerActionSheet(
+                      context,
+                      view: view,
+                      period: period,
+                    ),
+                  )
+                : null,
+          ),
+        ),
+    ];
+
+    if (window.isExpanded) {
+      return Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: WindowSize.maxContentWidth,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                flex: 2,
+                child: ListView(
+                  key: const ValueKey<String>('contract_summary_pane'),
+                  padding: EdgeInsets.fromLTRB(
+                    margin,
+                    AppSpacing.md,
+                    AppSpacing.md,
+                    AppSpacing.lg,
+                  ),
+                  children: <Widget>[...summary, ledger, attachments],
+                ),
               ),
-              const SizedBox(height: AppSpacing.sm),
-              FilledButton(
-                key: const ValueKey<String>('record_repayment'),
-                onPressed: _pay,
-                child: const Text('Record repayment'),
+              Expanded(
+                flex: 3,
+                child: ListView(
+                  key: const ValueKey<String>('contract_timeline_pane'),
+                  padding: EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    AppSpacing.md,
+                    margin,
+                    AppSpacing.lg,
+                  ),
+                  children: periods,
+                ),
               ),
             ],
           ),
         ),
+      );
+    }
+    return ListView(
+      key: const ValueKey<String>('contract_timeline_pane'),
+      padding: EdgeInsets.fromLTRB(
+        margin,
+        AppSpacing.md,
+        margin,
+        AppSpacing.lg,
       ),
+      children: <Widget>[
+        ...summary,
+        const SizedBox(height: AppSpacing.lg),
+        ...periods,
+        ledger,
+        attachments,
+      ],
+    );
+  }
+
+  /// Interest loans: overdue, else the next due, else the payoff.
+  Widget? _interestFooter(ContractView view, InterestProjection ip) {
+    if (!view.contract.isActive || ip.isClosed) return null;
+    final next = ip.nextDue;
+    final overdue = ip.overdueInterest + ip.overduePrincipalParts;
+    final label = ip.hasOverdue
+        ? 'Overdue ${formatInr(overdue)} · ${ip.maxDaysOverdue}d late'
+        : next == null
+        ? 'Principal outstanding ${formatInr(ip.principalOutstanding)}'
+        : 'Next due ${formatInr(next.amount)} · '
+              '${formatCivilDateDayMonth(next.date)}';
+    return _footerBar(
+      label: label,
+      color: ip.hasOverdue ? AppColors.overdue : AppColors.textPrimary,
     );
   }
 }

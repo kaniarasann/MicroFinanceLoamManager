@@ -31,11 +31,15 @@ class ActivityTile extends StatelessWidget {
     final e = event;
     final offline = activityOfflineLabel(e);
     final change = e.changes?.length == 1 ? e.changes!.first : null;
-    final detail = e.reason != null
-        ? 'Reason: ${e.reason}'
-        : change != null
-        ? '${change.field}: ${change.before ?? '—'} → ${change.after ?? '—'}'
-        : activityChangesLabel(e);
+    // Interest-loan entries lead with their rate / period / split brief.
+    final brief = activityInterestBrief(e);
+    final reason = e.reason == null ? null : 'Reason: ${e.reason}';
+    final detail = brief != null
+        ? (reason == null ? brief : '$brief · $reason')
+        : reason ??
+              (change != null
+                  ? '${change.field}: ${change.before ?? '—'} → ${change.after ?? '—'}'
+                  : activityChangesLabel(e));
     final time = activityTimeLabel(e.occurredAt);
     return Semantics(
       button: true,
@@ -89,7 +93,7 @@ class ActivityTile extends StatelessWidget {
                       spacing: AppSpacing.sm,
                       runSpacing: AppSpacing.xs,
                       children: <Widget>[
-                        activityTypePill(e.type),
+                        activityEventPill(e),
                         if (offline != null)
                           StatusPill(
                             key: ValueKey<String>('activity_offline_${e.id}'),

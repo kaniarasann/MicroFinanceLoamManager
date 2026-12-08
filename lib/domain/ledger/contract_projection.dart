@@ -4,6 +4,7 @@ import '../models/contract.dart';
 import '../models/enums.dart';
 import '../models/installment.dart';
 import '../models/ledger_transaction.dart';
+import 'interest_projection.dart';
 import 'schedule_generator.dart';
 import 'upfront.dart';
 
@@ -149,6 +150,7 @@ final class ContractProjection {
     required this.cyclesTotal,
     required this.cyclesPaid,
     required this.clearedBps,
+    this.interest,
   });
 
   final Contract contract;
@@ -187,6 +189,10 @@ final class ContractProjection {
 
   /// P as basis points of sanctioned, 0–10000.
   final int clearedBps;
+
+  /// The interest-loan replay this projection was adapted from
+  /// ([toContractProjection]); `null` for an upfront loan.
+  final InterestProjection? interest;
 
   bool get isSettled => outstanding.isZero;
   bool get hasExcess => excess.isPositive;
@@ -424,10 +430,7 @@ List<ProjectedRow> _extensionRows({
   required CivilDate after,
   required int firstSeq,
 }) {
-  final prefs = SchedulePrefs(
-    weekday: contract.preferredWeekday,
-    monthDay: contract.preferredMonthDay,
-  );
+  final prefs = SchedulePrefs.of(contract);
   final count = (shortfall + step - 1) ~/ step;
   var date = nextDueDate(after, contract.frequency, prefs);
   while (date.isBefore(today)) {

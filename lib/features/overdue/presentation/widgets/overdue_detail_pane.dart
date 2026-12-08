@@ -67,7 +67,11 @@ class OverdueDetailPane extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.md),
         OverdueActions(loan: l),
-        const SectionHeader(title: 'Missed installments'),
+        SectionHeader(
+          title: rows.any((OverdueItem r) => r.isInterest)
+              ? 'Missed periods'
+              : 'Missed installments',
+        ),
         for (final r in rows)
           Padding(
             padding: AppInsets.listRow,
@@ -75,7 +79,8 @@ class OverdueDetailPane extends StatelessWidget {
               children: <Widget>[
                 Expanded(
                   child: Text(
-                    'Inst. ${r.seq} · ${formatCivilDate(r.dueDate)}',
+                    '${r.isInterest ? 'Period' : 'Inst.'} ${r.seq} · '
+                    '${formatCivilDate(r.dueDate)}',
                     style: AppTextStyles.bodyMdTabular,
                   ),
                 ),

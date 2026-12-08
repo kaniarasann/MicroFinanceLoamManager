@@ -105,6 +105,14 @@
         { "fieldPath": "parentKind", "order": "ASCENDING" },
         { "fieldPath": "clientCreatedAt", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "contractEvents",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "contractId", "order": "ASCENDING" },
+        { "fieldPath": "clientRecordedAt", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

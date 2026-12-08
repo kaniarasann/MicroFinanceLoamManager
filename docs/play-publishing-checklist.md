@@ -101,7 +101,7 @@ Play's **Personal Loan** policy (in India: RBI-licensed lender / NBFC declaratio
 >
 > Nordic Ledger does not lend or move money. Borrowers do not use this app.
 >
-> • Borrowers and loans: record each loan's principal, upfront interest and the daily, weekly or monthly schedule.
+> • Borrowers and loans: record each loan's principal and either its upfront interest and daily, weekly or monthly schedule, or the interest it charges each period on the balance still owed.
 > • Collections: record payments in seconds. Missed and partial installments are carried to the end of the schedule automatically.
 > • Receipts and documents: attach receipt photos and PDFs to payments, loans and borrowers, even offline. They upload when you are back online and the whole team can see them.
 > • Borrower directions: save a borrower's location with one tap at their door, then open directions in your maps app on the next visit.
@@ -123,7 +123,7 @@ Play's **Personal Loan** policy (in India: RBI-licensed lender / NBFC declaratio
   - Use sample data only: fictional names, no real phone numbers, made-up company and member names in Recent activity.
   - Attachment screenshots: use a made-up receipt, never a real ID document or Aadhaar. Borrower-location screenshots must not show a real address.
   - Reports screenshot: the Reports screen with a sample period, not an exported file containing real data.
-- [ ] Don't include the Stitch mock errors in screenshots or copy: credit scores, "UPI Verified", UTR verification, auto-mandate, "daily interest accruals", "Local SQLite encrypted", crypto/hash wording, SMS to borrowers. (Checked 2026-12-03, Sprint 9e: none in the listing or the policy pages; `privacy_parity_test.dart` guards the policy.)
+- [ ] Don't include the Stitch mock errors in screenshots or copy: credit scores, "UPI Verified", UTR verification, auto-mandate, "daily interest accruals", "Local SQLite encrypted", crypto/hash wording, SMS to borrowers. (Checked 2026-12-03, Sprint 9e: none in the listing or the policy pages; `privacy_parity_test.dart` guards the policy.) Rechecked 2026-12-08 (Sprint 11d, interest loans): the listing names interest per period only as something the lender records; no rate marketing, "get a loan", "credit" or other lending-offer wording. Financial features and Data safety answers are unchanged (interest is already declared under Other financial info).
 
 ## 5. Privacy policy and account-deletion web pages (you host; not deployed by us)
 

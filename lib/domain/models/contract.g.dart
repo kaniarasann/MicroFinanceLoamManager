@@ -16,6 +16,21 @@ _Contract _$ContractFromJson(Map<String, dynamic> json) => _Contract(
   status:
       $enumDecodeNullable(_$ContractStatusEnumMap, json['status']) ??
       ContractStatus.active,
+  kind:
+      $enumDecodeNullable(
+        _$ContractKindEnumMap,
+        json['kind'],
+        unknownValue: ContractKind.upfront,
+      ) ??
+      ContractKind.upfront,
+  interestRateBps: (json['interestRateBps'] as num?)?.toInt(),
+  repaymentStyle: $enumDecodeNullable(
+    _$RepaymentStyleEnumMap,
+    json['repaymentStyle'],
+  ),
+  principalPerPeriod: const NullableMoneyPaiseConverter().fromJson(
+    (json['principalPerPeriodPaise'] as num?)?.toInt(),
+  ),
   origin:
       $enumDecodeNullable(
         _$ContractOriginEnumMap,
@@ -45,6 +60,10 @@ _Contract _$ContractFromJson(Map<String, dynamic> json) => _Contract(
   frequency: $enumDecode(_$FrequencyEnumMap, json['frequency']),
   preferredWeekday: (json['preferredWeekday'] as num?)?.toInt(),
   preferredMonthDay: (json['preferredMonthDay'] as num?)?.toInt(),
+  scheduleMonthDays: (json['scheduleMonthDays'] as List<dynamic>?)
+      ?.map((e) => (e as num).toInt())
+      .toList(),
+  everyNWeeks: (json['everyNWeeks'] as num?)?.toInt(),
   installmentAmount: const MoneyPaiseConverter().fromJson(
     (json['installmentPaise'] as num).toInt(),
   ),
@@ -94,6 +113,12 @@ Map<String, dynamic> _$ContractToJson(_Contract instance) => <String, dynamic>{
   'loanNo': instance.loanNo,
   'purpose': instance.purpose,
   'status': _$ContractStatusEnumMap[instance.status]!,
+  'kind': ?contractKindToJson(instance.kind),
+  'interestRateBps': ?instance.interestRateBps,
+  'repaymentStyle': ?_$RepaymentStyleEnumMap[instance.repaymentStyle],
+  'principalPerPeriodPaise': ?const NullableMoneyPaiseConverter().toJson(
+    instance.principalPerPeriod,
+  ),
   'origin': _$ContractOriginEnumMap[instance.origin]!,
   'onboardedOn': const NullableCivilDateConverter().toJson(
     instance.onboardedOn,
@@ -113,6 +138,8 @@ Map<String, dynamic> _$ContractToJson(_Contract instance) => <String, dynamic>{
   'frequency': _$FrequencyEnumMap[instance.frequency]!,
   'preferredWeekday': instance.preferredWeekday,
   'preferredMonthDay': instance.preferredMonthDay,
+  'scheduleMonthDays': ?instance.scheduleMonthDays,
+  'everyNWeeks': ?instance.everyNWeeks,
   'installmentPaise': const MoneyPaiseConverter().toJson(
     instance.installmentAmount,
   ),
@@ -148,6 +175,16 @@ const _$ContractStatusEnumMap = {
   ContractStatus.cancelled: 'cancelled',
 };
 
+const _$ContractKindEnumMap = {
+  ContractKind.upfront: 'upfront',
+  ContractKind.interest: 'interest',
+};
+
+const _$RepaymentStyleEnumMap = {
+  RepaymentStyle.openEnded: 'openEnded',
+  RepaymentStyle.fixedPrincipal: 'fixedPrincipal',
+};
+
 const _$ContractOriginEnumMap = {
   ContractOrigin.standard: 'standard',
   ContractOrigin.onboarded: 'onboarded',
@@ -162,4 +199,6 @@ const _$FrequencyEnumMap = {
   Frequency.daily: 'daily',
   Frequency.weekly: 'weekly',
   Frequency.monthly: 'monthly',
+  Frequency.semiMonthly: 'semimonthly',
+  Frequency.custom: 'custom',
 };

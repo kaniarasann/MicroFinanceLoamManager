@@ -250,6 +250,8 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
             frequency: t.frequency,
             preferredWeekday: t.weekday,
             preferredMonthDay: t.monthDay,
+            scheduleMonthDays: t.monthDays,
+            everyNWeeks: t.everyNWeeks,
             disbursedOn: t.disbursedOn,
             firstDueDate: t.firstDueDate,
             // Only the selected mode: the spread OR the itemised rows.

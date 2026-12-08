@@ -19,9 +19,13 @@ import '../../../borrowers/application/borrower_providers.dart';
 import '../../../company/application/company_providers.dart';
 import '../../application/contract_draft.dart';
 import '../../application/contract_providers.dart';
+import '../../application/interest_loan_draft.dart';
 import '../../application/loan_number.dart';
 import '../../data/contract_repository.dart';
 import '../widgets/borrower_card.dart';
+import '../widgets/contract_kind_toggle.dart';
+import '../widgets/interest_schedule_fields.dart';
+import '../widgets/interest_terms_fields.dart';
 import '../widgets/loan_amount_fields.dart';
 import '../widgets/loan_kind_toggle.dart';
 import '../widgets/loan_schedule_fields.dart';
@@ -44,7 +48,8 @@ const String loanAttachmentsHelper =
     'when you are online.';
 
 /// `/contracts/new?borrowerId=`: create and disburse a loan (Stitch
-/// "4. Create New Loan Contract"). Owner only; collectors are sent away.
+/// "4. Create New Loan Contract", and "11a. New loan — Interest per
+/// period" for interest loans). Owner only; collectors are sent away.
 class CreateContractScreen extends ConsumerStatefulWidget {
   const CreateContractScreen({this.borrowerId, super.key});
 
@@ -62,6 +67,7 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
   final TextEditingController _notes = TextEditingController();
 
   String? _purpose;
+  ContractKind _kind = ContractKind.upfront;
   bool _submitted = false;
   bool _busy = false;
   bool _leaving = false;
@@ -108,26 +114,64 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
     });
   }
 
-  Future<void> _submit(ContractDraft draft, Borrower? borrower) async {
+  Future<LedgerWriteResult> _createInterest(
+    Borrower borrower,
+    InterestLoanDraft d,
+  ) {
+    final anchors = d.anchors;
+    return ref
+        .read(contractActionsProvider)
+        .createInterestLoan(
+          borrower: borrower,
+          sanctioned: d.sanctioned!,
+          interestRateBps: d.interestRateBps!,
+          repaymentStyle: d.repaymentStyle,
+          frequency: d.frequency,
+          firstDueDate: d.firstDueDate,
+          disbursedOn: d.disbursedOn,
+          feeMode: d.feeMode,
+          feeInput: d.feeInput ?? 0,
+          principalPerPeriod: d.isFixed ? d.principalPerPeriod : null,
+          preferredWeekday: anchors.weekday,
+          preferredMonthDay: anchors.monthDay,
+          scheduleMonthDays: anchors.monthDays,
+          everyNWeeks: anchors.everyNWeeks,
+          guarantor: _guarantor.text,
+          notes: _notes.text,
+          purpose: _purpose,
+          attachments: _files,
+        );
+  }
+
+  Future<void> _submit(
+    ContractDraft draft,
+    InterestLoanDraft interest,
+    Borrower? borrower,
+  ) async {
     setState(() {
       _submitted = true;
       _error = null;
     });
-    if (borrower == null || draft.errors.isNotEmpty) return;
+    final isInterest = _kind == ContractKind.interest;
+    final invalid = isInterest ? !interest.isValid : draft.errors.isNotEmpty;
+    if (borrower == null || invalid) return;
     setState(() => _busy = true);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final router = GoRouter.of(context);
+    final net = isInterest ? interest.netDisbursed : draft.netDisbursed;
     try {
-      final r = await ref
-          .read(contractActionsProvider)
-          .create(
-            borrower: borrower,
-            draft: draft,
-            guarantor: _guarantor.text,
-            notes: _notes.text,
-            purpose: _purpose,
-            attachments: _files,
-          );
+      final r = isInterest
+          ? await _createInterest(borrower, interest)
+          : await ref
+                .read(contractActionsProvider)
+                .create(
+                  borrower: borrower,
+                  draft: draft,
+                  guarantor: _guarantor.text,
+                  notes: _notes.text,
+                  purpose: _purpose,
+                  attachments: _files,
+                );
       // Saved with the contract: nothing left to discard.
       _files = const <PreparedAttachment>[];
       messenger?.showSnackBar(
@@ -135,7 +179,7 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
           content: Text(
             r.outcome == WriteOutcome.queued
                 ? 'Saved · will sync'
-                : 'Loan created · ${formatInr(draft.netDisbursed)} disbursed',
+                : 'Loan created · ${formatInr(net)} disbursed',
           ),
         ),
       );
@@ -163,6 +207,8 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
     ref.watch(nextLoanNoPreviewBaseProvider);
     final today = ref.watch(todayProvider);
     final draft = _terms.draft(today);
+    final interest = _terms.interestDraft(today);
+    final isInterest = _kind == ContractKind.interest;
     final id = _borrowerId;
     final borrower = id == null ? null : ref.watch(borrowerProvider(id)).value;
     final margin = WindowSize.of(context).margin;
@@ -191,6 +237,11 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
+                ContractKindToggle(
+                  selected: _kind,
+                  onChanged: (ContractKind k) => setState(() => _kind = k),
+                ),
+                const SizedBox(height: AppSpacing.md),
                 BorrowerCard(
                   borrower: borrower,
                   loading: id != null && borrower == null,
@@ -200,25 +251,40 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
                   onPicked: (String picked) =>
                       setState(() => _borrowerId = picked),
                 ),
-                _step('Step 1', 'Sanctioned principal'),
-                LoanAmountFields(
-                  terms: _terms,
-                  draft: draft,
-                  showAllErrors: _submitted,
-                ),
-                const SizedBox(height: AppSpacing.md),
-                LoanSummaryCard(
-                  sanctioned: draft.sanctioned ?? Money.zero,
-                  upfront: draft.upfront,
-                  net: draft.netDisbursed,
-                ),
-                _step('Step 2', 'Recovery schedule'),
-                LoanScheduleFields(
-                  terms: _terms,
-                  draft: draft,
-                  today: today,
-                  showAllErrors: _submitted,
-                ),
+                if (isInterest) ...<Widget>[
+                  _step('Step 1', 'Principal & interest'),
+                  InterestTermsFields(
+                    terms: _terms,
+                    draft: interest,
+                    showAllErrors: _submitted,
+                  ),
+                  _step('Step 2', 'Repayment schedule'),
+                  InterestScheduleFields(
+                    terms: _terms,
+                    draft: interest,
+                    today: today,
+                  ),
+                ] else ...<Widget>[
+                  _step('Step 1', 'Sanctioned principal'),
+                  LoanAmountFields(
+                    terms: _terms,
+                    draft: draft,
+                    showAllErrors: _submitted,
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  LoanSummaryCard(
+                    sanctioned: draft.sanctioned ?? Money.zero,
+                    upfront: draft.upfront,
+                    net: draft.netDisbursed,
+                  ),
+                  _step('Step 2', 'Recovery schedule'),
+                  LoanScheduleFields(
+                    terms: _terms,
+                    draft: draft,
+                    today: today,
+                    showAllErrors: _submitted,
+                  ),
+                ],
                 _step('Optional', 'Agreement & security'),
                 TextField(
                   key: const ValueKey<String>('guarantor_field'),
@@ -274,7 +340,7 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
           ),
         ),
       ),
-      bottomNavigationBar: _footer(draft, borrower),
+      bottomNavigationBar: _footer(draft, interest, borrower),
     );
   }
 
@@ -293,12 +359,24 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
     ),
   );
 
-  Widget _footer(ContractDraft draft, Borrower? borrower) {
-    final cycles = draft.cycles;
-    final inst = draft.installmentAmount;
-    final outflow =
-        'Outflow ${formatInr(draft.netDisbursed)}'
-        '${cycles != null && inst != null ? ' · $cycles × ${formatInr(inst)}' : ''}';
+  Widget _footer(
+    ContractDraft draft,
+    InterestLoanDraft interest,
+    Borrower? borrower,
+  ) {
+    final String outflow;
+    if (_kind == ContractKind.interest) {
+      final first = interest.isValid ? interest.preview(count: 1) : null;
+      outflow =
+          'Outflow ${formatInr(interest.netDisbursed)}'
+          '${first == null || first.isEmpty ? '' : ' · first due ${formatInr(first.first.total)}'}';
+    } else {
+      final cycles = draft.cycles;
+      final inst = draft.installmentAmount;
+      outflow =
+          'Outflow ${formatInr(draft.netDisbursed)}'
+          '${cycles != null && inst != null ? ' · $cycles × ${formatInr(inst)}' : ''}';
+    }
     return DecoratedBox(
       decoration: const BoxDecoration(
         color: AppColors.surface,
@@ -332,7 +410,7 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
                 key: const ValueKey<String>('create_contract_submit'),
                 onPressed: _busy
                     ? null
-                    : () => unawaited(_submit(draft, borrower)),
+                    : () => unawaited(_submit(draft, interest, borrower)),
                 child: _busy
                     ? const SizedBox.square(
                         dimension: AppSizes.iconSm,

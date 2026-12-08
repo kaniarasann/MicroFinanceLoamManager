@@ -54,6 +54,17 @@ Project "Micro-Finance Loan Manager UI", design system "Nordic Ledger". Fonts: P
 7. **Contract Installment Schedule** — header tiles Sanctioned / Disbursed / Upfront Fee, principal-cleared bar, overdue banner; chips All/Missed/Upcoming/Paid; timeline cards: paid (mode, cleared date, ref), overdue (terracotta rail, "Overdue by N days", Collect + Reschedule), upcoming, planned, maturity.
 8. **Overdue Tracker** — Total Overdue card (n loans, highest delay), risk % card; chips All / Critical >3d / Recent 1–3d; cards with "N days late", scheduled date, phone, overdue ₹, Call / WhatsApp / Record.
 
+Interest loans (added 2026-12-08, Sprint 11d; details in the 2026-12-03 (b) Technical Design addendum, §2):
+
+| Screen | Stitch screen ID |
+|---|---|
+| 11a. New loan — Interest per period | `2d9cc47a8f944016843c342887799316` |
+| 11b. Record payment — Interest loan | `46e617bffeed4b999d03329d9f1fe6da` |
+| 11c. Interest loan detail | `dff0d78e12a54b659d5b52cf6b82485f` |
+| 11d. Owner actions — overdue interest | `27b273c7069d4f4ea2783ad6a1d9e3f8` |
+| 11e. Change interest rate | `005e2b31858c4c71800e784d44fd109f` |
+| 11f. Dashboard — Interest earned | `186c22c3f1ad4949b8ab4a82b0b16dbd` |
+
 ### Addendum 2026-12-02: Contact picker, attachments and borrower location (Feasibility)
 
 **Approach Assessed:** Pick a borrower's phone number from the contact book, attach images and PDFs to transactions, and record the borrower's geo-location.
@@ -85,6 +96,43 @@ Project "Micro-Finance Loan Manager UI", design system "Nordic Ledger". Fonts: P
 - **Masked-Aadhaar hint:** adopted.
 - **Contacts:** the Android system contact picker, which needs no READ_CONTACTS permission, with manual entry still available.
 - **Location:** a GPS capture button that works offline and stores the accuracy, plus a Directions link that opens Google Maps. There is no in-app map and no Maps API key.
+
+### Addendum 2026-12-03 (b): Interest loans, interest per period on a reducing balance (Feasibility)
+
+**Approach Assessed:** add a loan type where a % rate is charged per chosen period on the outstanding principal. It also adds semi-monthly and custom frequencies, negotiated rate changes and foreclosure. The new screens are to be designed in Stitch.
+
+**Completeness Check:** the user confirmed each of these.
+- **Repayment style:** both styles, chosen per loan:
+  - **open-ended:** at least the period's interest is due, extra reduces principal, there is no maturity, and the loan closes when principal reaches ₹0;
+  - **fixed principal + interest:** a set principal part per period plus interest on the balance.
+- **Missed or short interest:** case by case. By default it stays as overdue interest, never interest-on-interest. Per period, the owner may keep it overdue, **waive** it (with a reason), **add it to principal**, or **defer it to closing**.
+- **Foreclosure:** settles principal, all unpaid interest and the **full** current-period interest. The owner can still waive part.
+- **Upfront:** an optional processing fee (flat ₹ or %) can be deducted at disbursal. Periodic interest is charged on the full principal.
+- **Permissions:** owners only may change the rate or apply waive, capitalise or defer actions.
+- **Also in scope:** rate change on negotiation, onboarding existing interest loans, an interest vs principal split in reports, and rollover/top-up.
+- Nothing else to add.
+
+**Concerns Raised:**
+- The current engine (`lib/domain/ledger/*`, about 3,000 lines) is schedule-based with upfront interest only. Fixed installments and oldest-first allocation can't express interest on a reducing balance. `Frequency` is limited to daily, weekly and monthly.
+- **The scope is large.**
+- With offline collectors, a split stored on each payment goes wrong when a back-dated payment syncs later.
+- Interest rounding and the meaning of "semi-monthly" were undefined.
+
+**Alternatives Proposed:**
+- A separate, pure-Dart period-replay engine (`interest_projection`) behind a contract `kind` discriminator, leaving the existing engine untouched.
+- Delivery in two phases.
+- The interest/principal split always derived from a deterministic replay, never stored.
+- Rounding to the nearest rupee per period.
+- Semi-monthly defined as two fixed dates a month.
+
+**Outcome:** all of these were accepted.
+- **Phase 1:**
+  - interest loans in both styles;
+  - semi-monthly and custom frequencies (every N weeks on a weekday) for **both** loan types;
+  - payment allocation, overdue, the missed-interest actions, rate change and foreclosure;
+  - the interest vs principal split in reports, the dashboard and receipts;
+  - Stitch designs.
+- **Phase 2 (a later run):** onboarding existing interest loans, and rollover/top-up.
 
 ---
 
@@ -863,6 +911,179 @@ In landscape, the app leaves a blank strip beside the camera notch or punch-hole
 - [ ] Portrait behaviour is unchanged, and so are the status and navigation bar colours.
 2. **Upload connection:** any connection, including mobile data. Accepted as recommended.
 3. **Borrower document visibility:** all company members. Accepted as recommended.
+
+### Addendum 2026-12-03 (b): Interest loans, Phase 1
+
+**Knowledge Sources Consulted:**
+- `CLAUDE.md` and project memory (`nordic-ledger-project`, `firestore-batch-ordering`).
+- `docs/kani/knowledge/KNOWLEDGE_BASE.md`: one entry, the 2026-12-02 attachments run. Nothing on interest.
+- `README.md`: the Flutter template, nothing relevant.
+- `docs/play-publishing-checklist.md`: §4 positioning, "bookkeeping only; does not lend or move money".
+- This living doc: Section 0, including addendum (b); Section 1's base requirements on upfront interest, auto-extension and waiver; the 2026-11-30 Reports addendum.
+- `lib/domain/models/enums.dart`: `Frequency { daily, weekly, monthly }`, `TxType` including the owner waiver.
+- `lib/domain/models/contract.dart`: the fields `sanctioned`, `upfront*`, `netDisbursed`, `installmentAmount`, `baseInstallmentCount`, `firstDueDate`, `totalPaid`, `totalWaived`.
+- `lib/domain/ledger/` (schedule_generator, contract_projection, portfolio_metrics, overdue_tracker, rollover_calculator, row_settlement, upfront).
+- The payments receipt panel.
+
+**Request Summary:** lenders commonly charge interest per period on whatever principal is still outstanding, for example 2% a week. Each payment covers that period's interest first, and anything extra brings the principal down, so next period's interest is lower. Today the app only supports interest taken upfront with fixed installments. This feature adds **interest loans**, two more ways to set the collection days, and the everyday negotiations around them: rate cuts, forgiving or rolling over a missed period's interest, and closing a loan early.
+
+**Stakeholder Impact:**
+- **Owners** can lend on per-period interest and see interest earned separately from principal recovered. They can negotiate rate cuts and missed interest, with an audit trail.
+- **Collectors** record payments as today. The app tells them exactly how much is interest due now, how much is overdue, and how much clears principal. They cannot change rates or forgive interest.
+- **Borrowers** (indirectly) get receipts that show the split and the new outstanding principal.
+- **Existing upfront-interest loans** gain the semi-monthly and custom frequencies. Nothing else about them changes, and existing loans and reports must produce identical figures.
+- **Data and ops:** new contract fields, new immutable owner-action records (rate change, waive, capitalise, defer), a Firestore rules change and deploy, and a new pure-Dart engine with full branch coverage.
+- **Play and legal:** the listing must stay "bookkeeping only". The app records interest the lender charges; it does not offer credit.
+
+**Worked example (the reference test case):** ₹10,000, open-ended, 2% weekly, first due Mon 7 Dec.
+| Week | Opening principal | Interest due | Paid | Applied to interest / principal | Closing principal |
+|---|---|---|---|---|---|
+| 1 (7 Dec) | ₹10,000 | ₹200 | ₹200 | 200 / 0 | ₹10,000 |
+| 2 (14 Dec) | ₹10,000 | ₹200 | ₹400 | 200 / 200 | ₹9,800 |
+| 3 (21 Dec) | ₹9,800 | ₹196 | ₹0 (missed) | n/a, ₹196 overdue | ₹9,800 |
+| 4 (28 Dec) | ₹9,800 | ₹196 | ₹500 | 196 overdue + 196 current / 108 | ₹9,692 |
+
+**Acceptance Criteria:**
+
+*Creating an interest loan*
+- [ ] The New loan screen offers a choice of loan type: **Upfront interest** (today's) or **Interest per period** (new). Today's flow is unchanged when Upfront is chosen.
+- [ ] An interest loan captures:
+  - the principal;
+  - the **rate per period** (%, two decimals, greater than 0 and at most 50);
+  - the frequency;
+  - the repayment style;
+  - an optional **processing fee** (flat ₹ or %, deducted at disbursal, so net cash = principal − fee);
+  - the first due date;
+  - guarantor, notes and attachments, as today.
+- [ ] **Open-ended:** each period's due is the interest only. The screen shows "₹200 interest due every week · principal repaid any time".
+- [ ] **Fixed principal + interest:** the owner enters a principal part per period (or a number of periods). Each period's due is the principal part plus interest on the opening principal. A preview lists the first periods and the projected last due date. The last period clears any remainder.
+- [ ] Before saving, a preview shows the rate per period, the first 3 periods (date, interest, principal part, total due) and the processing fee, all with tabular figures.
+- [ ] The loan saves offline in one batch, like today's create, and writes one `loanCreated` activity entry showing the kind and rate. Loan numbers continue the company sequence.
+
+*Frequencies (both loan types)*
+- [ ] **Semi-monthly:** the owner picks two fixed day-of-month dates (default the 1st and 16th). A day missing from a month, such as the 30th or 31st, falls on that month's last day.
+- [ ] **Custom:** every **N weeks** (N from 1 to 8) on a chosen weekday. Example: every 2 weeks on Monday.
+- [ ] Daily, weekly and monthly behave as today for upfront loans. For interest loans, the rate applies per that period.
+- [ ] Upfront loans can use semi-monthly and custom, with the schedule preview, calendar, notifications and overdue all correct.
+
+*Interest and payment allocation (interest loans)*
+- [ ] Interest for each period = rate × principal outstanding at the start of that period, **rounded to the nearest rupee** (half rounds up). It is charged in full on the period's due date.
+- [ ] Each payment is applied in this order:
+  1. overdue interest, oldest first;
+  2. current-period interest;
+  3. (fixed style) the period's principal part, then any overdue principal parts;
+  4. remaining principal.
+
+  Principal never goes below ₹0. An amount above the payoff is refused with the payoff figure shown.
+- [ ] A principal reduction applies to the **next** period's interest. The reference table above must reproduce exactly.
+- [ ] The interest/principal split is **always recalculated** from the full history: payments ordered by paid-on date, then recorded time. A back-dated payment synced late by another device re-splits correctly. Nothing about the split is stored on the payment.
+- [ ] A payment reversal (existing owner action) removes the payment from the replay, and every later period recalculates.
+- [ ] The Record Payment sheet for an interest loan shows:
+  - the interest due now (overdue plus current);
+  - the principal outstanding;
+  - quick chips: **Interest only ₹X**, **Interest + ₹Y principal** (fixed style), and **Close loan ₹Z** (foreclosure).
+
+  After entry, it shows the split: "₹200 interest · ₹200 principal · principal after ₹9,800".
+- [ ] The receipt text includes the split and the new principal: "Received ₹400 (₹200 interest, ₹200 principal). Principal outstanding ₹9,800."
+
+*Overdue and missed interest*
+- [ ] Interest not fully paid by its due date becomes **overdue interest**: an Overdue status, days late counted from the oldest unpaid period, and shown in the Overdue tracker, Calendar and Dashboard.
+- [ ] Overdue interest **never earns interest** unless the owner capitalises it.
+- [ ] On an overdue period the owner (only) can choose one of these, each with an optional note (a reason is required for waive):
+  - **Waive:** that period's unpaid interest becomes ₹0 and is recorded as an interest waiver;
+  - **Add to principal:** the unpaid interest is added to principal from the next period, and future interest is charged on it;
+  - **Defer to closing:** it stays owed but stops counting as overdue, and is due with the final payoff;
+  - **Keep overdue:** the default; nothing is recorded.
+- [ ] Each action is an **immutable record** written in one batch with exactly one activity entry. A mistaken action is corrected with a new reversal record, never an edit or delete.
+- [ ] Collectors cannot see these actions, and the rules deny them.
+
+*Rate change on negotiation*
+- [ ] The owner can change the rate (for example 2% → 1.5%) effective from a chosen **future period start**, by default the next period. Past and current periods keep their rate.
+- [ ] The loan screen shows a rate history (date, old → new, who, note). The change is an immutable record plus one activity entry with before → after. Collectors cannot change rates (UI and rules).
+
+*Foreclosure*
+- [ ] **Close loan** (any member records the payment; it is a payment) shows the payoff = principal outstanding + all unpaid and deferred interest + the **full current-period interest**, where the current period is the one containing today.
+- [ ] Paying the payoff closes the loan.
+- [ ] The owner can settle for less using the existing early-closure waiver: the shortfall is recorded as a waiver, split into interest waived and principal waived.
+
+*Loan screens, dashboard and reports*
+- [ ] The interest-loan detail shows:
+  - principal outstanding and the rate;
+  - next due (date and amount) and overdue interest;
+  - interest collected to date and principal repaid to date;
+  - a period timeline in the style of the existing installment timeline (opening principal, interest, paid, split, status: Paid, Partial, Overdue, Waived, Capitalised, Deferred, Upcoming);
+  - the rate history and owner actions.
+- [ ] The **dashboard** KPIs include interest loans:
+  - **Net disbursed** = principal − fee;
+  - **Receivable** = principal outstanding + interest due to date (unpaid, not waived); future interest is not counted;
+  - **Collected** = cash in;
+  - **Overdue** = overdue interest, plus overdue principal parts for fixed style.
+
+  A new **"Interest earned"** line shows the period's collected interest, split from principal.
+- [ ] **Reports (PDF/Excel)** add interest collected and principal collected columns and totals, by mode and itemised. Interest waived and capitalised get their own lines. Upfront-loan totals are unchanged, and the PDF == Excel == preview parity tests still pass.
+- [ ] The **Activity** feed shows the new types: rate changed, interest waived, interest capitalised, interest deferred.
+
+*Quality bar (CLAUDE.md)*
+- [ ] Money is int paise in storage. The engine computes in paise and rounds interest to whole rupees per period.
+- [ ] Civil dates are IST. "Today" comes only from the injectable clock.
+- [ ] The new engine has **100% branch coverage**, including:
+  - the reference table;
+  - missed periods, reversals, rate changes mid-loan, capitalise, waive and defer;
+  - semi-monthly month-end handling;
+  - custom N-week steps;
+  - a 366-day daily loan;
+  - late back-dated payments.
+- [ ] Rules tests cover every new field and record × role (owner, collector, non-member).
+- [ ] Widget tests run at compact and expanded widths and at 1.3× text.
+- [ ] Every status pairs colour with a label or icon.
+- [ ] **Stitch:** the new and changed screens (loan type choice and interest form, Record Payment for interest, interest loan detail and timeline, owner action sheet, rate change dialog, dashboard interest line) are designed in Stitch project `7509627548686012595` (design system "Nordic Ledger") before UI work, and the UI follows them.
+- [ ] Existing upfront loans: every existing test still passes, and figures are unchanged.
+
+**Scope:**
+
+In scope (Phase 1):
+- interest loans (open-ended and fixed principal + interest), with an optional processing fee;
+- semi-monthly and custom (every N weeks on a weekday) frequencies for both loan types;
+- the replay engine and payment allocation;
+- overdue, and the waive, capitalise and defer actions;
+- rate changes and foreclosure;
+- the receipt split;
+- the dashboard, calendar, overdue tracker, notifications and reports integration;
+- rules and tests;
+- Stitch designs.
+
+Out of scope:
+- **Phase 2:** onboarding existing interest loans; rollover and top-up of interest loans.
+- Interest-on-interest (compounding) except through the explicit "Add to principal" action.
+- Day-count or pro-rata interest within a period (always full-period).
+- Penalty or late fees.
+- Converting an existing loan between types.
+- APR or regulatory disclosures.
+- Borrower-facing statements beyond the receipt text.
+
+**Risks & Dependencies:**
+- **A new engine on money-critical paths.** Must be pure Dart, deterministic and fully covered. A bug here misstates what borrowers owe.
+- **Replay ordering.** Payments with the same paid-on date are ordered by recorded time, then id. Two devices offline can produce different interim splits until sync, which is expected and converges after sync.
+- **Firestore rules:** new contract fields (kind, rate, style, fee, frequency config) and the immutable owner-action records need rules and tests. The deploy must come **before** the build, as in earlier sprints, and the cross-service Storage IAM fix is unaffected.
+- **Performance:** a daily open-ended loan replays one period per day (≤ 366 a year). This is fine on-device, but the dashboard replays every active loan, so it must be benchmarked (target < 50 ms for 200 loans).
+- **Stitch dependency:** the MCP is available, but designs must exist before UI tasks start.
+- **Wording:** keep the Play positioning as bookkeeping only, with no "we lend" copy. The privacy policy is unaffected (no new data types).
+
+**Open questions for the user (with recommendations):**
+1. **Due date of a period's interest:** charge it **on the period's due date** (recommended; matches "each week he should pay ₹200"), or accrue it from disbursal to the first due date?
+   - With a first due 3 days after disbursal, the first period is still a full period's interest.
+   - **Recommendation:** full interest on each due date, the first included.
+2. **Fixed principal + interest, how is the principal part entered?**
+   - **Recommendation:** the owner types the principal per period (for example ₹1,000), and the app shows the number of periods and the last date.
+   - The alternative is to type the number of periods and let the app divide.
+3. **Paying more than the payoff:** refuse it (recommended), or record the excess as "excess / credit" as the app does today for upfront loans?
+4. **Dashboard "Receivable" for interest loans:** principal plus interest due **to date** (recommended), or include the interest projected to the next due date?
+
+**User answers (final, Gate 1 approved 2026-12-03):**
+1. **Interest due date:** full interest on each due date, the first included. Accepted as recommended.
+2. **Fixed style:** the owner enters the principal per period, and the app shows the period count and the last date. Accepted.
+3. **Overpayment above payoff:** refused, with the payoff figure shown. Accepted.
+4. **Receivable:** principal + interest due to date. Accepted.
 
 ---
 
@@ -2197,6 +2418,194 @@ Activity: new types and their payload:
 | 41 | **Emulator findings (2026-12-03):**<br>- **F2:** `LocationService`: declining the Play-services Location Accuracy dialog must not map to `servicesOff` when device location is on. Use `Geolocator.isLocationServiceEnabled()` to tell them apart, and fall back to `forceLocationManager: true` / a GPS-only fix, or show "Couldn't get a precise fix. Try again." instead of "Turn on location".<br>- **F3:** the Activity detail route/pane has no horizontal page margin on compact (content at x = 0); restore the standard compact margin (`AppSpacing.md`) without breaking the expanded 40/60 pane or the landscape-cutout insets (Task 40).<br>- **F4:** the Settings sync card counts outbox items (`pendingUploadCountProvider`): "n files waiting to upload" (and failed count) instead of "All changes synced" while files are queued.<br>- **F5:** on outbox start (app start / sign-in), entries in the `failed` state get one automatic retry (reset the denial count), so a fixed server-side problem recovers without a manual tap; still no infinite loop.<br>Tests for each. | `kani-orchestrator:role-ui-team` | none |
 | 42 | **Attachments while creating a loan (user request 2026-12-03):** an Attachments field (same `PendingAttachmentsField` / picker sheet as Record Payment, max 10) on the New loan screen and the Existing loan (onboarding) screen. Files are saved as `parentKind: contract` attachments in the **same commit** as the contract (rules allow `existsAfter(contract)`), and `loanCreated` / `loanOnboarded` activity gets `meta.attachments: n` (no separate `attachmentAdded`). Respect the batch budgets: daily-loan create ≤ 450 ops with 10 attachments, and the onboarding batch-1 budget (reserve the ops or put attachment docs in the primary chunk; prove with tests). Files go through `commitWithAttachments` / the outbox; cancelling the screen discards prepared files. Rollover is out of scope. Tests: create with 2 attachments → contract + installments + 2 attachment docs + 1 activity with `meta.attachments: 2`; onboarding with attachments within budget; rules replay of the exact maps. | `kani-orchestrator:role-ui-team` | none |
 
+
+### Addendum 2026-12-03 (b): Interest loans, Phase 1 (Technical Design)
+
+**Tech Stack Detected:**
+- Flutter 3.41.9 / Dart 3.11.5 on Android.
+- Riverpod 3 (code-gen), freezed 3, go_router 17.
+- `cloud_firestore` 7.1 offline (`WriteBatch`, `ChunkedBatch`), with rules tests in vitest + `@firebase/rules-unit-testing`.
+- The pure-Dart ledger engine in `lib/domain/ledger/` (about 3,000 lines, 100% branch coverage).
+- Stitch MCP for designs (project `7509627548686012595`).
+
+**Architecture Decision:**
+
+*1. A second engine behind a `kind` discriminator. The existing engine is not touched.*
+- `Contract.kind`: `upfront` (default; absent in existing docs means upfront) or `interest`.
+- `projectContract` stays exactly as it is for upfront loans.
+- New `lib/domain/ledger/interest_projection.dart`:
+  - `InterestProjection projectInterestLoan({contract, transactions, events, today})`;
+  - `ContractProjection toContractProjection(InterestProjection)`: an **adapter**, so the dashboard, calendar, overdue tracker, notifications and borrower summary keep consuming `ContractProjection` unchanged.
+- A single router `projectAny(contract, installments, transactions, events, today)` in `ledger.dart` picks the engine by `kind`. All 4 call sites switch to it:
+  - `ledger_providers.dart:98`;
+  - `contract_providers.dart:161`;
+  - `onboarding_draft.dart:170` (upfront only, unchanged);
+  - `rollover_repository.dart:129` (upfront only in Phase 1, guarded).
+
+*2. Periods. Generated for both loan types by `schedule_generator.dart`:*
+- `Frequency` += `semiMonthly`, `custom`. Values are serialised lowercase: `semimonthly`, `custom`.
+- `SchedulePrefs` += `monthDays` (exactly 2, each 1–31, distinct, sorted) and `everyNWeeks` (1–8).
+- `nextDueDate`:
+  - **semiMonthly:** the next date after `after` whose day is one of `monthDays`. Each day is clamped to the month length, so 31 becomes 30 or 28/29. If clamping makes both days land on the same date, they collapse into a single due date.
+  - **custom:** the first due date is on `prefs.weekday`, then each step adds `7 × everyNWeeks` days.
+- Upfront loans use these through the existing `generateSchedule`, so installment docs work as today.
+
+*3. Interest replay. Deterministic and pure. Money in paise; interest rounded to whole rupees.*
+- Periods `k = 1..`: due dates `d_k` from the schedule generator, starting at `firstDueOnOrAfter(firstDueDate)`. Period k covers `(d_{k-1}, d_k]`, with `d_0 = disbursedOn`.
+- **Opening principal** `P_k` = principal after every timeline item dated `≤ d_{k-1}` (for k = 1, items dated `≤ disbursedOn`, so the sanctioned amount).
+- **Interest** `I_k = roundHalfUpToRupee(rateBps(k) × P_k / 10000)`. It is due in full on `d_k` (Gate 1 answer 1).
+- `rateBps(k)` = the latest `rateChange` event (not reversed) with `effectiveFrom ≤ d_k`; otherwise `contract.interestRateBps`.
+- **Fixed style:** principal part `Q_k = min(principalPerPeriod, P_k − principal parts already scheduled and unpaid)`. The last period takes the remainder.
+- **Timeline:** one merged, sorted list, ordered by `(date, clientRecordedAt, id)`:
+  - transactions: `payment`, `reversal`, `waiver`, and `disbursement` (ignored for allocation), each at `paidOn`;
+  - events from the new `contractEvents` collection, each at its action date (the IST date of `clientRecordedAt`).
+- **Allocation of a payment of A on date t** (current period c = the first k with `d_k ≥ t`):
+  1. overdue interest (periods with `d_k < t`, not waived or deferred), oldest first;
+  2. `I_c`;
+  3. fixed style: overdue principal parts oldest first, then `Q_c`;
+  4. remaining principal;
+  5. deferred interest, only once principal is 0.
+
+  Anything left after step 5 becomes `excess` (a flag, as today; the write path refuses it, so it only happens with concurrent offline payments).
+- **Reversal:** removes the reversed payment from the timeline, and the replay recomputes everything after it.
+- **Waiver tx** (owner early closure): allocated like a payment but flagged non-cash. The split is reported as `interestWaived` / `principalWaived`.
+- **Events:**
+  - `interestWaive{periodDueDate}`: the unpaid interest of that period becomes 0 from the action date. Paid parts stay paid.
+  - `interestCapitalise{periodDueDate}`: unpaid interest of that period moves into principal on the action date, so it affects the opening principal of periods starting after that date.
+  - `interestDefer{periodDueDate}`: that period's unpaid interest is excluded from overdue and from allocation steps 1–2, and becomes payable only at step 5 or at payoff.
+  - `rateChange{effectiveFrom, rateBpsBefore, rateBpsAfter}`: applies to periods with `d_k ≥ effectiveFrom`.
+  - `eventReversal{reversesEventId}`: removes that event.
+
+  All events are immutable. A second action on the same period is invalid in the UI; the engine applies the first non-reversed one and ignores later duplicates.
+- **Period generation horizon:** continues until `max(today, last timeline date)` plus the next upcoming period. It stops at **closure**: principal 0, no unpaid or deferred interest, and no unpaid principal part. The closing date is the date of the item that cleared it.
+- **Status per period:** `paid`, `partial`, `overdue` (`d_k < today` and unpaid > 0), `upcoming`, `waived`, `capitalised`, `deferred`. `daysOverdue` counts from the oldest overdue period.
+- **Payoff on date t:** principal + unpaid interest of all periods with `d_k ≤ d_c`, including the full `I_c` for the current period (Gate 1 answer and foreclosure AC) + deferred interest + (fixed style) unpaid principal parts, which are already part of principal.
+- **`InterestProjection` exposes:**
+  - `periods` (date, opening, rateBps, interest, principalPart, paidInterest, paidPrincipal, status, daysOverdue, eventLabels);
+  - `principalOutstanding`, `interestDueToDate` (unpaid, not waived; includes deferred), `overdueInterest`, `overduePrincipalParts`;
+  - `interestCollected`, `principalCollected`, `interestWaived`, `principalWaived`, `interestCapitalised`;
+  - `nextDue` (date + amount);
+  - `payoff(t)`;
+  - `previewAllocation(amount, t)` → `{interest, principal, deferred, principalAfter, refusedOver}`, used by the Record Payment sheet;
+  - `rateHistory`;
+  - `excess`;
+  - `isClosedBy(t)`.
+- **Adapter to `ContractProjection`:**
+
+  | Field | Value |
+  |---|---|
+  | `rows` | one `ProjectedRow` per period: `installmentId: null`, `kind: null`, `isExtension: false`, `due = I_k + Q_k`, `paid` = allocated, status mapped (waived/capitalised → paid with 0 due; deferred → upcoming) |
+  | `outstanding` | `principalOutstanding + interestDueToDate` (Gate 1 answer 4) |
+  | `overdueAmount` | `overdueInterest + overduePrincipalParts` |
+  | `totalPaid` | cash collected |
+  | `clearedBps` | principal repaid / sanctioned |
+  | `maturityDate` | open-ended: next due; fixed: projected last period |
+
+  UI must not offer **Reschedule** on interest-loan rows (`installmentId == null`); the calendar and overdue Reschedule button is hidden for `kind == interest`.
+- **Performance:** the projection is memoised per contract exactly as `ledger_providers` does today, keyed on contract + transactions + events + today. Benchmark test: 200 interest loans × 1 year daily under 50 ms in the Dart VM.
+
+*4. Portfolio metrics.*
+- The `portfolio_metrics.dart` "excess" detector (line 794: `totalPaid + totalWaived − sanctioned`) **skips interest loans**, which legitimately collect more than sanctioned, and uses `InterestProjection.excess` instead.
+- New `PortfolioMetrics.interestEarned` (Σ `interestCollected` in the window) and `principalRecovered`.
+
+*5. Writes (all `WriteBatch`, offline, one activity doc per user action).*
+- **Create interest loan:** one batch: the contract doc (kind `interest`, no installment docs), the disbursement tx, the `loanCreated` activity (meta: `kind`, `rateBps`, `style`), and any attachments (Task 42 path).
+  - `upfront*` fields hold the processing fee: `netDisbursed = sanctioned − fee`.
+  - `installmentPaise` = the first period's due (I_1 + Q_1); `baseInstallmentCount` = the fixed-style period count, or 0 for open-ended. Both are informational only.
+- **Record payment:** the existing `RecordPaymentCommand`. For `kind == interest` the repository validates `amount ≤ payoff(paidOn)` (refuses otherwise with the payoff figure) and closes the contract when `previewAllocation` reports closure. The activity entry gets `meta.interest` / `meta.principal` (an informational snapshot; reports use the replay).
+- **Owner actions:** new `ContractEventRepository`:
+  - `changeRate`, `waiveInterest`, `capitaliseInterest`, `deferInterest`, `reverseEvent`;
+  - each is one batch: the event doc plus one activity (`interestRateChanged`, `interestWaived`, `interestCapitalised`, `interestDeferred`; a reversal writes the matching type with `meta.reversal: true`);
+  - owner only, in the repository and the rules.
+- **Foreclosure:** the Close loan chip pays `payoff(today)`. Settling for less uses the existing owner `waiver` tx; the replay splits it.
+- **Ledger providers** load `contractEvents` for the active company with the same listener pattern as transactions (one query, `where contractId in active set` in chunks of 30, or a whole-collection listener; small collection).
+
+**Component Breakdown:**
+
+| Component | Responsibility | Owner (skill) | Depends On |
+|-----------|---------------|-------|------------|
+| Stitch designs | 6 screens in project `7509627548686012595`, built from existing screens: loan-type choice + interest form (from `f36436582a…`), interest Record Payment (from `5988bcf9…`), interest loan detail + period timeline + rate history (from `ddedee0a…`), owner action sheet, rate-change dialog, dashboard Interest earned line (from `895c6b84…`) | `kani-orchestrator:role-ui-team` | none |
+| Domain models + frequencies | `ContractKind`, contract fields, `ContractEvent` model, `Frequency.semiMonthly/custom` + generator, `ActivityType` += 4 | `kani-orchestrator:role-ui-team` | none |
+| Interest engine | `interest_projection.dart`, adapter, `projectAny`, metrics changes | `kani-orchestrator:role-ui-team` | Domain models |
+| Rules + tests | contracts `kind` branch, `contractEvents`, activity types, indexes | `kani-orchestrator:role-database-admin` | Domain models |
+| Write paths | create, payment validation/closure, `ContractEventRepository`, providers loading events | `kani-orchestrator:role-ui-team` | Engine, Rules |
+| UI: create + frequencies | loan type toggle, interest form + preview, semi-monthly/custom pickers for both types | `kani-orchestrator:role-ui-team` | Stitch, Write paths |
+| UI: payment + detail + owner actions | interest Record Payment sheet, receipt text, interest loan detail, timeline, rate history, action sheet, rate dialog | `kani-orchestrator:role-ui-team` | Stitch, Write paths |
+| Dashboard / reports / activity | Interest earned line, Reschedule hidden for interest rows, reports split (model, builder, PDF, XLSX), activity visuals | `kani-orchestrator:role-ui-team` | Engine, Write paths |
+
+**API Contracts:** none (no server). The engine's public Dart API is listed in §3 above.
+
+**Data Models:**
+
+Collection `companies/{cid}/contracts/{id}`. New and changed fields:
+- `kind`: string, `upfront` | `interest`. Absent means upfront.
+- `interestRateBps`: int, 1–5000 (0.01%–50.00%) per period. The initial rate; changes are events.
+- `repaymentStyle`: string, `openEnded` | `fixedPrincipal` (interest only).
+- `principalPerPeriodPaise`: int > 0 (fixed style only).
+- `frequency`: string, gains `semimonthly` | `custom`.
+- `scheduleMonthDays`: list of 2 ints (semi-monthly).
+- `everyNWeeks`: int 1–8 (custom); the existing `preferredWeekday` is required for custom.
+- For interest loans the existing fields mean:
+  - `upfrontMode` / `upfrontInput` / `upfrontPaise`: the processing fee;
+  - `installmentPaise`: the first due;
+  - `baseInstallmentCount`: ≥ 0 (0 = open-ended).
+
+Collection `companies/{cid}/contractEvents/{id}` (new, uuid v4, immutable):
+- `contractId`, `borrowerId`: string.
+- `type`: `rateChange` | `interestWaive` | `interestCapitalise` | `interestDefer` | `eventReversal`.
+- `periodDueDate`: civil date (waive, capitalise, defer).
+- `effectiveFrom`: civil date (rateChange).
+- `rateBpsBefore`, `rateBpsAfter`: int (rateChange).
+- `reversesEventId`: string (eventReversal).
+- `reason`: string ≤ 200 (required for waive and for reversal); `note`: string ≤ 200 optional.
+- `recordedBy`, `recordedByName`, `recordedAt` (serverTimestamp), `clientRecordedAt`, `deviceId`, `schemaVersion`.
+
+Activity types (new): `interestRateChanged`, `interestWaived`, `interestCapitalised`, `interestDeferred`. Category `money`; owner only.
+
+Index: `contractEvents (contractId ASC, clientRecordedAt ASC)`.
+
+**Non-Functional Requirements:**
+- **Security:**
+  - Rules: `contractEvents` create requires owner, `recordedBy == uid`, `recordedAt == request.time`, a valid shape per type, an existing contract of `kind == 'interest'` (`get()`), and an activity doc of the matching type in the same batch (`existsAfter`, as the 9b pattern allows).
+  - update and delete are false; read is member.
+  - The contracts create branch for `kind == 'interest'` validates rate, style, fee, frequency config and `baseInstallmentCount ≥ 0`.
+  - The upfront branch also accepts the new frequencies.
+  - Payments stay any-member.
+  - The rules can't check the payoff (it is replay-derived). The UI and repository enforce it, and the engine flags any excess, the same trust model as today.
+- **Error handling:**
+  - overpayment shows "The most this loan can take today is ₹X (payoff)";
+  - a rate change dated in the past shows an inline error;
+  - an action on a period that isn't overdue is unavailable;
+  - offline actions queue as with other owner actions.
+- **Performance:** memoised replay with a benchmark test; there are no new reads beyond the `contractEvents` listener.
+- **Determinism:** the engine depends only on its inputs. The ordering key `(date, clientRecordedAt, id)` is total.
+- **Compatibility:** every existing test passes unchanged, and contracts without `kind` behave exactly as today.
+
+**Assignable Tasks (next free number: 43):**
+
+| # | Task Name | Owner (skill) | Depends On |
+|---|-----------|-------|------------|
+| 43 | **Stitch designs.** In project `7509627548686012595` (design system Nordic Ledger), use the Stitch MCP (`edit_screens` / `generate_variants` from the base screens listed in the Component table, or `generate_screen_from_text` with the design-system tokens from CLAUDE.md) to create 6 mobile screens:<br>(a) New loan with a type toggle "Upfront interest / Interest per period", the interest form (rate % per period, repayment style, processing fee, frequency including semi-monthly date pair and custom every-N-weeks weekday) and the 3-period preview;<br>(b) Record Payment for an interest loan (interest due now, principal outstanding, chips, live split);<br>(c) interest loan detail (header tiles: principal outstanding, rate, interest collected, principal repaid; period timeline with statuses; rate history);<br>(d) owner action sheet on an overdue period (Waive / Add to principal / Defer / Keep);<br>(e) rate change dialog;<br>(f) dashboard with the Interest earned line.<br>Respect the locked tokens: terracotta overdue, no amber/terracotta adjacency, tabular figures, no mock-error copy. Record the screen IDs in this addendum's design table. **Do not change existing screens.** | `kani-orchestrator:role-ui-team` | none |
+| 44 | **Domain models + frequencies:**<br>- `ContractKind`, `RepaymentStyle` enums and the contract fields from Data Models (freezed/JSON, backward compatible: absent `kind` = upfront);<br>- `ContractEvent` model + `ContractEventType`;<br>- `Frequency.semiMonthly` / `custom` + `SchedulePrefs.monthDays/everyNWeeks` + `nextDueDate`/`generateSchedule` support (month-end clamp, collapse duplicates);<br>- `ActivityType` += 4 (+ `primaryCategory`, `anyMember` false) and `ActivityBuilder` factories;<br>- validators (rate 1–5000 bps, monthDays, everyNWeeks, principalPerPeriod);<br>- `FirestorePaths.contractEvents`;<br>- converters.<br>Tests: 100% branch, JSON round-trips, generator cases (31st in Feb/Apr, 1 + 16, custom 2-week Monday, upfront schedule with semi-monthly). | `kani-orchestrator:role-ui-team` | none |
+| 45 | **Interest engine:** `lib/domain/ledger/interest_projection.dart` implementing §3 exactly (periods, opening principal, rounding, timeline order, allocation order 1–5, events, reversal, closure, payoff, `previewAllocation`, statuses, rate history, excess) + `toContractProjection` adapter + `projectAny` router in `ledger.dart` + `portfolio_metrics` changes (skip interest loans in the excess detector; `interestEarned`, `principalRecovered`).<br>Tests (100% branch):<br>- the Section 1 reference table exactly;<br>- payment before the first due; payment on the due date;<br>- 2 missed periods, then a big payment;<br>- waive, capitalise and defer each, plus reversal of each;<br>- a rate change mid-loan (2% → 1.5%) and a reversal of it;<br>- fixed style with overdue principal parts and the last-period remainder;<br>- semi-monthly and custom periods;<br>- foreclosure payoff in mid-period; owner waiver settle-for-less split;<br>- back-dated late payment re-split; overpayment excess;<br>- closure stops periods;<br>- adapter field mapping;<br>- benchmark (200 loans × 365 daily periods < 50 ms). | `kani-orchestrator:role-ui-team` | Task 44 |
+| 46 | **Rules + indexes + rules tests:**<br>- the contracts create branch for `kind == 'interest'`, and new frequencies on both branches;<br>- `match /contractEvents/{id}` as in NFR Security;<br>- activity types += 4 (owner only);<br>- index `contractEvents (contractId, clientRecordedAt)`;<br>- `firebase/test/sprint11_interest.test.js`: every event type × owner/collector/non-member, the bad shapes, the event without its activity denied, the event on an upfront contract denied, immutability, the interest contract create allowed/denied matrix, and upfront semi-monthly/custom creates allowed.<br>Deploy after Gate: rules + indexes before the first build that writes them. | `kani-orchestrator:role-database-admin` | Task 44 |
+| 47 | **Write paths + providers:**<br>- `ContractRepository.createInterestLoan` (one batch: contract, disbursement, activity, attachments);<br>- upfront create accepts semi-monthly/custom;<br>- `PaymentRepository.recordPayment` for interest loans (payoff check via engine, close on clearance, `meta.interest/principal`);<br>- the foreclosure waiver path for interest loans;<br>- `ContractEventRepository` (5 operations, owner check, one activity each);<br>- `ledger_providers` loads `contractEvents` and routes through `projectAny` (memo key includes events);<br>- providers `interestProjectionProvider(contractId)` and `payoffProvider(contractId)`.<br>Tests (`fake_cloud_firestore`): one batch per action, exact maps; overpayment refused with nothing written; closure write; events + activity together; the memo invalidates on a new event. | `kani-orchestrator:role-ui-team` | Tasks 45, 46 |
+| 48 | **UI: create + frequencies** per Stitch (a):<br>- the loan type toggle on New loan (upfront flow unchanged);<br>- the interest form;<br>- the processing fee using the existing Flat/% control;<br>- repayment style + principal-per-period with period count and last date;<br>- the 3-period preview;<br>- semi-monthly (two date chips) and custom (every N weeks + weekday) selectors on **both** loan types.<br>Widget tests at compact/expanded and 1.3×. | `kani-orchestrator:role-ui-team` | Tasks 43, 47 |
+| 49 | **UI: payment + detail + owner actions** per Stitch (b)–(e):<br>- the interest Record Payment sheet (interest due now, principal, chips Interest only / Interest + principal / Close loan, live split from `previewAllocation`, payoff refusal message);<br>- receipt text with the split;<br>- the interest loan detail screen (tiles, period timeline with all statuses, colour + label, rate history, owner menu);<br>- the owner action sheet on overdue periods;<br>- the rate change dialog (future period start picker, validation);<br>- collectors see no owner actions.<br>Widget tests at compact/expanded and 1.3×. | `kani-orchestrator:role-ui-team` | Tasks 43, 47 |
+| 50 | **Dashboard / calendar / overdue / reports / activity:**<br>- the Interest earned line per Stitch (f);<br>- verify the calendar, overdue tracker and notifications show interest-loan periods through the adapter, with Reschedule hidden for interest rows;<br>- reports: `ReportModel` gains interest/principal collected, interest waived/capitalised per item and in totals, from the replay; PDF + XLSX columns; parity tests including interest loans; upfront totals unchanged;<br>- activity visuals + detail for the 4 new types (before → after rate).<br>Tests. | `kani-orchestrator:role-ui-team` | Tasks 45, 47 |
+| 51 | **Content + docs:**<br>- CLAUDE.md: the "Interest loans" rule (engine in `interest_projection.dart`; splits never stored; `contractEvents` immutable and owner only; `projectAny` is the single entry point);<br>- check that the Play listing copy stays "bookkeeping only" (mention "interest per period" tracking only if wanted, with no lending wording);<br>- update the Stitch screen table. | `kani-orchestrator:role-ui-team` | Tasks 48, 49, 50 |
+
+**Stitch design table (filled by Task 43):**
+
+| Screen | Stitch ID |
+|---|---|
+| (a) New loan: interest | `2d9cc47a8f944016843c342887799316` (11a. New loan — Interest per period) |
+| (b) Record Payment: interest | `46e617bffeed4b999d03329d9f1fe6da` (11b. Record payment — Interest loan) |
+| (c) Interest loan detail | `dff0d78e12a54b659d5b52cf6b82485f` (11c. Interest loan detail) |
+| (d) Owner action sheet | `27b273c7069d4f4ea2783ad6a1d9e3f8` (11d. Owner actions — overdue interest) |
+| (e) Rate change dialog | `005e2b31858c4c71800e784d44fd109f` (11e. Change interest rate) |
+| (f) Dashboard: Interest earned | `186c22c3f1ad4949b8ab4a82b0b16dbd` (11f. Dashboard — Interest earned) |
+
 ---
 
 ## 3. Sprint Plan
@@ -2226,8 +2635,12 @@ Activity: new types and their payload:
 | 10c | 36 Attachment data + offline outbox (payment/reversal integration, file cache) · 37 Attachment UI (picker sheet, strip, viewer, status pill, remove; Record Payment, payment rows, contract, borrower). Added 2026-12-02 | `kani-orchestrator:role-ui-team` | 10 | passed | On a device in airplane mode, record a payment with a camera photo and a PDF, and add a gallery photo to the borrower and the contract:<br>- each shows "Waiting to upload";<br>- force-close the app, go online and reopen: all upload and show in the Firebase Storage console;<br>- the second device shows "Waiting for upload from {name}'s phone" until then, and the files after.<br>Then:<br>- photos zoom, PDFs open in the phone's viewer, and Share works;<br>- a 12 MB PDF is rejected, and the 11th attachment is blocked;<br>- the owner removes one, which disappears on both devices and appears in Activity;<br>- a collector sees no Remove;<br>- the tablet shows the payment dialog with attachments. |
 | 10d | 38 Reports attachment column · 39 Content: privacy policy (web + in-app), Data safety §8a, listing copy, CLAUDE.md rules. Added 2026-12-02 | `kani-orchestrator:role-ui-team` | 10c | passed | Exported Excel has an Attachments count on the itemised Collections sheet, and the PDF has a marker. Totals equal those before the feature. The privacy policy (web and Legal screen, same headings) and the checklist's Data safety table cover photos, files, precise location and the contact picker. |
 | 10e | 41 Emulator findings F2–F5 (location accuracy copy, Activity detail margins, pending uploads in the sync card, auto-retry failed uploads on start) · 42 Attachments while creating a loan (New loan + Existing loan), added 2026-12-03 | `kani-orchestrator:role-ui-team` | 10d | passed | Declining Google's accuracy prompt no longer says "Turn on location". The Activity detail has 16 dp margins. Settings shows "n files waiting to upload". A failed upload retries once on app start. On New loan and Existing loan, attach photos/PDFs before saving: the files land on the loan's Attachments section, upload, and the loan-created activity carries the count. |
+| 11 | 43 Stitch designs (6 screens) · 44 Domain models + semi-monthly/custom frequencies · 46 Rules, index and rules tests. Added 2026-12-06 | `kani-orchestrator:role-ui-team`, `kani-orchestrator:role-database-admin` | 10e | passed | The 6 Stitch screens exist in project 7509627548686012595, and their IDs are recorded for your review. The domain tests (100% branch) show semi-monthly 1st/16th with month-end clamping, custom every-2-weeks Monday, and backward-compatible contract JSON. The emulator rules tests show owner-only immutable contractEvents and the interest contract create allowed/denied matrix. Then deploy rules + index. |
+| 11b | 45 Interest engine + adapter + projectAny + metrics · 47 Write paths + providers. Added 2026-12-06 | `kani-orchestrator:role-ui-team` | 11 | passed | Verifiable by automated suites, with no new UI: the engine reproduces the Section 1 reference table exactly (₹10,000 at 2% weekly → ₹9,800 → ₹9,692), plus waive, capitalise, defer, rate change, foreclosure and late back-dated payment cases, at 100% branch coverage and inside the benchmark. The repository tests show one batch per action, overpayment refused, and closure. Existing upfront tests are unchanged. |
+| 11c | 48 UI create + frequencies · 49 UI payment, receipt, loan detail, owner actions. Added 2026-12-06 | `kani-orchestrator:role-ui-team` | 11b | passed | On a device: create a ₹10,000 open-ended 2% weekly interest loan; record ₹200, then ₹400, and see the split and principal ₹9,800; miss a week and the period shows overdue; the owner waives it, adds it to principal or defers it, and changes the rate to 1.5% from the next period; Close loan shows the payoff and closes it. A collector sees no owner actions. Semi-monthly and custom work on an upfront loan too. |
+| 11d | 50 Dashboard / calendar / overdue / reports / activity · 51 Content + docs. Added 2026-12-06 | `kani-orchestrator:role-ui-team` | 11c | passed | The dashboard shows Interest earned. The calendar and overdue list show interest-loan periods, with no Reschedule. The PDF and Excel reports split interest from principal, with upfront totals unchanged. Activity shows the 4 new types. CLAUDE.md and the listing are updated. |
 
-**Total sprints:** 9 (originally) + 7b and 7c (added 2026-11-24) + 9b, 9c, 9d and 9e (added 2026-11-30) + 10, 10b, 10c and 10d (added 2026-12-02) = 19
+**Total sprints:** 9 (originally) + 7b and 7c (added 2026-11-24) + 9b, 9c, 9d and 9e (added 2026-11-30) + 10, 10b, 10c and 10d (added 2026-12-02) + 10e (added 2026-12-03) + 11, 11b, 11c and 11d (added 2026-12-06) = 24
 
 **Testing Strategy:** per-sprint
 
@@ -2264,6 +2677,13 @@ Activity: new types and their payload:
   - **10d** holds the Reports column, which needs attachment data from 10c, plus the content update, whose wording must describe the finished behaviour.
   - **Release:** Sprint 9e (content + Play upload) is still `pending`. The internal-testing upload should now come **after 10d**, so the first Play build carries the new Data safety declarations. Task 39 and Task 30 both edit the privacy policy and checklist, and 39 builds on 30's text.
 
+- **Interest loans, Phase 1 (added 2026-12-06).**
+  - **Size:** nine tasks (43–51), at most 3 per sprint, gives four sprints, **11, 11b, 11c, 11d**.
+  - **11 (foundation)** pairs the Stitch designs with the domain models and the rules. All three are reviewable or testable without any engine, and each later sprint depends on them. Deploy the rules + index at the end of 11 (owner action), before any 11c build.
+  - **11b (engine + writes)** mirrors 7b/9b: money-critical logic verified by automated suites alone, including the user's reference table. Task 47 rides with 45 so the engine has a real caller (repository tests) instead of being an isolated library.
+  - **11c (UI)** puts the create flow and the payment, detail and owner-action screens together, because the device check needs all of them to walk the reference example end to end.
+  - **11d** wraps up the cross-cutting surfaces (dashboard, reports, activity) and docs once the core flow is verified.
+  - **Testing strategy:** per-sprint.
 ---
 
 ## 4. Implementation Log
@@ -6166,6 +6586,742 @@ Known limitations:
 - F1: before the IAM fix, the payment photo was in the failed state; after it, Retry uploaded it. F5's automatic retry would now handle that case at app start.
 - **Status:** passed. The user approved the scope ("work on the open items and add file upload for lending money also"). F2 and F4 are covered by unit and widget tests only.
 
+### Sprint 11
+**Sprint Goal:** See Section 3, row 11: Stitch designs for the 6 interest-loan screens, the domain models + semi-monthly/custom frequencies, and the rules + rules tests for interest contracts and contractEvents.
+
+**kani-orchestrator:role-database-admin — Task 46 Rules, index and rules tests:**
+
+Files created/modified:
+- `firebase/firestore.rules` — contracts create split into `validUpfrontContract` / `validInterestContract`, frequency config validation (`validFrequencyConfig`), owner-update immutability for `kind`/`interestRateBps`/`repaymentStyle`/`principalPerPeriodPaise`, new `match /contractEvents/{eventId}`, activity types += `interestRateChanged`/`interestWaived`/`interestCapitalised`/`interestDeferred` (category `money`, owner only), shared helper `intIn`.
+- `firebase/firestore.indexes.json` — `contractEvents (contractId ASC, clientRecordedAt ASC)`.
+- `firebase/test/sprint11_interest.test.js` — 118 tests: every event type × owner/collector/non-member/signed-out, reads, immutability, 40 bad event shapes, missing / reused / mismatched activity, reversal type + `meta.reversal` matching, events on an upfront loan denied, new activity types, the interest create allowed/denied matrix, upfront semi-monthly/custom allowed + 20 bad frequency shapes, collector payment + close on an interest loan, owner term immutability. Full suite: 922 passing (804 + 118).
+
+Key decisions:
+- The rules did not validate `frequency` before. Now: optional on the upfront branch (unchanged behaviour) but must be one of `daily|weekly|monthly|semimonthly|custom` when present; required on the interest branch. `scheduleMonthDays` (2 distinct ints 1–31, order not enforced) and `everyNWeeks` (int 1–8) are validated whenever present (non-null) and required by `semimonthly` / `custom`; `custom` also requires `preferredWeekday` int 1–7 (Dart `DateTime.weekday`). Stored strings follow the design and Task 44's `Frequency.storedName`: `'semimonthly'`, `'custom'`.
+- Upfront branch = `kind` absent or `'upfront'` + `interestRateBps`/`repaymentStyle`/`principalPerPeriodPaise` absent or null + the unchanged `validNewContract`.
+- Interest branch: standard origin only (no onboarded fields, no `rolledOverFromContractId`), `totalPaidPaise == 0`, `totalWaivedPaise` 0/absent, `netDisbursed == sanctioned − fee`, `baseInstallmentCount` 0–366 (not tied to style), `principalPerPeriodPaise` int > 0 iff `fixedPrincipal` (absent or null for `openEnded`).
+- **The Dart writer must set `activityId` on every `ContractEvent`** (Task 44's model already has it): the rule requires `activity/{activityId}` to be absent before and present after the batch, with the expected `type`, the same `contractId`, and `meta.reversal == true` exactly when the event is an `eventReversal`. For a reversal, the expected activity type is computed from the reversed event's type (full mapping, no "any of 4" fallback).
+- Event shape is per type and exclusive (e.g. a `rateChange` may not carry `periodDueDate`). `reason` (1–200, non-blank) is required for `interestWaive` and `eventReversal`, optional elsewhere; `note` optional (1–200, non-blank). `recordedByName` ≤ 80. A reversal must target an existing event of the same contract that is not itself a reversal, and not its own id. The contract is read with `get()` (it must exist before the batch) and its `borrowerId` must match.
+- Contract updates: payments stay any-member (collector branch is `onlyChanged`, so the terms are already locked there); the owner branch adds the 4 terms to the immutable list. Adding `kind` to an existing upfront doc also counts as a change and is denied, so writers must not back-fill `kind` with a full-doc set.
+
+Known limitations:
+- Not deployed (orchestrator deploys rules + index after the Gate, before the first build that writes them).
+- Rules cannot stop two events on the same period, or a reversal of an already-reversed event; the engine applies the first non-reversed one (as designed).
+- No rule checks `rateBpsBefore` against the contract's current effective rate (replay-derived), nor that `effectiveFrom` is in the future (UI/repository enforce).
+
+**kani-orchestrator:role-ui-team — Task 43 Stitch designs:**
+
+Screens created (Stitch project `7509627548686012595`, design system "Nordic Ledger", all MOBILE, reference data ₹10,000 at 2% / week):
+- `2d9cc47a8f944016843c342887799316` — 11a. New loan — Interest per period — loan type toggle, borrower card, principal, rate with "₹200 interest due every week", repayment style (open-ended selected; fixed-principal values shown as a helper note), processing fee Flat ₹ / % with "Net cash handover ₹9,800", frequency chips (Daily … Custom) with a one-line semi-monthly / custom helper instead of a live picker, first due date, 3-row preview, sticky "Create & disburse loan".
+- `46e617bffeed4b999d03329d9f1fe6da` — 11b. Record payment — Interest loan — sheet with "Interest due now ₹392" (₹196 overdue + ₹196 current), "Principal ₹9,800", amount ₹500, quick chips "Interest only ₹392" / "Close loan ₹10,192", split card ₹392 / ₹108 / principal after ₹9,692, date, UPI / Cash / Bank, attachment row, "Confirm & record ₹500 (Cash)".
+- `dff0d78e12a54b659d5b52cf6b82485f` — 11c. Interest loan detail — 4 tiles, terracotta overdue banner, period cards 7 Dec / 14 Dec paid, 21 Dec overdue (terracotta rail, "Actions"), 28 Dec upcoming ₹196, rate history card with "Change rate", ledger, "Record payment". This is the colour-fixed copy; the first generation `fea335f0cc5a4765b71ae875caffebf0` used red and is superseded.
+- `27b273c7069d4f4ea2783ad6a1d9e3f8` — 11d. Owner actions — overdue interest — sheet for 21 Dec "₹196 interest unpaid", radio rows Keep as overdue (default), Waive (reason required), Add to principal ("Future interest charged on ₹9,996"), Defer to closing, reason field, Confirm, "Owner only · recorded in Recent activity".
+- `005e2b31858c4c71800e784d44fd109f` — 11e. Change interest rate — "Current 2.00% per week", new rate 1.50%, effective-from chips (28 Dec next period selected, 4 Jan, 11 Jan), preview "Next interest ₹147 instead of ₹196", note, "Past periods keep their rate", "Confirm new rate".
+- `186c22c3f1ad4949b8ab4a82b0b16dbd` — 11f. Dashboard — Interest earned — Net disbursed / Receivable / Collected / Overdue KPIs plus a sage "Interest earned this month ₹396 · Principal recovered ₹200" card, weekly due-vs-collected bar chart, "Due today" rows with labelled Upcoming / Overdue pills. This is the colour-fixed copy; the first generation `09ac47d820a94ae2adcee0729fac9fdb` is superseded.
+
+Key decisions:
+- Generated new screens from text with the Nordic Ledger design system (`assets/e7fe6426707748c689e5ea7af2b5e6bb`); no existing screen was edited. Every prompt spelled out the owner's token overrides, because the Stitch design system still carries Stitch's red `#DC2626` overdue and an M3 `error` colour.
+- 11c and 11f came back with red overdue elements (and blue due bars on 11f). Fixed them with `edit_screens`, which in this project writes a NEW screen ID, so the table points at the fixed copies. The superseded first generations are still in the project and can be deleted in the Stitch UI.
+- Overdue uses terracotta `#C2410C` / tint `#FFF1EB` / border `#FED7AA`. Upcoming (amber) and overdue (terracotta) always appear as separately labelled pills with icons, never as adjacent unlabelled segments.
+- 11b, 11d and 11e are bottom sheets (compact). On expanded widths the app opens them as a dialog or side sheet (max 560), per CLAUDE.md. No tablet variants were made in this task.
+
+Known limitations:
+- 11a: the app-bar title renders as "New Loan" (title case) and should read "New loan". The fixed-principal state, semi-monthly date-pair chips and the custom "Every [2] weeks on [Mon]" picker are shown only as helper text, not as live controls.
+- 11b and 11d: the overdue chips use a peach tint (close to Stitch's `tertiary-fixed`) rather than exactly `#FFF1EB`. Implementation must use `AppColors.overdueTint`. The dimmed background behind 11b also shows a "1 wk overdue" pill and an app-bar title "Nordic Ledger"; both are decoration only.
+- The first 11a and 11b generation calls timed out and were retried once with shorter prompts. If those first calls finished on the server, duplicate untitled-in-table 11a / 11b screens may appear in the project; the IDs above are the reviewed ones.
+- Mock data (Sri Lakshmi Finance, KPI totals, chart bars) is illustrative only.
+
+**kani-orchestrator:role-ui-team — Task 44 Domain models + frequencies:**
+
+Files created/modified:
+- `lib/domain/models/enums.dart` — `Frequency` += `semiMonthly` (`@JsonValue('semimonthly')`) and `custom`, plus `Frequency.storedName`; new `ContractKind { upfront, interest }` and `RepaymentStyle { openEnded, fixedPrincipal }`.
+- `lib/domain/models/contract.dart` — new fields `kind` (default upfront, unknown → upfront), `interestRateBps`, `repaymentStyle`, `principalPerPeriod` (`principalPerPeriodPaise`), `scheduleMonthDays`, `everyNWeeks`; `isInterest`; top-level `contractKindToJson`.
+- `lib/domain/models/contract_event.dart` (new) — `ContractEventType` (+ `isPeriodAction`) and the freezed `ContractEvent` (`includeIfNull: false`, `effectiveRecordedAt`); exported from `models.dart`.
+- `lib/domain/ledger/schedule_generator.dart` — `SchedulePrefs` += `monthDays`, `everyNWeeks`, `SchedulePrefs.of(contract)`, value equality on the list; `defaultScheduleMonthDays` (1, 16); `nextDueDate` semi-monthly / custom; `firstDueOnOrAfter` custom special case; `generateSchedule` += `scheduleMonthDays`, `everyNWeeks`.
+- `lib/domain/ledger/contract_projection.dart` — the auto-extension uses `SchedulePrefs.of(contract)`, so extension rows follow the new frequencies.
+- `lib/domain/ledger/validators.dart` — `validateFrequencyConfig` (used by `validateContractTerms`, which gains `scheduleMonthDays` / `everyNWeeks`), `validateInterestRateBps` (1–5000), `validateScheduleMonthDays`, `validateEveryNWeeks` (1–8), `validatePrincipalPerPeriod`; `LedgerFields` += 4.
+- `lib/domain/models/activity_event.dart` — `ActivityType` += 4 (`primaryCategory` money; `anyMember` false).
+- `lib/domain/activity/activity_builder.dart` — `ActivityBuilder.interestRateChanged / interestWaived / interestCapitalised / interestDeferred / contractEventReversed`, `activityTypeForContractEvent`, `activityRatePercent`; `activitySummary` cases.
+- `lib/domain/activity/activity_feed.dart`, `lib/features/activity/presentation/activity_visuals.dart` — labels, tones and icons for the 4 types (basic; Task 50 owns the visuals and detail).
+- `lib/core/firebase/firestore_paths.dart` — `contractEvents(cid)` / `contractEvent(cid, id)`. `lib/core/firebase/converters.dart` — `ModelCodecs.contractEvent` (`recordedAt` server timestamp, `clientRecordedAt` Timestamp), `TypedRefs.contractEvents` / `contractEvent`.
+- `lib/features/contracts/application/loan_label.dart` — "Semi-monthly", "Every N weeks". `lib/features/contracts/presentation/widgets/collection_day_picker.dart` — custom reuses the weekday chips; semi-monthly shows a note (pickers are Task 48).
+- Tests: `test/domain/ledger/sprint11_frequencies_test.dart`, `test/domain/ledger/sprint11_validators_test.dart`, `test/domain/models/sprint11_models_test.dart`, `test/domain/activity/activity_sprint11_test.dart`, `test/core/firebase/sprint11_converters_test.dart`; updated `test/domain/models/models_round_trip_test.dart` (Frequency wire values) and `test/domain/ledger/ledger_fixtures.dart` (`scheduleFor` passes the new anchors).
+- Result: `flutter analyze` clean; `flutter test` 2066 passing (baseline 2006 + 60 new). Every line of the new domain code is covered; the tests exercise each branch.
+
+Key decisions:
+- **Exact stored strings:**
+  - contract `kind`: `'interest'`. For upfront loans the key is **omitted**, never `'upfront'`, so upfront docs keep their pre-Sprint 11 shape and nothing back-fills `kind`. On read, `'upfront'`, absent, or an unknown value all give upfront.
+  - `repaymentStyle`: `'openEnded'` | `'fixedPrincipal'`.
+  - `frequency`: `'daily'` | `'weekly'` | `'monthly'` | `'semimonthly'` | `'custom'`. `semimonthly` is the only enum value whose stored string differs from its Dart name (`Frequency.semiMonthly`). Use `Frequency.storedName` wherever a raw string is needed, never `.name`.
+  - Contract keys: `interestRateBps` (int), `principalPerPeriodPaise` (int), `scheduleMonthDays` (list of 2 ints), `everyNWeeks` (int). All are omitted when null (`includeIfNull: false`).
+  - `contractEvents.type`: `'rateChange'` | `'interestWaive'` | `'interestCapitalise'` | `'interestDefer'` | `'eventReversal'`.
+  - `contractEvents` keys: `contractId`, `borrowerId`, `type`, `periodDueDate`, `effectiveFrom` ('yyyy-MM-dd'), `rateBpsBefore`, `rateBpsAfter`, `reversesEventId`, `reason`, `note`, `activityId`, `recordedBy`, `recordedByName`, `recordedAt` (serverTimestamp), `clientRecordedAt` (Timestamp), `deviceId`, `schemaVersion`. Unset optional keys are omitted, so each type writes only its own keys. This matches Task 46's `validShape`.
+  - Activity types: `'interestRateChanged'` | `'interestWaived'` | `'interestCapitalised'` | `'interestDeferred'`, category `money`, owner only.
+- Activity entries for events take their doc id from `ContractEvent.activityId` (the reversal's `activityId` for a reversal), so the event and its activity always match the rules' `existsAfter` check.
+  - Meta: `eventId` (the doc written in the batch), plus `periodDueDate` / `effectiveFrom` / `rateBpsBefore` / `rateBpsAfter` when set (at most 7 keys).
+  - A reversal also writes `reversesEventId` and `reversal: true`, and keeps the original action's activity type.
+  - A rate change carries `changes: [Rate per period: 2% → 1.5%]`; for a reversal the arrow is inverted.
+  - The factories throw `ArgumentError` on an event of the wrong type, on a mismatched `reversesEventId`, or on a reversal of a reversal.
+- The semi-monthly generator picks the smallest clamped candidate strictly after `after` across this month and the next, so duplicates collapse on their own: 30 + 31 gives one due date on 28 Feb and one on 30 Apr. With no or empty `monthDays` it uses 1 + 16.
+- Custom frequency:
+  - `nextDueDate` goes to the next `weekday` when `after` is off-anchor, and adds `7 × N` days when `after` is on the anchor.
+  - `firstDueOnOrAfter(custom)` returns the first weekday on or after the date. The generic `next(from − 1)` would skip a whole N-week step when `from − 1` is on the anchor, so it is not used for custom.
+  - With no weekday, the step is plain `7 × N` from the start; with no N, the step is 1 week.
+- `validateScheduleMonthDays` requires the pair in ascending order (the design says "sorted"). The rules only require distinct days, so the client is stricter.
+
+Known limitations:
+- `contract_draft.dart`, the create/rollover/onboarding repositories and the UI pickers do not pass `scheduleMonthDays` / `everyNWeeks` yet. That wiring belongs to Tasks 47 and 48. `frequencyLabel(custom)` is the generic "Every N weeks"; a contract-aware "Every 2 weeks · Mon" label is left to Task 48.
+- The `amount` on interest activity entries is optional and informational. Task 47 should pass the engine's figure for the period.
+
+**Module Lead — Sprint 11 Review (attempt 1):**
+Date: 2026-12-06
+
+Checklist:
+- [x] Component alignment with tech design
+- [x] Interface consistency (API contracts match)
+- [x] No hardcoded secrets
+- [x] Input validation present
+- [x] Error handling at integration points
+
+**Findings:**
+- No critical issues.
+- **Domain (44) and rules (46) agree on every stored string.**
+  - Contract fields:
+    - `kind` is `'interest'`; upfront writes leave the key out, and the rules accept it absent, null or `'upfront'`;
+    - `repaymentStyle` is `openEnded` / `fixedPrincipal`;
+    - `frequency` gains `'semimonthly'` (the Dart name is `semiMonthly`, so use `Frequency.storedName`) and `'custom'`.
+  - `contractEvents` types: `rateChange`, `interestWaive`, `interestCapitalise`, `interestDefer`, `eventReversal`.
+  - Activity types: the 4 `interest*` types, owner only, category `money`.
+  - The `activityId` link is required by the rules and produced by the model and builder.
+  - The client requires month days in ascending order and the rules require only distinct values, so the client is stricter, which is fine.
+- **Stitch (43):** 6 new screens. The IDs are in the Section 2 design table.
+  - Deviations:
+    - the 11a title says "New Loan" (the app uses sentence case);
+    - the fixed-principal, semi-monthly and custom controls appear only as helper text on 11a; Task 48 builds the real controls;
+    - the overdue chip tint is approximate; the code uses `AppColors.overdueTint`.
+  - Two superseded red versions are left in the project for the user to delete: `fea335f0…` (11c) and `09ac47d8…` (11f).
+  - **Lesson:** Stitch's "Nordic Ledger" design system still sets overdue to red #DC2626, so every Stitch prompt must state terracotta #C2410C.
+- **Carried to 11b (Task 47):**
+  - `contract_draft` and the create, rollover and onboarding repositories don't yet pass `scheduleMonthDays` / `everyNWeeks`;
+  - interest activity entries should carry the engine's amount.
+- **Deploy:** the rules and the `contractEvents` index must be deployed after this sprint's human gate and before any 11c build.
+
+**Tester — Sprint 11 Results (attempt 1):**
+
+Date: 2026-12-06. Suites:
+- `flutter analyze`: clean.
+- `flutter test`: 2078 passed, 0 failed. That is 2066 plus 12 tester-added cases in `test/domain/ledger/sprint11_tester_test.dart`.
+  - A first run under machine load (308 s) had 5 timing failures in existing widget suites, including the `s8_settings_test` responsive cases. The rerun (86 s) passed every test. These failures are not related to Sprint 11.
+- `cd firebase && npm test`: 926 passed, 0 failed. That is 922 plus 4 tester-added cases in the "tester: interest create boundaries" block of `firebase/test/sprint11_interest.test.js`.
+
+No production code was changed.
+
+| # | Test Case | Type | Expected | Actual | Result |
+|---|-----------|------|----------|--------|--------|
+| 1 | T44 semi-monthly 1 + 16 from 1 Jan, across month boundaries | happy | 1 Jan, 16 Jan, 1 Feb, 16 Feb, 1 Mar, 16 Mar; 31 Dec → 1 Jan next year | As expected | pass |
+| 2 | T44 semi-monthly 15 + 31: clamping in Feb 2027 / Apr / Feb 2028 (tester adds 1 + 31) | edge | 28 Feb 2027, 30 Apr, 29 Feb 2028 | As expected | pass |
+| 3 | T44 semi-monthly 30 + 31 collapse in February (2027 and leap 2028) | edge | One due on 28 Feb / 29 Feb; one on 30 Apr | As expected | pass |
+| 4 | T44 first due falls between the two days (5 Jan, 17 Mar); first due on the 16th itself | edge | 16 Jan; 1 Apr; 16 Mar kept | As expected | pass |
+| 5 | T44 semi-monthly over a full year (tester) | edge | 24 dues, all on the 1st or 16th | As expected | pass |
+| 6 | T44 custom every 2 weeks on Monday from Wednesday 9 Dec 2026 | happy | 14 Dec, 28 Dec, 11 Jan, 25 Jan | As expected | pass |
+| 7 | T44 custom N = 1 vs weekly, every weekday × 7 start offsets, 10 dues each (tester) | edge | Identical sequences | Identical | pass |
+| 8 | T44 custom N = 8 on Friday from a Wednesday (tester) | edge | 11 Dec, 5 Feb, 2 Apr (+56 days) | As expected | pass |
+| 9 | T44 upfront `generateSchedule` semi-monthly (₹1,00,000 at ₹30,000; 15 + 31 across Feb) and custom (2 weeks; 8 weeks, tester) | happy | 4 rows 30k/30k/30k/10k on 16 Jan, 1 Feb, 16 Feb, 1 Mar; 15/28 Feb, 15/31 Mar; 8-week: 3 rows, last ₹5,000 | As expected | pass |
+| 10 | T44 daily / weekly / monthly schedules unchanged (tester, from 31 Jan 2027) | happy | Daily +1; weekly Mon 1/8/15 Feb; monthly 31 Jan, 28 Feb, 31 Mar | As expected; all pre-existing schedule tests also pass | pass |
+| 11 | T44 Contract JSON: no `kind`, `'upfront'` and an unknown kind give upfront; upfront writes no new keys | failure | Upfront; doc shape unchanged | As expected | pass |
+| 12 | T44 `Frequency` `'semimonthly'` / `'custom'` decode, `storedName`, re-encode (tester) | happy | Round-trip with the same wire strings | As expected | pass |
+| 13 | T44 validators: rate 0 / 1 / 5000 / 5001 bps | edge | 0 and 5001 rejected; 1 and 5000 accepted | As expected | pass |
+| 14 | T44 validators: everyNWeeks 0 / 1 / 8 / 9 | edge | 0 and 9 rejected; 1–8 accepted | As expected | pass |
+| 15 | T44 validators: monthDays `[1,1]`, `[1,32]`, `[-1,5]`, `[0,16]`, `[31,15]`, 1 or 3 days | failure | All rejected; `[15,31]` accepted | As expected | pass |
+| 16 | T46 rules: a collector creates a contractEvent of each type, even with an activity it could pair (tester adds reversal + rateChange) | failure | Denied | Denied | pass |
+| 17 | T46 rules: owner event without its activity in the batch; reusing a pre-existing activity; wrong type; another contract | failure | Denied | Denied | pass |
+| 18 | T46 rules: every event type on an upfront contract | failure | Denied | Denied | pass |
+| 19 | T46 rules: update or delete of an event (owner included); overwrite by a new create | failure | Denied | Denied | pass |
+| 20 | T46 rules: interest create, open-ended + `principalPerPeriodPaise` | failure | Denied | Denied | pass |
+| 21 | T46 rules: interest create, fixedPrincipal without a principal part, or with null, 0 or a float | failure | Denied | Denied | pass |
+| 22 | T46 rules: rate 5001 / 0 / float / string denied; rate 1 and 5000 allowed (tester: fixed style at 5000) | edge | As stated | As stated | pass |
+| 23 | T46 rules: owner changes `kind` / rate / style / principal part after create, by `update` and (tester) by a full `set` | failure | Denied; other owner edits allowed | As expected | pass |
+| 24 | T46 rules: collector payment increment and then close on an interest loan | happy | Allowed (paid > sanctioned is fine) | Allowed | pass |
+| 25 | T46 rules: custom N = 1 and N = 8 on an interest loan allowed; N = 9 and weekday 8 denied (tester); upfront semi-monthly / custom matrix (20 bad shapes) | edge | As stated | As stated | pass |
+| 26 | T43 Stitch: all 6 screen IDs exist in project 7509627548686012595 with the titles 11a–11f | happy | 6 screens, MOBILE | `get_screen` returned all 6 with matching titles | pass |
+| 27 | T43 Stitch content: no red overdue; ₹ Indian grouping; no mock-error copy (checked from the 11c / 11f screenshots and the 11a, 11b, 11d and 11e HTML) | edge | Terracotta / peach tint, labelled pills with icons; `₹9,800`, `₹10,192`, `₹4,85,000`, `₹5,62,400`; no "daily accrual", SQLite, credit score, UPI-verified or SMS copy | As expected. Overdue is terracotta in 11c / 11f (banner, rail, pill with icon). 11b and 11d use the known approximate peach tint, with no `#DC2626` or red used. The bars are grey due + sage collected | pass |
+
+**Bugs Found:** none.
+
+Observations (low, design-only, no action needed for Sprint 11):
+- 11d's dimmed background card reads "Monthly interest ₹196 / mo" and "Fri, 21 Nov · Collected" on a weekly loan. 11e's background shows "21 Dec ₹196 paid", which contradicts 11c's overdue 21 Dec. Both sit behind the scrim as decoration, the same as the "1 wk overdue" noted for 11b. The UI should take its wording from 11c.
+- The 11a title says "New Loan" (already noted by the Module Lead).
+
+**Sprint Test Summary:** 27 passed, 0 failed.
+
+**Human verification (2026-12-06):** the user approved Sprint 11, including the Stitch designs 11a–11f. With the user's OK, the Firestore rules and the `contractEvents` index were deployed to `microfinance-loan-mgr` (rules compiled and released; indexes deployed).
+
+### Sprint 11b
+**Sprint Goal:** See Section 3, row 11b: the interest engine reproduces the reference table and every event/edge case at 100% branch coverage and within the benchmark. The write paths are tested (one batch per action, overpayment refused, closure). Upfront behaviour is unchanged.
+
+**kani-orchestrator:role-ui-team — Task 45 Interest engine:**
+
+Files created/modified:
+- `lib/domain/ledger/interest_projection.dart` (new): the §3 replay (`projectInterestLoan`), `InterestProjection` / `InterestPeriod` / `InterestAllocation` / `InterestPaymentPreview` / `InterestNextDue` / `InterestRateChange`, `InterestPeriodStatus`, `interestForPeriodPaise`, and the `toContractProjection` adapter.
+- `lib/domain/ledger/ledger.dart`: `projectAny` router; also exports `interest_projection.dart`.
+- `lib/domain/ledger/contract_projection.dart`: `ContractProjection.interest` (optional `InterestProjection?`, null for upfront loans), so portfolio code can reach the replay.
+- `lib/domain/ledger/portfolio_metrics.dart`:
+  - the history excess detector skips interest loans and uses the replay's excess when a projection is passed;
+  - new `interestEarned`, `principalRecovered`, `interestEarnedThisMonth`, `principalRecoveredThisMonth`.
+- `lib/core/time/civil_date.dart`: `addDays` integer fast path for results that stay on day ≤ 28 of the same month. Results are identical; it avoids a `DateTime` round trip (needed for the benchmark).
+- `lib/features/contracts/application/ledger_providers.dart:98`, `contract_providers.dart:161`: `projectContract` → `projectAny`. This is a pure signature swap: no events are passed yet (Task 47) and upfront output is identical.
+- Tests (46 new, all in `test/domain/ledger/`):
+  - `interest_fixtures.dart`;
+  - `interest_projection_test.dart` (43);
+  - `interest_portfolio_test.dart` (2);
+  - `interest_benchmark_test.dart` (1).
+
+Results:
+- `flutter analyze`: clean.
+- `flutter test`: 2124 passed (2078 + 46).
+- `--branch-coverage`: 100% lines and branches for `interest_projection.dart` (392/392), `portfolio_metrics.dart`, `contract_projection.dart`, `ledger.dart` and `civil_date.dart`.
+- Benchmark (200 daily loans × 366 periods, 332 payments each): replay 18 ms (29 ms under coverage instrumentation, full suite in parallel), adapter 3–5 ms. The assertion is on the best of 5 replay runs, < 50 ms.
+
+Key decisions (interpretations of §3):
+- **Period 1** is generated before any timeline item with `P_1 = sanctioned`. Later periods are generated lazily: before an item at t, until `d_k ≥ t`. So `P_k` is exactly the principal after the items dated `≤ d_{k-1}`.
+  - An item dated on or before `disbursedOn` can't change `P_1`. That would be circular, because a payment then pays `I_1` first.
+- **Rounding:** `(rateBps × paise + 500000) ~/ 1000000 × 100`, which rounds half up to the rupee.
+- **Prefs** default the weekday and month day to the first due date's, as `generateSchedule` does. `d_1 = firstDueOnOrAfter(firstDueDate)`.
+- **Timeline order** = (date, clientRecordedAt, rank, id), with rank payment 0 < waiver 1 < event 2.
+  - The rank keeps the existing `compareTxChronological` rule: an early-closure waiver comes after the cash of its batch.
+  - `clientRecordedAt` is used, not `recordedAt`, so the order doesn't change when the server timestamp lands.
+  - An event's date is `istCivilDateOf(clientRecordedAt)` (from `domain/reports/report_range.dart`).
+- **Ignored inputs:**
+  - `disbursement`, `reschedule` and `rolloverSettlement` txs (rollover is Phase 2);
+  - reversal txs, except to remove their target;
+  - a reversal with no target;
+  - malformed `rateChange` events (no `effectiveFrom` / `rateBpsAfter`);
+  - another contract's inputs.
+- **rateBps(k)** = the last non-reversed rate change in (effectiveFrom, clientRecordedAt, id) order with `effectiveFrom ≤ d_k`. It doesn't depend on where the event sits in the timeline.
+  - A period whose rate differs from the previous period's gets the label "Rate 2% → 1.5%" (formatted with `activityRatePercent`).
+- **Allocation:**
+  - c = the first generated period with `d_k ≥ t`. During the replay no period after c ever exists.
+  - Step 3 follows §3: overdue parts oldest first, then `Q_c`. Section 1's AC text lists `Q_c` first; §3 governs.
+  - Step 4 pays `principal − unpaid parts`, so the invariant parts ≤ principal holds.
+  - Step 5 pays deferred interest, oldest period first, and only once principal is 0, which can happen within the same payment.
+  - A leftover cash amount is `excess`. A waiver's leftover is dropped: it isn't cash and isn't counted as excess.
+- **Period actions:**
+  - They apply only to a period that exists at the action date. That is any `d_k ≤ d_c` (the current period can be acted on too). An action for a period not yet generated, or for a date that isn't a due date, is ignored.
+  - The first applied, non-reversed action per period wins; later ones are ignored. If the first is reversed, the next one applies.
+  - An action on a fully paid period is recorded with amount 0, so the status stays `paid`.
+  - Capitalised interest is added to principal at the action date.
+- **Closure:** principal 0 and no unpaid regular or deferred interest. `closedOn` = the date of the item that achieved it.
+  - **No period is generated while principal is 0.** Such a period would carry 0 interest. Deferred or overdue interest stays payable, and c is then null.
+- **Horizon:** generate while `d_last ≤ max(today, last item date)`, i.e. until one period is strictly after the horizon. If that last period is already settled (paid in advance), one more is added so that `nextDue` exists.
+- **Status precedence:** overdue (regular or part unpaid and `d < today`) > deferred (deferred unpaid > 0) > waived > capitalised > paid > partial (`d ≥ today`) > upcoming.
+- `interestDueToDate` = unpaid regular interest of periods with `d_k ≤ today`, plus all unpaid deferred interest.
+- `nextDue` = the first period with `d_k ≥ today` and anything open; its amount = unpaid interest + unpaid part.
+- **`previewAllocation(amount, t)`** replays all recorded items plus a probe payment at t, sorted last on its date. The split is exact, including back-dated t.
+  - `payoff(t)` = the probe's allocation for an unbounded amount (`2^52` paise). This equals principal + unpaid regular interest of `d_k ≤ d_c` (`I_c` in full) + deferred. It is 0 once closed.
+  - `closesLoan` = the loan is open now and the probe closes it.
+- **`interestWaived`** = `interestWaive` event amounts + the interest share of waiver txs. `principalWaived` = the waiver txs' principal share. A waiver tx's split counts in a period's `paidInterest` / `paidPrincipal`, like the upfront engine's pool.
+- **Adapter:**
+  - row `due` = I − waived − capitalised + Q (deferred stays in `due`);
+  - `paid` = paid interest + paid deferred + paid part;
+  - status: paid if `paid ≥ due`; otherwise overdue if past with regular or part unpaid; past with only deferred left → `upcoming`; future → dueToday / upcoming / planned (same 7-day window as upfront).
+  - So waived / capitalised read as paid, and with nothing paid their due is 0, as §3 says. With a partial payment, `due` = what was paid, so `remaining` is never negative.
+  - `nextDue` = the first open row that is overdue or not past. A past deferred-only row is skipped.
+  - `totalPaid` = cash; `totalWaived` = waiver txs; `excess` = the replay's.
+  - `clearedBps` = (principal collected + principal waived) / (**sanctioned + capitalised**), clamped, so a closed loan reads 100% even after capitalisation.
+  - `maturityDate`: fixed style = `projectedLastDue` (last generated period + ⌈unscheduled ÷ ppp⌉ steps); open-ended = `nextDue.date`, else the last period, else `firstDueDate`.
+- **Bad data:**
+  - `repaymentStyle == fixedPrincipal` with no `principalPerPeriod` is treated as open-ended;
+  - a null `interestRateBps` is 0;
+  - sanctioned 0 is closed on `disbursedOn` with no periods.
+- **Portfolio:**
+  - `interestEarned` / `principalRecovered` add up the replay's cash allocations (interest + deferred / principal) of every interest projection passed in `projections`, active or not, restricted to tx ids in `allTransactions` (the window). Waivers are excluded.
+  - The `…ThisMonth` pair keeps only payments dated in today's month (Stitch 11f "Interest earned this month").
+  - Active interest loans already use `p.excess` (from the replay). History interest loans use the passed projection's excess, else none.
+- **Performance:** periods keep paise as ints, with `Money` getters, and owner actions sit in a side object. Action lookup is a binary search; a `CivilDate`-keyed map cost about 20 ms. Sorting uses an int date key.
+
+API for Task 47:
+- `ContractProjection projectAny({required Contract contract, required List<Installment> installments, required List<LedgerTransaction> transactions, List<ContractEvent> events = const [], required CivilDate today})`: the single entry point (barrel `ledger.dart`).
+- `InterestProjection projectInterestLoan({required Contract contract, required List<LedgerTransaction> transactions, required List<ContractEvent> events, required CivilDate today})`.
+- `ContractProjection toContractProjection(InterestProjection ip)`; `ContractProjection.interest` → the `InterestProjection?`.
+- `InterestProjection`:
+  - `contract`, `today`, `periods`;
+  - `principalOutstanding`, `interestDueToDate`, `overdueInterest`, `overduePrincipalParts`, `deferredOutstanding`;
+  - `interestCollected`, `principalCollected`, `interestWaived`, `principalWaived`, `interestCapitalised`;
+  - `cashCollected`, `waiverTotal`, `excess`;
+  - `nextDue` (`InterestNextDue{date, amount}`), `maxDaysOverdue`, `closedOn`, `projectedLastDue`;
+  - `rateHistory` (`InterestRateChange{eventId, effectiveFrom, rateBpsBefore, rateBpsAfter, recordedByName, recordedAt, note}`);
+  - `allocations` (`InterestAllocation{txId, date, isWaiver, amount, interest, principal, deferred, excess, principalAfter}`);
+  - `isClosed`, `hasOverdue`, `isClosedBy(CivilDate)`, `rateBpsFor(CivilDate dueDate)`;
+  - `Money payoff(CivilDate t)`;
+  - `InterestPaymentPreview previewAllocation(Money amount, CivilDate t)` → `{interest, principal, deferred, principalAfter, refusedOver, closesLoan}`. Refuse the payment when `refusedOver > 0`; close the contract when `closesLoan`.
+- `InterestPeriod`:
+  - `seq`, `dueDate`, `openingPrincipal`, `rateBps`, `interest`, `principalPart`;
+  - `paidInterest`, `paidPrincipal`, `interestWaived`, `interestCapitalised`, `interestDeferred`, `deferredPaid`;
+  - `unpaidInterest`, `unpaidPrincipalPart`, `deferredUnpaid`;
+  - `status` (`InterestPeriodStatus.paid|partial|overdue|upcoming|waived|capitalised|deferred`), `daysOverdue`, `eventLabels`.
+- `int interestForPeriodPaise(int rateBps, int principalPaise)`, for the create-form preview.
+- `PortfolioMetrics.interestEarned`, `principalRecovered`, `interestEarnedThisMonth`, `principalRecoveredThisMonth`.
+
+Known limitations:
+- **Call sites:** `ledger_providers` / `contract_providers` call `projectAny` without events. Task 47 must load `contractEvents`, pass them, and add them to the memo key.
+  - `onboarding_draft.dart` and `rollover_repository.dart` still call `projectContract`. They are upfront-only in Phase 1; the rollover guard for interest loans is Task 47's.
+- **Portfolio inputs:** `interestEarned` only sees interest loans whose projection is in `computePortfolio(projections:)`. A closed interest loan contributes, and its excess is checked, only if the caller passes its projection.
+- **Calendar due amounts:** interest-loan rows count in the chart's due series. Future interest beyond the horizon is not projected; only the next upcoming period is.
+- **`daysOverdue` per row** in the adapter is per period; `maxDaysOverdue` is the oldest period's.
+- **Benchmark headroom:** timing depends on machine load. Best of 5 is asserted; observed 18 ms plain and 29 ms under coverage.
+
+**kani-orchestrator:role-ui-team — Task 47 Write paths + providers:**
+
+Files created/modified:
+- `lib/features/contracts/data/contract_repository.dart` — `CreateInterestLoanCommand` (+ `errors`, `anchors`), `planInterestLoan`, `ContractRepository.createInterestLoan`; `LoanTermsInput` += `scheduleMonthDays` / `everyNWeeks`; `commandAnchors`; `validateCommandTerms` / `planNewContract` pass the semi-monthly / custom anchors (upfront create, rollover and onboarding all go through them).
+- `lib/features/contracts/data/contract_event_repository.dart` (new) — `ContractEventRepository` (5 owner actions), `ContractEventTarget`, `ContractEventFields`.
+- `lib/features/payments/data/payment_repository.dart` — `ContractSnapshot.events` + `interestOn(today)`; `recordPayment` interest branch (payoff check, split, close on clearance); `interestPaymentError`; `closeWithWaiver` settles the payoff for interest loans (replay must close; waiver split on the entry); `reversePayment` reopens / reports the balance from the replay.
+- `lib/features/rollover/data/rollover_repository.dart` — interest-loan guard (`interestRolloverMessage`).
+- `lib/features/contracts/data/onboarding_plan.dart`, `application/onboarding_draft.dart`, `application/contract_draft.dart` (`monthDays`, `everyNWeeks`, `anchors`; `defaultFirstDue` handles semi-monthly / custom), `application/contract_providers.dart` (create / onboard pass the anchors), `rollover/application/rollover_providers.dart`, `presentation/screens/onboard_contract_screen.dart` — anchor plumbing.
+- `lib/features/contracts/data/ledger_snapshot_repository.dart` — `watchContractEvents(cid)` (whole collection), `watchContractEventsOf(cid, contractId)` (deployed index), `watchTransactionsOfContracts(cid, ids)` (`whereIn` chunks of 30) and `combineLatestLists`.
+- `lib/features/contracts/application/ledger_providers.dart` — `companyContractEventsProvider`; `ProjectionMemo.project(events:)` with events in the memo key; `activeProjectionsProvider` waits for and passes the events.
+- `lib/features/contracts/application/contract_providers.dart` — `contractEventsProvider(id)`, `ContractView.events` / `.interest`, `interestProjectionProvider(id)`, `payoffProvider(id)`, `ContractActions.createInterestLoan`, `contractEventRepositoryProvider`, `ContractEventActions`.
+- `lib/features/payments/application/payment_providers.dart` — `view.snapshot` carries the events.
+- `lib/features/dashboard/application/portfolio_providers.dart` — `historyInterestIds`, `historyInterestTransactions`, `historyProjectionMemo`, `historyInterestProjections`; `portfolioProvider` passes the closed interest loans' replays into `computePortfolio`.
+- `lib/domain/ledger/interest_terms.dart` (new, exported by `ledger.dart`) — `validateInterestLoanTerms`, `interestLoanFigures` / `InterestLoanFigures`, `maxInterestPeriods`.
+- `lib/domain/ledger/interest_projection.dart` — public `interestSchedulePrefs`, `interestFirstDue`, `interestDueDatesAfter`, `isInterestDueDate` (`_Replay` now uses `interestSchedulePrefs`; behaviour unchanged).
+- `lib/domain/ledger/schedule_generator.dart` — `SchedulePrefs.only(frequency, …)`.
+- `lib/domain/ledger/row_settlement.dart` — empty for interest loans (it null-asserted `installmentId`; the contract view of an interest loan crashed).
+- `lib/domain/activity/activity_builder.dart` — `interestLoanMeta`, `InterestSplit`; `loanCreated` adds `kind` / `rateBps` / `style` for interest loans; `paymentRecorded` / `waiverRecorded` take an optional `split`.
+- Tests (55 new): `test/features/contracts/s11b_interest_create_test.dart` (11), `s11b_contract_events_test.dart` (13), `s11b_interest_providers_test.dart` (6), `s11b_rules_fixture_test.dart` (1), `interest_test_support.dart`; `test/features/payments/s11b_interest_payment_test.dart` (9); `test/domain/ledger/s11b_interest_terms_test.dart` (15).
+- `firebase/test/tester_s11b.test.js` (new, 15 tests) + `firebase/test/fixtures/s11b_maps.json` (generated by `s11b_rules_fixture_test.dart` on every `flutter test`).
+
+Results:
+- `flutter analyze`: clean. `flutter test`: 2179 passed (baseline 2124 + 55).
+- `--branch-coverage` on `test/domain`: every new domain line is covered (`interest_terms.dart`, `interest_projection.dart`, `schedule_generator.dart`, `row_settlement.dart` 100% lines).
+- Rules: the exact Dart maps of 12 steps (3 interest creates, 2 collector payments, rateChange, interestWaive, its reversal, interestCapitalise, the rate change's reversal, interestDefer, the collector's closing payment with the `contractActive` flips) pass the **deployed rules unchanged**; each owner step is denied for the collector first, each collector step for a non-member. Full `npm test`: 941 tests, 940 passed on the first run; the one failure was a 20 s timeout in `sprint7c_queue.test.js` while `flutter test` loaded the machine, and that file passed on its own rerun (with `sprint11_interest` and `tester_s11b`: 161 passed).
+
+Key decisions:
+- **Stored strings (new):**
+  - `loanCreated.meta` for interest loans: `kind: 'interest'`, `rateBps`, `style` (`openEnded` | `fixedPrincipal`). Upfront entries are unchanged.
+  - Payment / waiver split: `meta.interestPaise` (regular interest), `meta.principalPaise`, and `meta.deferredPaise` only when > 0. The design text said `meta.interest/principal`; the `…Paise` suffix follows every other money key in `meta` (`cashPaise`, `sanctionedPaise`). Informational only; reports use the replay. For a waiver the split is the **waiver's** share (cash always takes interest first), from a replay with the new payment + waiver.
+  - Period-action activity `amountPaise` = the period's unpaid interest from the engine; a reversal's = what the replay applied for the original action (omitted for rate changes and ₹0).
+- **Interest create:** owner check in the repository too (`LedgerActor.role`), then `validateInterestLoanTerms` (fee wording "Processing fee"; fixed style ≤ 366 periods; open-ended refused when the per-period interest rounds to ₹0, since the rules need `installmentPaise > 0`). `firstDueDate` is stored as d₁ (anchored, as upfront stores its first row). One batch: contract, disbursement (sanctioned − fee), `nextLoanNo` increment, attachments, `loanCreated`. Only the anchors the frequency uses are stored (`SchedulePrefs.only`), never `kind` on upfront docs.
+- **Payment:** the projection is built for `CivilDate.todayIst(clock)` from contract + transactions + events; refused when `amount > payoff(paidOn)` with "The most this loan can take on this date is ₹X (payoff)." (`formatInr`); `refusedOver > 0` is re-checked defensively. Closes when `previewAllocation.closesLoan` (status, `closedAt`, `contractActive` flips, as upfront). Non-active interest loans refuse payments (no late-payment branch; interest loans are never rolled over). `balanceAfter` = payoff on `paidOn` − amount.
+- **Foreclosure:** "Close loan" = `payoffProvider` amount through `recordPayment`. Settle for less = the existing `closeWithWaiver`: for interest loans cash + waiver must equal `payoff(paidOn)` and the replay with both must close.
+- **Reversal of a payment** on an interest loan reopens when the replay with the reversal is no longer cleared (the upfront `pool < sanctioned` test is wrong for interest loans); `balanceAfter` = payoff today.
+- **ContractEventRepository:** one batch = event (ids: event uuid, `activityId` uuid = the activity doc id) + activity from the Task 44 factories. Validation: owner (`PermissionDeniedFailure`), interest kind, status active (reversals: active or closed); rate 1–5000 and ≠ `rateBpsFor(effectiveFrom)` (stored as `rateBpsBefore`), `effectiveFrom` strictly after today and on the loan's period schedule (`isInterestDueDate`); period actions only on a generated period with `dueDate < today` and unpaid regular interest, and no non-reversed action on that date; reason (waive, reversal) required and note optional, trimmed, ≤ 200; a reversal targets a known, non-reversal, not-yet-reversed event (`NotFoundFailure` / `ValidationFailure`). If the replay with the new event closes (or, for a reversal on a closed loan, reopens) the loan, the same batch updates `status` / `closedAt` and the `contractActive` flips follow (a waive/defer cannot close in practice, since payments pay interest before principal; reopening after reversing a waive is tested).
+- **Rollover guard:** `RolloverRepository.rollover` throws `ValidationFailure(netCash, interestRolloverMessage)` for any interest loan before anything else. Onboarding stays upfront-only (it never writes `kind`).
+- **Listeners:** one whole-collection `contractEvents` listener per company (`companyContractEventsProvider`) feeds the active projections; the detail view uses the per-contract `(contractId, clientRecordedAt)` query. The memo compares each contract's events (sorted by id) like its transactions, so a new / reversed event re-projects only that contract.
+- **Closed interest loans in the portfolio:** their full transaction history is needed for the replay (the history listener is windowed), so `historyInterestTransactions` listens to `transactions where contractId in [closed interest ids]` (30 per chunk, re-attached only when the id set changes). With no closed interest loan nothing is attached (and `historyInterestProjections` is `[]` at once).
+- `payoffProvider` returns an upfront loan's `outstanding`, so the UI can use it for any loan.
+
+API for Sprint 11c UI:
+- `ContractActions.createInterestLoan({required Borrower borrower, required Money sanctioned, required int interestRateBps, required RepaymentStyle repaymentStyle, required Frequency frequency, required CivilDate firstDueDate, required CivilDate disbursedOn, UpfrontMode feeMode = flat, int feeInput = 0, Money? principalPerPeriod, int? preferredWeekday, int? preferredMonthDay, List<int>? scheduleMonthDays, int? everyNWeeks, String? guarantor, String? notes, String? purpose, List<PreparedAttachment> attachments})` → `Future<LedgerWriteResult>`.
+- Form preview / validation (pure): `validateInterestLoanTerms(...)` → `List<ValidationError>` (fields `sanctioned`, `upfrontInput`, `interestRateBps`, `principalPerPeriod`, `preferredWeekday`, `preferredMonthDay`, `scheduleMonthDays`, `everyNWeeks`, `firstDueDate`); `interestLoanFigures(...)` → `{fee, netDisbursed, firstDue, periodCount}`; `interestForPeriodPaise(rateBps, principalPaise)`.
+- Upfront create / onboard / rollover: `ContractDraft(monthDays:, everyNWeeks:)` (+ `anchors`), `ContractActions.onboard(scheduleMonthDays:, everyNWeeks:)`, `defaultFirstDue(today, f, weekday:, monthDay:, monthDays:, everyNWeeks:)`.
+- Providers: `interestProjectionProvider(contractId)` → `AsyncValue<InterestProjection?>`; `payoffProvider(contractId)` → `AsyncValue<Money?>`; `contractEventsProvider(contractId)` → `AsyncValue<List<ContractEvent>>`; `ContractView.events`, `ContractView.interest`; `companyContractEventsProvider`.
+- Payments (unchanged signatures): `PaymentActions.record(view:, amount:, paidOn:, mode:, …)` — refusal message carries the payoff; `PaymentActions.closeWithWaiver(view:, cash:, waiver:, reason:, paidOn:, …)` with `cash + waiver == payoff(paidOn)`. Live split for the sheet: `view.interest!.previewAllocation(amount, paidOn)`.
+- Owner actions: `ContractEventActions` (`contractEventActionsProvider`): `changeRate({view, effectiveFrom, newRateBps, note})`, `waiveInterest({view, periodDueDate, reason})`, `capitaliseInterest({view, periodDueDate, note})`, `deferInterest({view, periodDueDate, note})`, `reverseEvent({view, eventId, reason})` → `Future<LedgerWriteResult>` (id = the new event). Errors: `PermissionDeniedFailure`, `NotFoundFailure`, `ValidationFailure` with `ContractEventFields.effectiveFrom | interestRateBps | periodDueDate | reason | note | contract`.
+- Rate dialog choices: `interestDueDatesAfter(contract, today, count: 3)`; check: `isInterestDueDate(contract, d)`; current rate: `view.interest!.rateBpsFor(d)`.
+
+Known limitations:
+- `QuickAmounts` / `validateRecordAmount` in `payment_providers.dart` still use `projection.outstanding`, which for interest loans is principal + interest due to date, not the payoff. The interest Record Payment sheet (Task 49) must use `payoffProvider` / `previewAllocation`; the repository enforces the payoff either way.
+- `LoanTermsController` (presentation) does not yet carry `monthDays` / `everyNWeeks`, so a rollover screen prefilled from a semi-monthly / custom loan needs Task 48's pickers before it validates.
+- `historyInterestTransactions` loads the full history of every closed interest loan (`whereIn` chunks); fine for Phase 1 volumes, worth a cap or a summary doc if closed interest loans grow into the thousands.
+- An owner event that would close a loan is handled (close in the same batch) but cannot occur with the §3 allocation order, so only the reopen path is tested.
+
+**Module Lead — Sprint 11b Review (attempt 1):**
+Date: 2026-12-08
+
+Checklist:
+- [x] Component alignment with tech design
+- [x] Interface consistency (API contracts match)
+- [x] No hardcoded secrets
+- [x] Input validation present
+- [x] Error handling at integration points
+
+**Findings:**
+- No critical issues.
+- **Engine (45):**
+  - 100% line and branch coverage on `interest_projection.dart`.
+  - Reproduces the Section 1 reference table: week 4 ₹500 → ₹392 interest + ₹108 principal → ₹9,692.
+  - The Stitch 11b/11e figures also match: payoff ₹10,192; 1.5% → ₹147.
+  - Benchmark: 18 ms plain, 29 ms under coverage (target < 50 ms).
+- **Writes (47):**
+  - every action is one batch with exactly one activity;
+  - an overpayment is refused with the payoff in ₹ and nothing is written;
+  - a payment clears and closes the loan;
+  - reversing a payment or an event reopens the loan when the replay says it isn't cleared;
+  - the rollover guard is in place.
+  - The exact Dart-written maps replay 15/15 against the deployed rules, with each owner step denied for a collector. No rules change was needed.
+- **Interpretation to confirm at the human gate:** allocation step 3 (fixed style) pays **overdue principal parts before the current part**, oldest first, per §3. Section 1's text listed the current part first. Oldest-first is conventional, so the engine keeps it unless the user decides otherwise.
+- **Accepted naming:** the activity meta stores the split as `interestPaise` / `principalPaise` / `deferredPaise`, matching the other money keys. Task 50 reads these.
+- **Fixed in passing:** `rowSettlements` crashed on interest loans, which have no stored installments. It now returns empty.
+- **Carried to 11c:**
+  - the Record Payment quick amounts and validation must use `payoffProvider` / `previewAllocation` (the repository already enforces the payoff);
+  - `LoanTermsController` needs the semi-monthly day pair and every-N-weeks fields (Task 48);
+  - **until then, rolling over a semi-monthly or custom upfront loan fails validation.** No such loans exist yet, because the UI can't create them.
+- **Flake noted:** `sprint7c_queue.test.js` timed out once while `flutter test` ran concurrently, and passed on rerun.
+
+**Tester — Sprint 11b Results (attempt 1):**
+
+Date: 2026-12-08. New independent tests with hand-computed expectations: `test/domain/ledger/tester/s11b_tester_interest_test.dart` (16) and `test/features/contracts/tester_s11b_repo_test.dart` (4). No production code was changed.
+
+Suites: `flutter analyze` clean. `flutter test` 2199 passed, 0 failed (2179 + 20 tester), including the existing upfront ledger tests and the benchmark. `npm test` (emulator) 941 of 941 passed on the first run. Line coverage on `test/domain`: `interest_projection.dart` 410/410 and `interest_terms.dart` 39/39.
+
+| # | Test Case | Type | Expected | Actual | Result |
+|---|-----------|------|----------|--------|--------|
+| 1 | Reference table, ₹10,000 at 2% weekly | happy | Weeks 1–4: opening 10,000 / 10,000 / 9,800 / 9,800; interest 200 / 200 / 196 / 196. 14 Dec ₹400 → 200/200 → ₹9,800. 28 Dec ₹500 → 392/108 → ₹9,692. Next due 4 Jan ₹194 (193.84) | As expected | pass |
+| 2 | Reference on 28 Dec before the ₹500 payment | edge | 21 Dec overdue by 7 days; overdue ₹196; due to date ₹392; payoff ₹10,192 | As expected | pass |
+| 3 | 2nd example: ₹50,000 monthly at 3%, paying ₹1,500, then ₹6,500, then missing a month, then ₹3,000 | happy | 1,500/0; 1,500/5,000 → ₹45,000; Mar and Apr interest ₹1,350 each; ₹3,000 → 2,700 interest (1,350 overdue + 1,350 current) + ₹300 principal → ₹44,700; next 1 May ₹1,341 | As expected | pass |
+| 4 | 2nd example on 15 Mar, with the March period unpaid | edge | 1 Mar overdue, 14 days; overdue ₹1,350; payoff ₹47,700 (45,000 + 1,350 + 1,350 full current) | As expected | pass |
+| 5 | Rounding half up (`interestForPeriodPaise`) | edge | 1.5% of ₹9,833 = 147.495 → ₹147; 2% of ₹9,825 = 196.50 → ₹197; 2% of ₹9,824.75 → ₹196 | As expected | pass |
+| 6 | Rounding in the engine | edge | Paying ₹375 on 7 Dec → 9,825 → next interest ₹197. A ₹9,833 loan at 1.5% → ₹147 | As expected | pass |
+| 7 | Rate change 2% → 1.5% from 28 Dec, recorded 14 Dec; then its reversal | happy | 7, 14 and 21 Dec stay at 2% (200/200/196); 28 Dec is 1.5% → ₹147; payoff ₹10,143; rate history has 1 entry. After the reversal: 28 Dec ₹196 and payoff ₹10,192 | As expected | pass |
+| 8 | Waive 21 Dec, then pay ₹500 on 28 Dec | happy | 21 Dec waived (₹196 waived, unpaid 0); the ₹500 → 196 current + 304 principal → ₹9,496; overdue 0 | As expected | pass |
+| 9 | Capitalise 21 Dec on 22 Dec, viewed on 4 Jan | happy | 28 Dec period keeps opening ₹9,800 / ₹196 (it started 21 Dec; §3 "periods starting after that date"); 4 Jan opens at ₹9,996 → ₹200 (vs ₹196); overdue ₹196 (28 Dec only) | As expected (my first expectation, 28 Dec opening ₹9,996, misread §3; corrected to the design) | pass |
+| 10 | Defer 21 Dec, then pay ₹500 on 28 Dec | edge | Not overdue (`hasOverdue` false), ₹196 deferred; ₹500 → 196/304, deferred 0; payoff ₹9,692; preview ₹9,692 → principal 9,496 + deferred 196, closes; ₹9,496 → deferred 0, stays open; ₹1,000 → no deferred | As expected | pass |
+| 11 | Payoff mid-period (24 Dec) | edge | ₹10,192 (includes the full 28 Dec interest); ₹10,193 → `refusedOver` ₹1; ₹10,192 → closes, principal 0 | As expected | pass |
+| 12 | Back-dated ₹196 paid on 21 Dec, recorded 29 Dec after the 28 Dec ₹500 | edge | Timeline p1, p2, late, p4; 28 Dec ₹500 re-splits to 196/304 → ₹9,496; 21 Dec paid | As expected | pass |
+| 13 | Reversal of the 14 Dec ₹400 | edge | 21 Dec opening ₹10,000 / ₹200; overdue ₹400; principal ₹10,000 | As expected | pass |
+| 14 | Upfront loan: `projectAny` vs `projectContract` | happy | Identical outstanding, paid, excess, overdue and row due/paid/status; `interest` null; interest earned and principal recovered ₹0 | As expected. All existing upfront ledger and portfolio tests pass unchanged | pass |
+| 15 | Closed interest loan with paid ₹10,800 > sanctioned ₹10,000 | edge | Not in `excessToReview` | Empty | pass |
+| 16 | Repository: payment 1 paisa over the payoff (₹10,192.01) | failure | `ValidationFailure` mentioning ₹10,192; no batch, no activity, still 3 transactions | As expected | pass |
+| 17 | Repository: payment equal to the payoff (₹10,192) | happy | One batch; `closed` true; status `closed`; `closedAt` Timestamp; replay closed, interest ₹792, principal ₹10,000 | As expected | pass |
+| 18 | Repository: a collector calls changeRate, waive, capitalise, defer and reverseEvent | failure | Each throws `PermissionDeniedFailure`; no batches, events or activity | As expected | pass |
+| 19 | Repository: owner rate change effective today, or on a non-due date (Tue 5 Jan) | failure | `ValidationFailure`, nothing written. 4 Jan → one batch, before 200 → after 150 | As expected | pass |
+| 20 | Full suites (`analyze`, `flutter test`, `npm test`) | regression | Clean / all pass | Analyze clean; 2199/2199; 941/941 | pass |
+
+**Bugs Found:** None.
+
+**Note for the human gate:** a capitalise (and likewise a principal payment) made during a period affects the interest from the *following* period, not the one already running. This matches §3 and the "principal reduction applies to the next period" rule.
+
+**Sprint Test Summary:** 20 passed, 0 failed.
+
+**Human verification (2026-12-08):** the user approved Sprint 11b and confirmed two behaviours as designed:
+1. **Fixed-principal allocation:** overdue principal parts are paid first, oldest first, then the current part. This supersedes the order in the Section 1 AC text.
+2. **Timing:** principal changes (a mid-period principal payment, or capitalised interest) affect interest from the **next** period. The running period's interest is fixed at its start.
+
+### Sprint 11c
+**Sprint Goal:** See Section 3, row 11c. On a device:
+- create a ₹10,000 open-ended 2% weekly interest loan;
+- record ₹200, then ₹400, and see the split and principal ₹9,800;
+- a missed week shows overdue;
+- the owner waives it, adds it to principal or defers it, and changes the rate to 1.5% from the next period;
+- Close loan shows the payoff and closes the loan;
+- a collector sees no owner actions;
+- semi-monthly and custom work on an upfront loan too.
+
+**kani-orchestrator:role-ui-team — Task 48 UI create + frequencies:**
+
+Files created/modified:
+- `lib/features/contracts/application/interest_loan_draft.dart` (new) — `InterestLoanDraft` (pure): validation via `validateInterestLoanTerms`, fee / net cash, `interestPerPeriod` (`interestForPeriodPaise`), d₁, `dueDates`, `periodCount`, `lastDue`, `preview(count: 3)` (`InterestPreviewRow{date, interest, principal, total}`); `frequencyCadence`.
+- `lib/features/contracts/presentation/widgets/loan_terms_controller.dart` — semi-monthly day pair (default 1 & 16, kept ascending), every-N-weeks (default 2, clamped 1–8), ctor prefill `monthDays` / `everyNWeeks`; interest inputs (rate → bps, repayment style, principal per period); `interestDraft(today)` (the fee reuses the upfront Flat / % inputs).
+- `lib/features/contracts/presentation/widgets/frequency_picker.dart` (new) — Daily · Weekly · Semi-monthly · Monthly · Custom as wrapping choice chips (keys `frequency_<name>`, wrap key `frequency_toggle`).
+- `lib/features/contracts/presentation/widgets/collection_day_picker.dart` — semi-monthly: two day chips (`semi_day_0/1`, "1st" / "16th") opening a 1–31 picker dialog (the other day disabled); custom: "Repeat: Every N weeks" dropdown (`every_n_weeks_picker`) + "On" weekday chips; `collectionDayErrorFields`, `ordinalDay`.
+- `lib/features/contracts/presentation/widgets/loan_schedule_fields.dart` — uses `FrequencyPicker` and the new picker params (upfront new / existing / rollover get all five frequencies).
+- `lib/features/contracts/presentation/widgets/deduction_fields.dart` (new) — the Flat ₹ / % control extracted from `LoanAmountFields` (same keys), titled per use: upfront interest or "Processing fee (optional)".
+- `lib/features/contracts/presentation/widgets/loan_amount_fields.dart` — now uses `DeductionFields` (no visual change).
+- `lib/features/contracts/presentation/widgets/contract_kind_toggle.dart` (new) — "Upfront interest · Interest per period".
+- `lib/features/contracts/presentation/widgets/interest_terms_fields.dart` (new) — Principal, "Interest rate per period" % (2 decimals) + "₹200 interest due every week · principal repaid any time", repayment style Open-ended / Fixed principal + interest, principal per period + "10 periods · last due 16 Jan 2024", processing fee + "Net cash handover ₹9,800".
+- `lib/features/contracts/presentation/widgets/interest_schedule_fields.dart` (new) — frequency, collection day(s), "First due date" (shows d₁), preview.
+- `lib/features/contracts/presentation/widgets/interest_preview_card.dart` (new) — "Preview": "2% per period · Processing fee ₹200", 3 rows (date · "₹200 interest · ₹1,000 principal" · total), end line ("10 periods · last due …" / "Principal repaid any time"); tabular figures; semantics summary.
+- `lib/features/contracts/presentation/screens/create_contract_screen.dart` — kind toggle under New / Existing; interest steps "Principal & interest" / "Repayment schedule"; submit → `ContractActions.createInterestLoan` (only the anchors the frequency uses); footer "Outflow ₹X · first due ₹Y"; same success snackbar / navigation and inline `AppFailure` error as upfront; attachments, guarantor, purpose, notes shared by both kinds.
+- `lib/core/widgets/segmented_toggle.dart` (shared, minimal) — opt-in `wrapLabels` (2-line centred labels) so the two long toggles fit 360dp at 1.3×; default unchanged.
+- `lib/features/rollover/presentation/screens/rollover_screen.dart` (shared, minimal) — prefill passes `scheduleMonthDays` / `everyNWeeks`, so rolling over a semi-monthly / custom upfront loan validates (closes the 11b carry-over).
+- Tests: `test/features/contracts/s11c_create_interest_screen_test.dart` (15: open-ended + fixed creates at 400×1, 400×1.3, 1200×1 with the stored maps; validation errors with nothing written; helper per frequency; switching back to upfront; upfront semi-monthly (1st/16th → 5th/16th via the dialog) and custom (every 2 → 3 weeks on Monday) previews + saved anchors at the 3 variants), `s11c_interest_loan_draft_test.dart` (6: 200/200/200; 1200/1180/1160 and last due 8 Feb 2027 for the Stitch example; remainder period; invalid; cadence/ordinals; controller pair / clamp / prefill).
+- Results: `flutter analyze` clean for my files (one info remains in the teammate's `test/features/contracts/interest_widget_harness.dart`: unnecessary import); `flutter test` 2220 passed, 0 failed (it was run while Task 49 was in progress).
+
+Key decisions:
+- The interest inputs live in `LoanTermsController` (one controller per form). The processing fee reuses the upfront Flat / % inputs, so the "existing control" is literally shared (`DeductionFields`). Switching kind keeps the shared values (principal, fee, frequency).
+- The frequency picker uses wrapping chips (as in Stitch 11a) instead of the 3-segment toggle, so 5 options stay visible at 360dp and 1.3×. The old toggle key `frequency_toggle` is now on the Wrap, and the label taps in the existing tests still work.
+- Custom defaults to every **2** weeks (every 1 week equals weekly); semi-monthly to the 1st & 16th. The day dialog disables the other day of the pair, so the pair is always distinct and is kept ascending.
+- Preview rows assume on-time payments (interest on the opening principal; the last fixed period takes the remainder). The engine stays the source of truth after save. The "First due date" field shows d₁ (anchored), which is what the repository stores.
+- The upfront title stays "New loan contract" (sentence case, which existing tests assert).
+
+Known limitations:
+- The 1–31 day picker is a simple chip grid dialog, not a calendar.
+- The onboarding (existing loan) screen gains semi-monthly / custom through `LoanScheduleFields`; onboarding remains upfront-only, as in Phase 1.
+- `dart format` touched the teammate's `test/features/contracts/s11c_interest_detail_test.dart` (whitespace only, through a glob).
+
+**kani-orchestrator:role-ui-team — Task 49 UI payment + detail + owner actions:**
+
+Files created/modified:
+- `lib/features/payments/presentation/screens/record_payment_sheet.dart` — interest branch `_interestForm` (Stitch 11b): "Interest due now ₹X" / "Principal ₹Y" pills, Interest only / Interest + ₹Q principal (fixed style) / Close loan ₹payoff chips, live split card from `previewAllocation`, payoff refusal, owner "Settle for less" against the payoff; shared `_entryFields` / `_submitArea`; the receipt uses the split. Upfront sheet unchanged.
+- `lib/features/payments/presentation/widgets/interest_due_header.dart` (new) — the two header pills + "₹196 overdue + ₹196 current".
+- `lib/features/payments/presentation/widgets/interest_split_card.dart` (new) — "How this payment is applied" (interest, deferred, principal, principal after, "Closes the loan"), with a one-line semantics summary.
+- `lib/features/payments/presentation/widgets/receipt_share_panel.dart` — optional `principalAfter` ("Principal outstanding ₹X" instead of "Balance").
+- `lib/features/payments/application/interest_receipt.dart` (new) — `interestReceiptMessage` ("Received ₹400 (₹200 interest, ₹200 principal) from … via Cash. Principal outstanding ₹9,800. — Company"; "Loan #N closed." on payoff; deferred share listed when > 0).
+- `lib/features/contracts/application/interest_labels.dart` (new) — rate labels (`ratePeriodNoun`, `rateShortLabel`, `ratePercentFixed`), `parseRateBps` / `rateChangeError` (0.01–50%, ≠ current, ≤ 2 decimals), `InterestPaymentFigures.of(ip, paidOn)`, `principalPaidByPeriod`, `contractEventLabel`, `interestOverdueLabel`.
+- `lib/features/contracts/presentation/screens/contract_detail_screen.dart` — `kind == interest` routes to `_interestBody` (Stitch 11c): header, tiles, overdue / excess / closed / deferred banners, next due, info note, rate history, owner-actions list, period timeline, ledger + attachments as today; expanded = summary left / periods right. Interest footer (overdue, else next due). Owner menu "Change interest rate". Footer bar extracted to `_footerBar` (upfront text unchanged).
+- `lib/features/contracts/presentation/widgets/` (new): `interest_summary_tiles.dart`, `interest_period_card.dart`, `interest_status_pill.dart` (7 statuses, colour + icon + label), `interest_rate_history_card.dart`, `interest_events_card.dart` (Undo / "Undone"), `interest_owner_action_sheet.dart` (Stitch 11d), `interest_rate_change_sheet.dart` (Stitch 11e), `undo_interest_event_dialog.dart`.
+- Tests (26 new): `test/features/contracts/interest_widget_harness.dart` (`pumpInterest`, `FakeEventActions`), `test/features/contracts/s11c_interest_detail_test.dart` (16), `test/features/payments/s11c_interest_payment_sheet_test.dart` (10).
+
+Results: `flutter analyze` clean; `flutter test` 2246 passed, 0 failed (includes Task 48's parallel tests).
+
+Key decisions:
+- **"Interest due now"** = the regular interest a payoff-sized probe pays on the chosen date (overdue + the current period in full); the overdue part = unpaid interest of periods due before that date. The figures follow the date field, so a back-dated payment shows that date's split and payoff.
+- **Prefill:** the interest due now (fixed style: + unpaid principal parts up to the current period). The "Interest + ₹Q principal" chip shows only when Q > 0.
+- **Refusal** text matches the repository's: "The most this loan can take on this date is ₹X (payoff)."; confirm is disabled and the split card hidden.
+- **Settle for less** on an interest loan uses `WaiverSplit(cash, payoff(paidOn))`, so cash + waiver == payoff as the repository requires. Its receipt keeps the existing waiver text.
+- **Per-period "Paid … principal":** the engine attributes open-ended principal to no period, so the card sums the replay's allocations dated in the period's window `(d_{k−1}, d_k]` (Stitch shows "₹200 interest + ₹200 principal" on 14 Dec).
+- **Owner actions** only on overdue periods with unpaid regular interest, active loans, owners. Keep overdue just closes the sheet. Waive sends the text as the required `reason`; capitalise / defer send it as the optional `note`. Undo (reason required) is offered for active or closed loans, as the repository allows.
+- **Rate dialog:** choices = `interestDueDatesAfter(contract, today)` (3, first = "next period"); "current" = `rateBpsFor(selected)`; preview uses today's principal outstanding ("Based on principal ₹9,800"). Opened from the rate-history card or the app-bar menu; bottom sheet on compact, dialog (max 560) on wider windows via `showAdaptiveSheet`.
+- **No Reschedule / Rollover** anywhere on interest loans (timeline doesn't use `InstallmentRowCard`; the sheet drops the rollover tab and card).
+- Status colours: paid sage, partial/upcoming amber, overdue terracotta, waived neutral, added-to-principal / deferred navy, each with its icon and label.
+
+Known limitations:
+- A daily open-ended loan renders every generated period (≤ ~366/year) in the timeline; no filter chips or paging for interest loans yet.
+- The rate-change preview is based on today's principal outstanding; a principal payment before the effective date changes the actual figure.
+- Task 47's `QuickAmounts` / `validateRecordAmount` remain upfront-only; the interest sheet no longer uses them.
+
+**Module Lead — Sprint 11c Review (attempt 1):**
+Date: 2026-12-08
+
+Checklist:
+- [x] Component alignment with tech design
+- [x] Interface consistency (API contracts match)
+- [x] No hardcoded secrets
+- [x] Input validation present
+- [x] Error handling at integration points
+
+**Findings:**
+- No critical issues. On the combined tree, `flutter analyze` is clean and `flutter test` passes 2246/2246.
+- **Task 48:**
+  - the loan type toggle, interest form, preview and frequency chips on both loan types;
+  - the Sprint 11b carry-over is fixed: rollover pre-fills the semi-monthly and every-N-weeks settings.
+  - Shared edit: `SegmentedToggle.wrapLabels` is opt-in, and the default is unchanged.
+- **Task 49:**
+  - the interest Record Payment sheet uses `previewAllocation` and `payoffProvider`, with the repository's refusal wording;
+  - the receipt shows the split;
+  - the interest detail screen has every status with icon + label, the rate history, and the owner actions list with Undo;
+  - the owner action and rate sheets are a bottom sheet on phones and a dialog (≤ 560) on expanded screens;
+  - collectors are gated; there is no Reschedule or Rollover on interest loans.
+- **Accepted decisions:**
+  - The per-period "principal paid" line sums the payments dated inside each period's window. The engine attaches open-ended principal to no period, and this matches Stitch 11c.
+  - The sheet's figures follow its date field, so a back-dated payment shows that date's payoff.
+- **Known limitations (logged for 11d / follow-up):**
+  - a daily loan's timeline lists every period, with no paging;
+  - the rate-change preview uses today's principal.
+- **The device check is still needed** for the human gate. The emulator wasn't running at review time.
+
+
+**Tester — Sprint 11c Results (attempt 1):**
+Date: 2026-12-08. Widget tests (there was no emulator). I added 15 tests in `test/features/contracts/s11c_tester_create_test.dart` (6) and `test/features/payments/s11c_tester_interest_sheet_detail_test.dart` (9). The team's 47 Sprint 11c tests were re-run and re-checked against the acceptance criteria. `flutter analyze` is clean. Full `flutter test`: 2261 passed, 0 failed. No production code was changed.
+
+| # | Test Case | Type | Expected | Actual | Result |
+|---|-----------|------|----------|--------|--------|
+| 1 | T48 Create an open-ended ₹10,000 loan at 2% weekly, at 400×1, 400×1.3 and 1200×1 (team) | happy | Helper "₹200 interest due every week · principal repaid any time"; 3 preview rows; saved with kind / rate / style / anchors | As expected | pass |
+| 2 | T48 Switch Upfront → Interest → Upfront after typing ₹1,00,000 / ₹30,000 (tester) | edge | The upfront fields and schedule preview are identical to before | Identical | pass |
+| 3 | T48 Rate 0 and 50.01 are refused; 50 and 0.01 are accepted; a 3rd decimal can't be typed (tester) | failure | Error "Enter a rate between 0.01% and 50% per period." and no preview for 0 / 50.01; ₹5,000 and ₹1 helpers; "1.505" is held as "1.50" | As expected | pass |
+| 4 | T48 Fixed style, principal per period ₹10,001 > ₹10,000 (tester) | failure | Inline error; nothing written; ₹10,000 exactly is accepted (1 period) | As expected | pass |
+| 5 | T48 Fixed ₹1,000 per period with a ₹200 fee (team) | happy | 1,200 / 1,180 / 1,160; "10 periods · last due 16 Jan 2024"; net ₹9,800 | As expected | pass |
+| 6 | T48 Custom N bounds (tester) | edge | The picker offers "Every week" … "Every 8 weeks" and nothing above 8 | As expected | pass |
+| 7 | T48 Semi-monthly interest loan with days 15 & 31 (tester) | edge | The other day of the pair is disabled in the dialog; the preview shows 15 Nov, **30 Nov** (31st → month end), 15 Dec; saved `[15, 31]`; one `loanCreated` activity entry carrying the kind and the rate | As expected | pass |
+| 8 | T48 Interest create form at 360dp, 1.3× text (tester) | edge | No overflow | None | pass |
+| 9 | T48 Upfront semi-monthly and custom: preview and saved anchors (team, 3 variants) | happy | Correct dates / maturity; `scheduleMonthDays` / `everyNWeeks` stored; no `kind` | As expected | pass |
+| 10 | T49 Sheet header, chips and live split for ₹500 on 28 Dec (team, 4 variants) | happy | ₹392 due now, ₹9,800 principal, split 392 / 108 / ₹9,692; no Rollover tab | As expected | pass |
+| 11 | T49 Type exactly the payoff ₹10,192 and confirm (tester) | happy | "Closes the loan"; the contract doc becomes `closed`; one ₹10,192 payment; the receipt says "Loan #01 closed." | As expected | pass |
+| 12 | T49 ₹10,193 (₹1 over the payoff) and ₹0 (tester + team) | failure | Confirm disabled; "…₹10,192 (payoff)." shown | As expected | pass |
+| 13 | T49 21 Dec deferred, then Close loan (tester) | edge | Due now ₹196; the split lists "deferred" ₹196; principal after ₹0 | As expected | pass |
+| 14 | T49 Upfront sheet unchanged: Rollover tab present (existing `record_payment_sheet_test.dart`) | edge | Passes unchanged | Passes | pass |
+| 15 | T49 Receipt strings: ₹400 reference example, ₹500 recorded, deferred + closing (team) | happy | "Received ₹400 (₹200 interest, ₹200 principal) … Principal outstanding ₹9,800. — …" | Exact match | pass |
+| 16 | T49 Closed interest loan (tester) | failure | No Record payment button | None shown | pass |
+| 17 | T49 Sheet at 360dp, 1.3× text, Close loan selected (tester) | edge | No overflow | None | pass |
+| 18 | T49 Detail of the reference loan at 4 variants (team) | happy | Tiles ₹9,800 / 2% / ₹400 / ₹200; overdue banner; periods Paid / Paid / Overdue / Upcoming; no Reschedule | As expected | pass |
+| 19 | T49 All 7 statuses at 360dp, 1.3× text (tester + team) | edge | Paid, Partial, Overdue, Waived, Added to principal, Deferred and Upcoming each show a label and an icon; no overflow | As expected | pass |
+| 20 | T49 Owner waive / capitalise / defer / keep and undo (team) | happy | One call each with the period date; Waive and Undo need a reason; Keep records nothing | As expected | pass |
+| 21 | T49 Waive with a whitespace-only reason (tester) | failure | Confirm disabled; nothing recorded | As expected | pass |
+| 22 | T49 Rate change validation: same rate, 0, 60, 1.505 (team) | failure | Each refused with its message; 1.5% → "Next interest ₹147 instead of ₹196" | As expected | pass |
+| 23 | T49 Rate change opened mid-period on 30 Dec (tester) | edge | Past / current starts (21 Dec, 28 Dec) not offered; "Mon, 4 Jan · next period" | As expected | pass |
+| 24 | T49 Collector on detail and sheet (team + tester) | failure | No period Actions, Change rate, menu, Undo or settle-for-less; can still record and Close loan | As expected | pass |
+
+**Bugs Found:** None.
+
+**Notes:**
+- No bug: after a failed submit, an input's error text stays visible for about 170 ms while it fades out. A test has to advance time before asserting the error is gone (row 4).
+- Not covered here because there is no emulator: the on-device walk-through in the sprint goal is still needed at the human gate.
+
+**Sprint Test Summary:** 24 passed, 0 failed. Of these, 15 are new tester widget tests. Full suite: 2261 / 2261.
+
+**Human verification, device walk-through (2026-12-08, Pixel Tablet emulator, live project, company Kani & Co, Loan #04):**
+
+Passed:
+- New loan → Interest per period at ₹10,000, 2%, weekly, open-ended. The hint shows "₹200 interest due every week", and the preview shows ₹200 interest · ₹0 principal per week.
+- Created Loan #04. The detail screen shows the tiles, next due Tue 15 Dec ₹200, and the 15 Dec period **Upcoming**.
+- **Record payment:** the chips "Interest due now ₹200" and "Principal ₹10,000", plus "Close loan ₹10,200".
+  - ₹400 gives a live split of ₹200 interest + ₹200 principal, leaving ₹9,800.
+  - ₹11,000 is refused with "The most this loan can take on this date is ₹10,200 (payoff)." and Confirm is disabled.
+- **Receipt:** "Received ₹400 (₹200 interest, ₹200 principal) from QA Test Borrower for Loan #04 on 8 Dec 2026 via UPI. Principal outstanding ₹9,800. — Kani & Co".
+- **Detail after the payment:** principal ₹9,800, 15 Dec **Paid**, next due 22 Dec ₹196.
+- **Change rate 1.5% from 22 Dec:** 22 Dec becomes ₹147, marked "Rate 2% → 1.5%"; 15 Dec is unchanged.
+- **Live Firestore:** contract `kind: interest`, `interestRateBps: 200`, `totalPaidPaise: 40000`; the event `rateChange` effective 2026-12-22, 200 → 150, with its `activityId`.
+
+Bugs sent to the fix pass (attempt 2):
+1. **Bug (money):** the rate-change "Effective from" offered the **running** period (15 Dec, already paid) as "next period" and selected it by default, which would re-price paid interest. The repository accepted it.
+2. **Display:** the Rate tile showed the future rate (1.5%) while 2% still applies.
+3. **Display:** the rate history's first line used the first due date instead of the disbursement date.
+4. **Observation:** typing into the empty principal field once produced ₹1,00,000. Not reproduced after clearing the field.
+
+Not exercised on the device: owner actions on an overdue period (no period is overdue yet on a new loan; widget-tested); the collector view.
+
+**kani-orchestrator:role-ui-team — Sprint 11c fix pass (attempt 2):**
+
+Files created/modified:
+- `lib/domain/ledger/interest_projection.dart`: adds `interestCurrentPeriodDue(contract, today)` (the first period due date on or after today), `interestRateChangeDates(contract, today)` (the next 3 due dates after it), `InterestProjection.currentPeriodDue`, and `InterestProjection.upcomingRateChange` (the first recorded change after the running period whose rate differs from the running period's rate).
+- `lib/features/contracts/data/contract_event_repository.dart`: `changeRate` now refuses `effectiveFrom` on or before `ip.currentPeriodDue`, with ValidationFailure(effectiveFrom, "The rate can change from the next period onwards."). The existing future/on-schedule check stays.
+- `lib/features/contracts/presentation/widgets/interest_rate_change_sheet.dart`: the chips come from `interestRateChangeDates`. The first chip is "· next period" and is selected by default. The preview reads "Interest from 22 Dec ₹147 instead of ₹196".
+- `lib/features/contracts/presentation/widgets/interest_summary_tiles.dart`: the Rate tile shows the running period's rate (`tile_rate_current`) and adds a secondary line "1.5% from 22 Dec" (`tile_rate_upcoming`) when a future change exists.
+- `lib/features/contracts/presentation/widgets/interest_rate_history_card.dart`: the first line is now "… · from <disbursedOn>".
+- Tests:
+  - new `test/domain/ledger/s11c_rate_change_period_test.dart`: the helpers and the upcoming-change branches;
+  - new `test/features/contracts/s11c_rate_change_fix_test.dart`: the device case Loan #04 (Tue 8 Dec, ₹400 paid). The repository refuses 15 Dec and accepts 22 Dec and 5 Jan, and refuses mid-period. The sheet chips are 22 Dec · next period (selected), 29 Dec and 5 Jan, plus the preview and confirm at 400 and 1200 widths. The tile shows the current rate and the "from" line, and the history starts 8 Dec 2026;
+  - a principal-field test added to `s11c_create_interest_screen_test.dart`;
+  - expectations updated in `s11c_interest_detail_test.dart` (history "from 30 Nov 2026", preview text) and `s11c_tester_interest_sheet_detail_test.dart` (on Wed 30 Dec the running period is 4 Jan, so the next period is 11 Jan; the old test encoded the bug).
+
+Key decisions:
+- "Current period" is defined from the schedule (the first due date ≥ today), not from `nextDue`. `nextDue` skips a paid running period, which is exactly the device case. On a due date, that day's period is the running one.
+- The sheet's "Current x%" banner and the "same rate" check still compare against the rate of the chosen period, so a second change after an already-recorded future change compares correctly.
+- `firestore.rules` does not mirror the next-period rule. Rules cannot compute the schedule; this is the same as the existing "future due date" rule, which is client-only.
+
+Known limitations:
+- Observation (principal "1,00,000"): not reproduced. The controller starts empty (the "0" is only a hint) in both modes, and switching Upfront → Interest does not inject text. A widget test types "10000" key by key and gets "10,000", also after switching modes. The likely cause is on the device side (IME or caret). No code change was made; re-check on the device.
+- `flutter analyze` is clean; `flutter test` passes 2274 (baseline 2261 + 13).
+
+**Device re-check after the fix pass (2026-12-08, Pixel Tablet, Loan #04, debug build with the fixes):**
+- Bug 1 fixed: "Change interest rate" offers **Tue 22 Dec · next period** (selected), 29 Dec and 5 Jan. The running 15 Dec period is not offered. The preview reads "Interest from 22 Dec ₹123 instead of ₹147" at 1.25%. Closed without saving.
+- Bug 2 fixed: the Rate tile shows "2% / week" with a secondary line "1.5% from 22 Dec".
+- Bug 3 fixed: the rate history reads "2.00% per week · from 8 Dec 2026", then "1.50% per week · from 22 Dec 2026".
+- Observation 4 not reproduced: in a fresh Interest-per-period form, typing 10000 into the principal field gives ₹10,000. Left without creating a loan.
+
+New minor findings (non-blocking; carried to Sprint 11d, Tasks 50–51):
+- The rate sheet header says "Current 1.50% per week" (the latest scheduled rate) while the tile says 2%. It should show the rate in effect now, with the scheduled one beside it.
+- The borrower panel's loan card for an open-ended interest loan shows "2% cleared · 1/2 cycles", which is upfront-loan wording. It needs interest-loan wording (listing check, Task 51).
+- The dashboard's 8-week chart caption shows "collection rate 0% · ₹400 of ₹0" when a payment arrives before the first due date (dashboard, Task 50).
+
+### Sprint 11d
+**Sprint Goal:** The dashboard shows Interest earned. The calendar and overdue list show interest-loan periods, with no Reschedule. The PDF and Excel reports split interest from principal, with upfront totals unchanged. Activity shows the 4 new types. CLAUDE.md and the listing are updated. Extra scope: the 3 display findings carried over from the Sprint 11c device check (rate sheet header, borrower loan card wording, dashboard chart caption when nothing was due).
+
+**kani-orchestrator:role-ui-team — Task 51: content + docs:**
+
+Files created/modified:
+- `CLAUDE.md` — new "Interest loans" rule block under Firestore & offline rules: `projectAny` (`domain/ledger/ledger.dart`) is the single projection entry point, routing by `Contract.kind` (absent = upfront) to `contract_projection.dart` or `interest_projection.dart`; interest/principal splits derived by the replay, activity `meta.interestPaise/principalPaise/deferredPaise` informational only, reports use the replay; `contractEvents` immutable and owner only, corrections are `eventReversal`; no Reschedule for interest-loan periods (no installment docs).
+- `docs/play-publishing-checklist.md` — the "Borrowers and loans" listing bullet now also covers interest charged each period, as a record the lender keeps; the mock-errors check line records the 2026-12-08 recheck.
+- `docs/kani/runs/2026-11-20-...claudemd.md` — Section 0 "Stitch screen inventory" gains a 6-row table of the interest-loan screens 11a–11f with their IDs.
+
+Key decisions:
+- Every CLAUDE.md claim was checked against code first: `projectAny` + `contract.isInterest` routing in `ledger.dart`; `@Default(ContractKind.upfront)` + `unknownEnumValue: upfront` and `contractKindToJson` (omits upfront) in `contract.dart`; `meta` keys and the "informational activity snapshot (reports use the replay)" comment in `activity_builder.dart`; `contractEvents` rules (`allow create: if owner(cid)`, `allow update, delete: if false`) and `eventReversal` in `firestore.rules` / `contract_event.dart`; `onReschedule` only when `r.installmentId != null` in `contract_detail_screen.dart`.
+- There is no main Stitch screen-ID table in Section 2 (only per-addendum tables, and the 11d addendum table at §2 is already filled). The project-wide list is the Section 0 "Stitch screen inventory", so the rows went there. Sections 2 and 3 are untouched.
+- Play listing: no android/fastlane or other store-listing files exist; the only listing copy is in `docs/play-publishing-checklist.md` §4. It already had no lending-offer wording. The only change was the loans bullet, which described upfront interest only and so no longer matched what the app does. The new wording is bookkeeping ("record … the interest it charges each period"), with no rates or offers. Data safety already declares "interest" under Other financial info, and the Financial-features answer is unchanged.
+
+Known limitations:
+- The borrower panel loan-card wording ("x% cleared · n/N cycles" on interest loans), carried over from Sprint 11c with a "listing check, Task 51" tag, is Dart UI and out of scope for this docs-only task. It belongs with Task 50 (borrower card UI).
+- The in-app Privacy/Terms text was not changed. It does not describe loan types.
+
+**kani-orchestrator:role-ui-team — Task 50 (C): activity visuals, rate sheet header, interest loan card:**
+
+Files created/modified:
+- `lib/domain/activity/activity_feed.dart` — new pure helpers: `isActivityReversal`, `activityEventTone`, `activityEventLabel` (reversals read "Rate change reversed", "Interest waiver reversed", "Interest to principal reversed", "Interest deferral reversed"), `ActivityDetailLine`, `activityRateMove` ("2% → 1.5%", swapped on a reversal), `activityInterestDetails` (rate + effective from / period due / payment or waiver split from `meta.interestPaise/principalPaise/deferredPaise`), `activityInterestBrief` (one-line feed text).
+- `lib/domain/activity/activity_builder.dart` — `activitySummary` for a rate change no longer prints "null → null" when `changes` is absent.
+- `lib/features/activity/presentation/activity_visuals.dart` — `activityEventPill(ActivityEvent)`: a reversal gets an undo icon, terracotta tone and the "… reversed" label (colour always with icon and label). `activityTypePill(type)` is unchanged and still used by the attachments test.
+- `lib/features/activity/presentation/widgets/activity_tile.dart` — uses `activityEventPill`; the detail line puts the interest brief first, then the reason ("2% → 1.5% from 22 Dec · Reason: …", "Period due 15 Dec", "Interest ₹200 · Principal ₹200 · Deferred ₹50").
+- `lib/features/activity/presentation/widgets/activity_detail_pane.dart` — uses `activityEventPill`, adds labelled interest lines (keys `activity_detail_line_<label>`, money through `MoneyText`). The rate change's duplicate before → after table is hidden when the lines show it.
+- `lib/features/contracts/presentation/widgets/interest_rate_change_sheet.dart` — the header pill now shows the running period's rate (`ip.rateBpsFor(ip.currentPeriodDue)`) plus "· 1.50% from 22 Dec" from `ip.upcomingRateChange`. The preview baseline (`current = rateBpsFor(chosen date)`) is unchanged.
+- `lib/features/borrowers/presentation/widgets/active_contract_card.dart` — for an interest loan (`projection.interest != null`): Principal / Outstanding / Interest collected figures and "Next due 22 Dec ₹147" (`ip.nextDue`), with no cleared bar or cycles. The upfront path is moved into `_upfrontFigures` unchanged. The Record button is unchanged.
+- `test/features/activity/s11d_interest_activity_test.dart` — domain helpers plus tile and detail widgets at 400/1280 (rate, reversal, waiver, payment split).
+- `test/features/borrowers/s11d_interest_card_test.dart` — interest card (₹10,000 / ₹9,800 / ₹200, "Next due 22 Dec ₹147", no cycles) and upfront card unchanged, at 400/1280.
+- `test/features/contracts/s11d_rate_sheet_header_test.dart` — header "Current 2.00% per week · 1.50% from 22 Dec", preview "₹98 instead of ₹147" on 22 Dec, and no upcoming suffix without a change.
+
+Key decisions:
+- The interest card reads `ContractProjection.interest` (already carried by `projectAny` / `toContractProjection`), not `interestProjectionProvider`. This means no per-card Firestore listeners and no new codegen.
+- `ContractHeaderCard` is not reachable for interest loans: `contract_detail_screen._body` returns `_interestBody` (its own header + `InterestSummaryTiles`) before the summary list using `ContractHeaderCard` is rendered, so it was left unchanged.
+- The display rules live in the domain (`activity_feed.dart`) so they are unit-tested without widgets. A reversal is always terracotta ("cancel, reversal" tone) whatever the original type's tone.
+- No new @riverpod or freezed code, so build_runner was not needed.
+
+Known limitations:
+- Whole-project `flutter analyze` currently reports issues only in files other team members are editing in parallel (at the last run: `test/features/dashboard/interest_surfaces_ui_test.dart` and `test/features/reports/report_interest_renderers_test.dart`). Analysis of `lib/domain/activity`, `lib/features/activity`, `lib/features/borrowers`, `lib/features/contracts` and the new tests is clean.
+
+**kani-orchestrator:role-ui-team — Task 50 (B): reports interest/principal split:**
+
+Files created/modified:
+- `lib/domain/reports/report_model.dart` — `ReportData` gains `interestLoans` (Q5), `interestTransactions` (Q7), `contractEvents` (Q6), all defaulting to empty; `CollectionItem` / `WaiverRow` gain nullable `interest` / `principal` (null = upfront loan); new `InterestActionKind` + `InterestActionRow`; `ReportSummary` gains `hasInterestLoans`, `interestCollected`, `principalCollected`, `interestWaived`, `interestCapitalised` (default false / zero); `ReportModel.interestActions` + `hasInterestLoans`, carried by `withMeta`.
+- `lib/domain/reports/report_builder.dart` — replays each interest loan once with `projectInterestLoan` and attaches the replay split to payments and waivers dated in the range; lists waive / capitalise actions recorded in the range; sums the new totals from the item rows.
+- `lib/domain/ledger/interest_projection.dart` — small addition: `InterestPeriod.actionEvent` (the event that applied the period's waive / capitalise / defer) so reports can date and attribute an action. Replay behaviour unchanged.
+- `lib/features/reports/data/report_repository.dart` — Q5 `contracts where kind == 'interest'`, Q6 the whole `contractEvents` collection, then Q7 every transaction of the interest loans touched in the range (`contractId whereIn`, 30 ids per query). These use the same server-first / cache fallback as Q1–Q4.
+- `lib/features/reports/data/report_format.dart` — `InterestSplitLine` + `interestSplitLines(m)`, shared by the preview, PDF and XLSX (empty when the report has no interest-loan entry).
+- `lib/features/reports/data/pdf_report_renderer.dart` — "Interest loans" summary table; Interest / Principal columns on the waivers table; an "Interest waived or added to principal" table. All appear only when `hasInterestLoans`.
+- `lib/features/reports/data/xlsx_report_renderer.dart` — "Interest loans" summary rows; Interest / Principal columns and totals on Collections and Waivers; an "Interest actions" sheet. All appear only when `hasInterestLoans`.
+- `lib/features/reports/presentation/widgets/report_preview_card.dart` — `_InterestRows` labelled rows (key `report_interest_split`) under the Collected tile, shown only for interest loans.
+- `test/domain/reports/report_interest_test.dart` (new, 13 tests) — reference split ₹792 / ₹308; window scoping; history outside the window still driving the split; reversed payment; waiver split and reversed waiver; waive + capitalise dated by recording (defer not listed; reversed action dropped; no-op waive not listed); upfront unchanged; mixed upfront + interest.
+- `test/features/reports/report_interest_sample.dart` (new) — the November upfront sample plus two interest loans (payments, waive, capitalise, early-closure waiver).
+- `test/features/reports/report_interest_renderers_test.dart` (new, 9 tests) — model totals; XLSX summary, Collections, Waivers and Interest actions match the model; the upfront workbook has no interest output; the PDF renders; preview shows the split only for interest loans.
+- `test/features/reports/report_repository_test.dart` — +1 test for Q5–Q7 and the cache fallback.
+
+Key decisions:
+- **Range figures come from the replay's per-item results, not lifetime totals.** `InterestProjection` exposes lifetime totals, so each payment or waiver dated in the range takes its own `InterestAllocation`, with interest = regular + deferred, matching how `interestCollected` is defined. Owner waive / capitalise actions are dated by the IST day of `clientRecordedAt`, the same date the replay's timeline uses. A reversal, and a payment or waiver reversed since, carry a zero split because the replay drops both. Every summary total is Σ of the item rows, so the preview, PDF and XLSX all match.
+- **`projectInterestLoan` is called directly, not `projectAny`.** `projectAny` returns the `ContractProjection` adapter, which drops `allocations` and the per-period actions. Upfront loans are never projected by the report, so their path is untouched.
+- **Upfront reports are byte-for-byte unchanged.** Every new row, column, table and sheet depends on `hasInterestLoans`, which is true only when an interest-loan item, waiver or action is in the range. All existing report tests pass unchanged.
+- **Q7 reads each touched loan's whole transaction history, not just the window.** The replay needs it because a split depends on earlier payments. It is limited to interest loans with a Q1 row or an in-range event.
+- Deferrals are not listed or totalled: deferred interest is still owed, and when it is collected later it shows up in Interest collected.
+- No @riverpod or freezed changes, so build_runner was not needed.
+
+Known limitations:
+- For interest loans, Interest + Principal collected can differ from Collected in two cases: a payment in the range whose reversal falls after the range (Collected counts it; the replay has dropped it), and overpayment excess (which the write path refuses). Both are documented on `CollectionItem`.
+- A back-dated payment or reversal recorded later re-splits earlier entries, so re-running an old range can give a different split. This is intended: the replay is the source of truth.
+- If the phone is offline and the interest loan or its history is not in the cache, its entries show without a split (the "may be incomplete" banner already covers this).
+- PDF parity is checked through `interestSplitLines` and a successful render; the compressed PDF text is not parsed.
+
+**kani-orchestrator:role-ui-team — Task 50 (A): dashboard Interest earned, calendar/overdue check, chart caption:**
+
+Files created/modified:
+- `lib/domain/ledger/portfolio_metrics.dart` — `PortfolioMetrics.interestLoanCount` (interest projections passed in, active + history window) and `showsInterestEarned` (`interestLoanCount > 0 || interestEarned > 0`); `DueRowItem.isInterest` / `OverdueItem.isInterest` (default false), set from `contract.isInterest`.
+- `lib/features/dashboard/presentation/widgets/interest_earned_card.dart` — new: Stitch 11f "Interest earned this month" card (sage tint, trending-up icon, `currencyDisplay` amount via `MoneyText`, "Principal recovered ₹x", "From interest-per-period loans"), one semantics label.
+- `lib/features/dashboard/presentation/screens/dashboard_screen.dart` — shows the card only when `showsInterestEarned`: under the KPIs on compact/medium, above the receivable breakdown in the 4-column side on expanded.
+- `lib/features/dashboard/presentation/widgets/collections_chart.dart` — caption moved to the pure `collectionsSummary(name, totals)`: due > 0 → rate line (unchanged); due 0 and collected ≠ 0 → "₹400 collected · nothing was due"; both 0 → "Nothing due or collected in 8 weeks". The semantics summary uses the same string.
+- `lib/features/dashboard/presentation/widgets/due_row_card.dart` — interest periods read "Interest · period n" instead of "Inst. n/N" (an open-ended loan has no N).
+- `lib/features/overdue/presentation/widgets/overdue_detail_pane.dart` — interest rows read "Period n · date" under "Missed periods".
+- `test/features/dashboard/interest_surfaces_test.dart` — unit: an interest period reaches `dayItems`/`calendarBuckets`, `overdueList`, the notification plan (overdue nudge) and the 8-week chart due; `showsInterestEarned` true/false; `collectionsSummary` three cases.
+- `test/features/dashboard/interest_surfaces_ui_test.dart` — widgets: no card for upfront-only and card ₹200 / principal ₹0 with an interest loan (400 and 1024); overdue tracker lists the interest loan with no Reschedule (400 and 1024, detail pane "Period 2 · 6 Nov"); calendar day 6 Nov shows `due_row_c7_2` "Interest · period 2" with Record and no Reschedule; chart caption "8 weeks collection rate 50% · ₹200 of ₹400" with interest periods as due; caption + semantics for due 0 (with and without collections).
+
+Key decisions:
+- Verification result: calendar, overdue tracker and notifications all read `portfolioProvider`, whose active projections come from `ProjectionMemo` → `projectAny`, so interest periods were already present. The only Reschedule action in the app is on `InstallmentRowCard` in the contract detail, already gated by `r.installmentId != null` (interest loans render `_interestBody`, covered by `s11c_interest_detail_test`). Calendar, overdue and due-row cards have no Reschedule, so no gating fix was needed. The missing pieces were labels only ("Inst. 2/2" on an open-ended loan).
+- The card shows the this-month figures (`interestEarnedThisMonth` / `principalRecoveredThisMonth`) as in Stitch 11f. The window-wide `interestEarned` only drives visibility, because its window is "loaded transactions", not a period a user would recognise.
+- The card is shown whenever the company has an interest loan, even at ₹0 this month, so it does not disappear at the start of a month.
+- No new @riverpod or freezed code, so build_runner was not needed.
+
+Known limitations:
+- Notification bodies for an interest period use the generic per-row copy ("… ₹x due today"). It has no installment wording, so it was left unchanged.
+
+**Module Lead — Sprint 11d Review (attempt 1):**
+Date: 2026-12-08
+
+Checklist:
+- [x] Component alignment with tech design (Task 50 A/B/C, Task 51, and the 3 carried-over 11c display findings)
+- [x] Interface consistency: reports replay through `projectInterestLoan` (the adapter drops splits); `InterestPeriod.actionEvent` is a read-only getter and engine tests are unchanged; activity reads the meta keys `interestPaise` / `principalPaise` / `deferredPaise` as agreed in Sprint 11b
+- [x] No hardcoded secrets
+- [x] Input validation: no new inputs; the rate sheet's validation is unchanged (s11c tests pass)
+- [x] Error handling: reports fall back to the cache with the existing "may be incomplete" notice, and rows without a split render without one
+
+Verification run by the orchestrator: whole-project `flutter analyze` reports no issues, and `flutter test` passes all **2335** tests (baseline 2274, +61).
+
+**Findings:**
+- No blocking issues.
+- `portfolio_providers.dart` / `.g.dart` appear in `git status`. The diff is Sprint 11 Task 47 work (closed interest-loan replays), not a stray edit from this sprint.
+- Accepted limits (reports): interest + principal can differ from Collected when a payment is reversed after the range ends; a back-dated entry re-splits earlier payments; deferred interest is not totalled until it is paid.
+
+**Human verification, device walk-through (2026-12-08, Pixel Tablet, Kani & Co, Loan #04):**
+
+Passed:
+- **Dashboard:** "Interest earned this month ₹200 · Principal recovered ₹200 · From interest-per-period loans". The caption reads "₹400 collected · nothing was due".
+- **Borrower panel card:** Principal ₹10,000 · Outstanding ₹9,800 · Interest collected ₹200 · Next due 22 Dec ₹147 · Record ₹147.
+- **Report preview, this month (offline, from the cache):** an Interest loans block showing interest ₹200, principal ₹200, waived ₹0, added to principal ₹0.
+- **Activity:** "Changed rate on Loan #04 … 2% → 1.5% from 22 Dec" with a "Rate changed" pill. The payment shows "Interest ₹200 · Principal ₹200".
+
+Bug found and fixed in this pass:
+- **Bug:** the borrower Ledger tab and Recent receipts showed "Bal ₹9,600" after the ₹400 payment; it should be ₹9,800. `summarizeBorrower` subtracted the whole payment from `sanctioned`.
+- **Fix** (`lib/domain/ledger/borrower_summary.dart`): an interest-loan row takes `principalAfter` from the active replay's `allocations`; a disbursement shows the principal. Rows the replay cannot place show no balance rather than a wrong one: reversals, reversed payments, and loans without an active replay.
+- **Tests:** `test/domain/ledger/s11d_interest_ledger_balance_test.dart` (4 tests).
+- **Verification:** whole-project `flutter analyze` is clean and `flutter test` passes **2339**.
+- Not re-checked on the device: the app locked after the reinstall.
+
+Minor, not fixed: the rate-change activity row repeats "2% → 1.5%" in both its title and its subtitle.
+
 ## 5. Final Review & Full Regression
 > Filled by: Module Lead (combined review) + Tester (full feature regression)
 
@@ -6257,7 +7413,181 @@ Each row cites the automated evidence. Rows marked *human gate* are device behav
 - Not run: 1. Row 31 is device-only and relies on the human sprint gates.
 - Acceptance criteria coverage: every acceptance-criteria group in the 2026-12-02 addendum is covered: contact picker, location, attachments adding / viewing-sharing-removing, Aadhaar guidance, reports, content and compliance, the quality bar, and landscape cutout. That is 9 of 9 groups.
 
+### 2026-12-03 (b) feature: interest loans, Phase 1 (Sprints 11–11d)
+
+**Module Lead — Combined Review:**
+Date: 2026-12-08
+Sprints reviewed: 4 (11, 11b, 11c, 11d)
+Sprints skipped: none
+
+**Cross-Sprint Integration Checklist:**
+- [x] Interfaces between dependent sprints match as designed
+- [o] Non-functional requirements (security/error handling/performance) hold across the full feature. One error-handling gap: the payoff check for back-dated payments (Finding 1).
+- [x] No gaps left by skipped sprints, or gaps are explicitly acceptable
+
+**Findings:**
+
+1. **Defect (money, medium): a back-dated payment can be accepted above what the loan still owes, and closes the loan with excess.**
+   - **Where:**
+     - `lib/features/payments/data/payment_repository.dart:622-633` validates `amount ≤ ip.payoff(cmd.paidOn)`. Its defensive check reads only `split.refusedOver`.
+     - `lib/domain/ledger/interest_projection.dart:501-530`: `previewAllocation` inserts the probe at `paidOn` and replays everything else. `refusedOver` is the **probe's own** excess (`replay.probe!.excess`). `payoff(date)` is the probe's absorbable amount on that date.
+     - When `paidOn` is earlier than recorded payments, the probe absorbs the whole balance as of that date. The later payments are then pushed into excess, and the check does not count that excess.
+   - **Reproduced** (throwaway probe against the reference fixture, deleted afterwards): on 28 Dec the reference loan has `payoff(28 Dec)` = ₹9,692 (in the fixture, the 21 Dec interest was collected by the ₹500 payment on 28 Dec). The repository and the sheet accept a payment dated 10 Dec of `payoff(10 Dec)` = **₹10,200**:
+     - `refusedOver` is ₹0 and `closesLoan` is true, so the batch closes the loan;
+     - the replay after the write gives `closedOn` 10 Dec and `excess` **₹900** (the 14 Dec ₹400 and the 28 Dec ₹500 become excess).
+     - The borrower is shown as having been charged ₹508 more than the true balance, and the overpayment surfaces only as an "excess to review".
+   - **Reach:**
+     - Sprint 11c's accepted decision ("the sheet's figures follow its date field") makes this reachable from the UI for any member, collectors included: back-date the date field, then tap Close loan.
+     - `closeWithWaiver` (`payment_repository.dart:870-873`, owner only) has the same root cause. There, `after.isClosed` passes and the later payments become excess.
+   - **Suggested fix (not applied):**
+     - cap at the amount that adds no new excess across the whole replay. For example, refuse when the replay's total `excess` with the probe is above the current `ip.excess`, or have `previewAllocation` report the total excess delta instead of the probe's own;
+     - add a repository test with a back-dated payment that falls before an existing payment.
+   - The rules can't catch this (by design, NFR Security), so the fix belongs in the engine and repository.
+
+2. **Interfaces checked across sprints (all match):**
+   - **11 → 11b (models and rules ↔ writes):**
+     - `ContractEventRepository._write` (`contract_event_repository.dart:284-301`) writes exactly the field set in the `validShape` key list;
+     - `activityId` is a fresh uuid, and the activity doc id is the same value (`ActivityBuilder` uses `event.activityId` / `reversal.activityId`);
+     - a reversal's activity takes the **original's** type with `meta.reversal: true`, which matches the rules' `expectedActivityType` / `activityOk`;
+     - the batch also closes or reopens the contract when the replay says so;
+     - the Sprint 11b tester replayed these maps 15 of 15 against the deployed rules.
+   - **11b → 11c/11d (engine ↔ consumers):**
+     - `projectAny` (`ledger.dart:33`) is used by both projection providers: `ledger_providers.dart:120` and `contract_providers.dart:184`;
+     - `onboarding_draft.dart:170` and `rollover_repository.dart:145` call `projectContract` directly, and both are upfront only. The rollover guard is at line 133.
+     - Repositories and reports call `projectInterestLoan` directly where they need the full `InterestProjection`:
+       - `payment_repository.dart:45` and `:966`;
+       - `contract_event_repository.dart:349`;
+       - `report_builder.dart:447`.
+
+       This matches the design: the adapter drops the splits. However, the CLAUDE.md wording "`projectAny` … is the single entry point" (CLAUDE.md:110) is stricter than the code. **Minor doc fix:** say "for a `ContractProjection`; code that needs splits uses `projectInterestLoan`".
+   - **Payoff:** the payment payoff check, the `payoffProvider` (`contract_providers.dart:220`) and the sheet all use the same `InterestProjection.payoff` / `previewAllocation`. The only gap is Finding 1.
+   - **Reports split (11d):** reports replay every interest loan through the engine (`report_builder.dart:426-497`) and read `allocations` by `txId`. Waived and capitalised amounts come from `InterestPeriod`, and deferred interest is excluded until it is paid.
+   - **No stored split:**
+     - `LedgerTransaction` and its converters carry no interest or principal field;
+     - the only persisted split is the activity `meta.interestPaise` / `principalPaise` / `deferredPaise`. That is an informational snapshot, allowed by the design and by CLAUDE.md, and it is read only by `activity_feed.dart:490-492` for display.
+   - **Events in the memo:** `ledger_providers` watches `companyContractEventsProvider` and compares events in its cache key (`_sameList(cached.events, evs)`), and `contractViewProvider` watches `contractEventsProvider`. So a new event re-projects the loan, as Sprint 11b tested.
+
+3. **Non-functional requirements across the whole feature:**
+   - **Security:** `contractEvents` meets the design:
+     - only an owner may create one, with `recordedBy == uid` and `recordedAt == request.time`;
+     - the shape is checked per type;
+     - the contract must exist with `kind == 'interest'` and the same borrower;
+     - the activity doc of the matching type must be created in the same batch (`!exists && existsAfter`);
+     - update and delete are false.
+
+     Activity types are owner only. Owner updates cannot change `kind`, the rate, the style or the principal part. The rules do not check contract status for events. The repository does (`_run`, lines 259-263), which is the same trust model as the "next period only" rate rule (client only, as logged in 11c).
+   - **Error handling:**
+     - the payoff refusal wording matches the design;
+     - a past or running-period rate change is refused (11c fix pass);
+     - owner actions appear only on overdue periods;
+     - reports fall back to the cache with the "may be incomplete" notice;
+     - the gap is Finding 1.
+   - **Performance:** the benchmark runs in 18 ms (29 ms under coverage) against a 50 ms target. The only new read is one company-wide `contractEvents` listener, and Q6 in reports.
+   - **Compatibility:** upfront tests are unchanged throughout (the 11b tester checked `projectAny` against `projectContract` and they were identical), and an absent `kind` reads as upfront.
+   - **Determinism:** the timeline key `(date, clientRecordedAt, id)` is total. The preview probe sorts last within its day.
+
+4. **Accepted residual risks (carry into Section 6 "What to Watch"):**
+   1. Reports: interest + principal can differ from Collected when a payment is reversed after the range ends, and a back-dated entry re-splits earlier payments (11d).
+   2. A daily interest loan's timeline is not paged (11c).
+   3. Offline ordering: `contractEvents` rules use `get()` / `exists()` on the contract and on the reversed event, which must already be committed. An owner who records a waive and its Undo offline, or acts on a loan created offline, relies on the earlier batch landing first. These batches are small, but see the batch-ordering lesson in project memory. Watch for denied reversals at sync.
+   4. Two superseded red Stitch screens (`fea335f0…`, `09ac47d8…`) are still in the project for the user to delete.
+   5. Cosmetic: the rate-change activity row repeats "2% → 1.5%" in its title and subtitle (11d).
+   6. The owner actions on an overdue period and the collector view were verified only by widget tests, not on a device (11c gate).
+
 ---
+
+**Fix for the combined-review defect (2026-12-08, orchestrator):**
+- `lib/domain/ledger/interest_projection.dart`:
+  - `previewAllocation().refusedOver` now reports the **total** excess a payment adds: its own leftover plus any later payments it pushes into excess.
+  - `payoff(date)` returns the most the loan can take on that date without adding excess. The usual case is a direct calculation (payoff on the date less what later payments cover). Interest depends on timing, so the exact value is a binary search (excess grows with the amount). With no later payments it is the same as before.
+- **Effect:** `recordPayment`'s payoff check, its safety check, `closeWithWaiver`, `payoffProvider` and the sheet's "Close loan ₹X" chip all use these, so a back-dated payment can no longer overpay.
+- **Tests:**
+  - `test/domain/ledger/s11_backdated_payoff_test.dart` (5 tests; every line of the new payoff code is covered);
+  - a repository test in `s11b_interest_payment_test.dart`: ₹10,200 dated 10 Dec before the recorded 14 Dec payment is refused and nothing is written.
+- **CLAUDE.md wording fix:** `projectAny` is the entry point for a `ContractProjection`; writes and reports call `projectInterestLoan` for the splits.
+- **Verification:** `flutter analyze` is clean and `flutter test` passes **2345**. The benchmark passes.
+
+**Tester — Full Feature Regression:**
+Date: 2026-12-08. Scope: the 2026-12-03 (b) acceptance criteria (Sprints 11–11d), the combined-review back-dated payoff fix and the Sprint 11d borrower-ledger balance fix. Method: code tracing, the team's Sprint 11 suites re-run, and a new permanent tester file `test/features/payments/s11_tester_regression_test.dart` (13 tests: engine edges plus cross-sprint integration through `fake_cloud_firestore`). Rules: `sprint11_interest.test.js` + `tester_s11b.test.js` on the local emulator (project `demo-nordic`; the live project was not touched).
+- `flutter analyze`: no issues.
+- `flutter test`: **2358 passed**, 0 failed (2345 + the 13 new tests).
+- Targeted Sprint 11 suites (engine, payments, contracts, dashboard, reports, activity, borrower card): 798 passed.
+- Rules (emulator): 137 / 137 passed.
+- Coverage under `test/domain`: `interest_projection.dart` 440/440 lines (the 11d `actionEvent` getter is covered by the report tests), `interest_terms.dart` 39/39. The two uncovered lines in `borrower_summary.dart` (94, 242) are pre-existing no-op `break`s, not the fix.
+
+| # | Test Case | Type | Expected | Actual | Result |
+|---|-----------|------|----------|--------|--------|
+| 1 | New loan: Upfront / Interest per period toggle; switching back leaves the upfront form unchanged (s11c create + tester tests) | happy | The upfront flow is identical | Identical | pass |
+| 2 | Interest form fields: rate 0.01–50 with 2 decimals, style, fee Flat / %, first due, guarantor / notes / attachments (s11c) | happy | Captured and saved | As expected | pass |
+| 3 | Rate 0, 50.01 and a 3rd decimal (s11c tester) | validation | Refused inline; nothing written | As expected | pass |
+| 4 | Open-ended helper "₹200 interest due every week · principal repaid any time" (s11c) | happy | Exact text | Exact | pass |
+| 5 | Fixed style: principal per period, period count, last due, remainder in the last period; ₹10,001 > principal refused (s11c draft + tester) | edge/failure | 1,200 / 1,180 / 1,160; the remainder is taken; the over-principal value is refused | As expected | pass |
+| 6 | 3-period preview with fee, tabular figures (s11c) | happy | Rows and fee line | As expected | pass |
+| 7 | Create: one batch with the contract, disbursement, loan no. and `loanCreated` (kind, rateBps, style) (s11b create) | integration | One batch, exact maps | As expected | pass |
+| 8 | Semi-monthly 15 & 31 → 30 Nov; **30 & 31 in February collapse to a single 28 Feb** (tester) | edge | One February due date, no duplicates | As expected | pass |
+| 9 | Custom every N weeks (1–8 only) on a weekday; upfront semi-monthly / custom preview and stored anchors (s11/s11c) | happy/edge | Correct dates; nothing above 8 | As expected | pass |
+| 10 | Daily / weekly / monthly upfront unchanged: the full pre-feature suite | regression | All pass | 2358 / 2358 | pass |
+| 11 | Rounding half up: 1.5% of ₹9,700 = ₹146; of ₹9,699 = ₹145 (tester) | edge | ₹146 / ₹145 | As expected | pass |
+| 12 | Reference table: 200 / 200 / 196 / 196; ₹9,692; ₹792 interest / ₹308 principal; no excess (tester + engine) | happy | Exact | Exact | pass |
+| 13 | Allocation order and the payoff refusal (₹10,193 against ₹10,192) (s11b) | failure | Refused with the payoff message; nothing written | As expected | pass |
+| 14 | Reversing the 14 Dec payment re-prices 21 Dec back to ₹200 and principal collected to ₹0 (tester) | integration | Recalculated | As expected | pass |
+| 15 | Back-dated late payment re-splits; the borrower ledger balances equal the replay's `principalAfter` for every row (tester) | integration | Rows match; exposure = adapter outstanding | As expected | pass |
+| 16 | Record Payment sheet: header pills, the 3 chips, the live split, the receipt split text (s11c) | happy | "₹200 interest · ₹200 principal", "Principal outstanding ₹9,800" | As expected | pass |
+| 17 | Sheet header on a **back-dated** date with an earlier overdue period paid later (tester probe, 25 Dec) | edge | "₹196 overdue + ₹196 current"; principal as of that date | Overdue line hidden (overdue ₹0); principal pill shows today's ₹9,692 | **fail** (Bug 1, low) |
+| 18 | Overdue interest: status, days late, Overdue tracker / Calendar / Dashboard through the adapter; no Reschedule (11d surfaces) | integration | Listed with "Period n"; no Reschedule | As expected | pass |
+| 19 | Defer: excluded from overdue, included in payoff (₹10,192) (tester) | edge | Overdue ₹0; payoff ₹10,192 | As expected | pass |
+| 20 | Waive / capitalise / defer / keep, plus reversal of each; each is one batch with one activity (s11b events) | happy | Exact maps; reversal is a new event | As expected | pass |
+| 21 | Collector: waive and rate change (repository) | auth | `PermissionDeniedFailure`; nothing written | As expected | pass |
+| 22 | Collector: event create, the bad shapes, an event without its activity, an event on an upfront loan, update / delete (rules, emulator) | auth | Denied | Denied (137 / 137) | pass |
+| 23 | Rate change 2% → 1.5% from the next period: the engine applies it from 4 Jan; 28 Dec keeps 2%; rate history 1 entry; activity `interestRateChanged` (tester, repository → engine) | integration | As described | As expected | pass |
+| 24 | Rate change effective on the running period (today) (tester) | validation | Refused | `ValidationFailure` | pass |
+| 25 | Foreclosure: Close loan = payoff; paying it closes the loan (status, closedAt, flips) (s11b / s11c) | happy | Closed | As expected | pass |
+| 26 | **Back-dated payoff fix:** a ±5 paise scan around `payoff(10 Dec)` with 2 later payments; `refusedOver` is 0 iff amount ≤ payoff; paying it closes on 28 Dec with no excess (tester) | edge | Exact boundary | As expected | pass |
+| 27 | Back-dated payoff with a capitalise and a rate change in the history, on 5 dates incl. disbursal and today (tester) | edge | payoff fits; payoff + ₹1 does not | As expected | pass |
+| 28 | Repository: payoff + ₹1 back-dated is refused with nothing written; payoff is accepted, the contract closes, the stored replay has 0 excess, and a further ₹1 is refused (tester) | integration | As described | As expected | pass |
+| 29 | `closeWithWaiver` back-dated: a collector is denied; the old ₹10,200 figure is refused; cash + waiver = fixed payoff closes with 0 excess, and waived interest + principal = the waiver (tester) | auth/integration | As described | As expected | pass |
+| 30 | **Payment → split → activity meta → report → dashboard:** the ₹500 payment's `meta.interestPaise/principalPaise` equals the report item split; report interest + principal = collected; `interestEarned` / `principalRecovered` equal the report totals; `showsInterestEarned` (tester) | integration | All equal | Equal | pass |
+| 31 | Adapter: outstanding = principal + interest due to date (₹10,192); overdue ₹196; totalPaid = cash (tester) | integration | Gate 1 answer 4 | As expected | pass |
+| 32 | Reports PDF / XLSX / preview interest columns and parity; upfront report byte-identical (11d report tests) | regression | Pass | Pass | pass |
+| 33 | Activity: the 4 new types, with reversal labels and colour + icon + label (11d activity tests) | happy | Rendered | As expected | pass |
+| 34 | Benchmark: 200 daily loans under 50 ms | NFR | < 50 ms | Passes (18 ms reported) | pass |
+| 35 | Phase 2 blocked: no interest option on Existing loan (onboarding screen has no kind toggle); rollover tab is dropped for interest loans; `RolloverRepository` guard refuses (`rollover_repository.dart:134`) | failure | Blocked / hidden | As expected | pass |
+| 36 | Widget tests at compact / expanded and 1.3× (s11c / s11d suites) | NFR | No overflow | As expected | pass |
+
+**Bugs Found:**
+- Bug 1: The Record Payment header mis-states overdue interest and principal for a back-dated date.
+  - Steps to reproduce:
+    1. Use the reference loan on 28 Dec, with 7 Dec ₹200, 14 Dec ₹400 and 28 Dec ₹500 recorded.
+    2. Open Record Payment and set the date of collection to 25 Dec.
+  - Expected: the header shows "₹196 overdue + ₹196 current" (the 21 Dec period was unpaid on 25 Dec) and the principal as of 25 Dec (₹9,800).
+  - Actual:
+    - "Interest due now" correctly shows ₹392, but the overdue share is ₹0, so the "overdue + current" line is hidden;
+    - the Principal pill shows today's ₹9,692.
+  - Cause: `InterestPaymentFigures.of` (`lib/features/contracts/application/interest_labels.dart:84-90, 96`) reads `unpaidInterest` and `principalOutstanding` from today's replay, where the later 28 Dec payment has already paid the 21 Dec interest. It should read them from the probe replay on `paidOn`.
+  - Money is not affected. The payoff, the split card, the repository check and the receipt all come from `previewAllocation` / `payoff`, which are exact.
+  - Severity: low (display only, and only for back-dated entries).
+
+No other defects. The back-dated payoff fix and the borrower-ledger balance fix both hold under the integration tests above.
+
+Notes (not bugs):
+- `recordPayment` has no future-date check of its own (`payment_repository.dart:622-627`). The sheet caps the date at today (`record_payment_sheet.dart:670`), the same trust model as upfront payments.
+- `/contract/:id/rollover` is still routable by deep link for an interest loan. No UI links to it, and the repository guard refuses the write.
+- After an interest loan closes, it leaves `active`, so its borrower-ledger rows show no balance. This is documented in the fix.
+
+**Test Summary:**
+- Total tests: 36 (backed by 2358 automated Flutter tests and 137 emulator rules tests)
+- Passed: 35
+- Failed: 1 (Bug 1, low)
+- Acceptance criteria coverage: 38 of 38 criteria tested.
+  - The Stitch criterion was checked against the recorded screen IDs only.
+  - The device-only checks (owner actions on an overdue period, the collector view) rely on the widget tests, as logged at the 11c gate.
+
+**Fix for regression Bug 1 (2026-12-08, orchestrator):**
+- `InterestProjection.asOf(date)` (`interest_projection.dart`) replays only the payments and waivers dated on or before `date`, plus reversals of those, with `date` as today.
+- `InterestPaymentFigures.of` (`interest_labels.dart`) uses it for the overdue share, the principal parts and the principal when the payment date is back-dated. The payoff and "Interest due now" were already right and are unchanged.
+- **Tests:** `test/domain/ledger/s11_as_of_figures_test.dart` (4 tests, including the reference loan on 25 Dec: ₹196 overdue + ₹196 current, principal ₹9,800).
+- **Verification:** `flutter analyze` is clean and `flutter test` passes **2362**.
+- **Regression result after the fix:** 36 of 36 rows pass.
 
 ## 6. Project Update
 > Filled by: Business Analyst (final pass)
@@ -6342,3 +7672,99 @@ _Base run (Sprints 1–9e): pending. Sprint 9e has not run, so the run header st
 - **Storage cost:** watch Storage usage against the free 5 GB tier in us-east1.
 - **Pinned search:** if users miss the pinned search on the Borrowers list, restore it with a pinned header.
 - **No commits yet:** none of this work has been committed. It needs a commit and push once the user approves.
+
+### 2026-12-03 (b) feature: interest loans, Phase 1 (Sprints 11–11d)
+
+**Delivery Summary:**
+- **A second kind of loan.** On New loan, the owner now chooses **Upfront interest** (unchanged) or **Interest per period**. An interest loan charges a % per period (for example 2% a week) on whatever principal is still outstanding. Two repayment styles are available:
+  - **open-ended:** only the interest is due each period, and the borrower repays principal whenever they can;
+  - **fixed principal + interest:** a set principal part each period plus the interest, with a preview of the period count and the last due date.
+
+  An optional processing fee (flat ₹ or %) is deducted at disbursal, and a 3-period preview is shown before saving. The loan saves offline in one step, like today's loans.
+- **Two new collection patterns, for both loan types:** semi-monthly (two fixed dates a month, default 1st and 16th, with month-end handled) and custom (every 1–8 weeks on a chosen weekday).
+- **Payments split themselves.** The Record Payment sheet shows the interest due now (overdue plus current), the principal outstanding, quick chips (interest only, interest + principal part, Close loan) and a live split such as "₹200 interest · ₹200 principal · principal after ₹9,800". The receipt text carries the same split. Paying more than the loan can take is refused with the payoff figure. The split is always recalculated from the full history, so a late-synced or back-dated payment, or a reversal, re-splits everything correctly.
+- **Missed interest and negotiation (owner only).** A missed period shows as overdue interest, which never earns interest by itself. The owner can **waive** it (with a reason), **add it to principal**, **defer it to closing**, or leave it overdue, and can undo any of these. The owner can also **cut or change the rate** from the next period onwards; past periods keep their rate, and the loan shows a rate history. Each action is a permanent record with one Recent activity entry. Collectors cannot see or perform these actions, and the security rules block them.
+- **Closing early.** "Close loan" shows the payoff (principal + all unpaid and deferred interest + the full current period's interest) and closes the loan when paid. The owner can still settle for less, with the shortfall recorded as interest waived and principal waived.
+- **Everywhere else in the app.** The interest-loan detail screen has tiles (principal, rate, interest collected, principal repaid), a period timeline with 7 labelled statuses, the rate history and the owner actions. The dashboard has a new **Interest earned this month · Principal recovered** card. The calendar, the overdue list and notifications include interest periods (with no Reschedule). The PDF and Excel reports add interest and principal columns plus interest waived and added-to-principal lines. Recent activity shows the 4 new action types. Upfront-loan figures and reports are unchanged.
+- **Designs and docs.** 6 new Stitch screens (11a–11f) were designed and approved before the UI work. CLAUDE.md and the Play listing bullet were updated, and the listing stays "bookkeeping only".
+- **Quality.** `flutter analyze` is clean. 2362 Flutter tests pass, and 137 Firestore rules tests pass on the emulator. The new engine has full line coverage and replays 200 daily loans in 18 ms (target 50 ms). The full regression passed 36 of 36 after the two late fixes (the back-dated payoff and the back-dated sheet header).
+
+**Acceptance Criteria Status:**
+
+*Creating an interest loan*
+- [x] Loan type choice on New loan; the upfront flow is unchanged.
+- [x] Interest loan captures principal, rate (0.01–50%, two decimals), frequency, repayment style, optional processing fee (net cash = principal − fee), first due date, guarantor, notes and attachments.
+- [x] Open-ended helper "₹200 interest due every week · principal repaid any time".
+- [x] Fixed principal + interest: principal per period, period count, projected last due date, remainder in the last period.
+- [x] Pre-save preview of rate, first 3 periods and fee, with tabular figures.
+- [x] One offline batch with one `loanCreated` entry (kind, rate, style); loan numbers continue the company sequence.
+
+*Frequencies (both loan types)*
+- [x] Semi-monthly on two fixed days (default 1st and 16th), with missing days falling on the month's last day (30 + 31 collapse to one February date).
+- [x] Custom every N weeks (1–8) on a chosen weekday.
+- [x] Daily, weekly and monthly unchanged for upfront loans; for interest loans the rate applies per that period.
+- [x] Upfront loans can use semi-monthly and custom, with preview, calendar, notifications and overdue correct.
+
+*Interest and payment allocation*
+- [x] Interest = rate × opening principal, rounded to the nearest rupee (half up), due in full on the due date.
+- [x] Allocation order, principal never below ₹0, and amounts above the payoff refused with the payoff shown. For the fixed style, overdue principal parts are paid before the current part (confirmed by the user at the Sprint 11b gate; see Deviations).
+- [x] A principal reduction applies to the next period; the reference table reproduces exactly (₹9,692, ₹792 interest / ₹308 principal).
+- [x] Split always recalculated from the full history, nothing stored on the payment; a late back-dated payment re-splits correctly.
+- [x] A payment reversal removes it from the replay and later periods recalculate.
+- [x] Record Payment sheet: interest due now, principal outstanding, the quick chips and the live split. A back-dated header was fixed after the regression (Bug 1).
+- [x] Receipt text: "Received ₹400 (₹200 interest, ₹200 principal). Principal outstanding ₹9,800."
+
+*Overdue and missed interest*
+- [x] Unpaid interest becomes overdue interest, with days late, in the Overdue tracker, Calendar and Dashboard.
+- [x] Overdue interest never earns interest unless the owner capitalises it.
+- [x] Owner-only Waive (reason required), Add to principal, Defer to closing and Keep overdue. Verified by widget and repository tests; not exercised on a device (see What to Watch).
+- [x] Each action is an immutable record in one batch with one activity entry; mistakes are corrected with a reversal record.
+- [x] Collectors cannot see the actions (widget tests) and the rules deny them (emulator).
+
+*Rate change on negotiation*
+- [x] Owner rate change from a future period start, by default the next period; past and current periods keep their rate. The running period is refused (a device-found bug, fixed in Sprint 11c).
+- [x] Rate history on the loan screen; immutable record plus one activity entry with before → after; collectors blocked in the UI and the rules.
+
+*Foreclosure*
+- [x] Close loan shows the payoff (principal + unpaid and deferred interest + full current-period interest). After the combined-review fix, a back-dated payoff can no longer overpay.
+- [x] Paying the payoff closes the loan.
+- [x] Owner settle-for-less through the existing early-closure waiver, split into interest and principal waived.
+
+*Loan screens, dashboard and reports*
+- [x] Interest-loan detail: tiles, next due, overdue interest, collected and repaid to date, period timeline with all 7 statuses, rate history and owner actions.
+- [x] Dashboard KPIs include interest loans (net disbursed, receivable = principal + interest due to date, collected, overdue), plus the Interest earned card.
+- [x] Reports (PDF / Excel) add interest and principal columns and totals, with waived and capitalised lines; upfront totals unchanged and parity tests pass.
+- [x] Activity feed shows rate changed, interest waived, interest capitalised and interest deferred.
+
+*Quality bar*
+- [x] Money in int paise; interest rounded to whole rupees per period.
+- [x] Civil dates in IST; "today" only from the injectable clock.
+- [x] The new engine is fully covered (440/440 lines), including every listed case and the 366-day daily loan.
+- [x] Rules tests for every new field and record × role (137 / 137 on the emulator).
+- [x] Widget tests at compact and expanded widths and 1.3× text.
+- [x] Every status pairs colour with a label or icon.
+- [x] Stitch designs 11a–11f made in project `7509627548686012595` before UI work, approved at the Sprint 11 gate, and followed by the UI.
+- [x] Existing upfront loans: every existing test passes and figures are unchanged.
+
+**Deviations from Original Requirements:**
+- **Phase 2 is a deliberate later run, not a gap:** onboarding existing interest loans, and rollover / top-up of interest loans. In Phase 1 the Existing-loan screen has no interest option, the rollover tab is hidden for interest loans, and the rollover repository refuses them.
+- **Fixed-style allocation order:** overdue principal parts are paid first (oldest first), then the current part. The Section 1 text listed the current part first; the user confirmed the new order at the Sprint 11b gate.
+- **Timing confirmed:** a mid-period principal payment or capitalised interest changes interest from the **next** period; the running period's interest is fixed at its start (confirmed at the Sprint 11b gate).
+- **Rate change:** "next period" means the first period after the running one, defined from the schedule. The rules do not mirror this check (rules cannot compute the schedule); the client and repository enforce it.
+- **Stored informational split:** activity entries carry `meta.interestPaise` / `principalPaise` / `deferredPaise` as a display snapshot. Reports and the dashboard always use the replay.
+- **Extra fixes delivered in this run:** the combined-review back-dated payoff defect, the regression's back-dated sheet header (Bug 1), the device-found rate-change bug and two display bugs (Sprint 11c), the borrower ledger balance bug (Sprint 11d), and the three carried-over display findings (rate sheet header, borrower loan card wording, dashboard chart caption when nothing was due).
+- **Sprints skipped:** none.
+
+**What to Watch:**
+- **Open items from the combined review's risk list:**
+  - Reports: interest + principal can differ from Collected when a payment is reversed after the report range ends, and a back-dated entry re-splits earlier payments. Deferred interest is not totalled until paid.
+  - A daily interest loan's period timeline is not paged; check scrolling on long-running daily loans.
+  - Offline ordering: the `contractEvents` rules read the contract and the reversed event, which must already be on the server. An owner who records an action and its Undo offline, or acts on a loan created offline, depends on the earlier batch landing first (see the batch-ordering memory). Watch for denied reversals at sync.
+- **Verified by widget tests only, not on a device:** the owner actions on an overdue period (waive, add to principal, defer, keep, undo) and the collector view of an interest loan. Do a device pass once a test loan has an overdue period, and sign in as a collector.
+- **QA test data to clean up** in the live company **Kani & Co**: Loans **#02**, **#03** and **#04** of **QA Test Borrower** (and the borrower itself, if no longer needed). Loan #04 is the interest loan with a recorded rate change. Financial records can't be hard-deleted in the app, so cancel or leave them as the user prefers.
+- **Stitch clean-up:** delete the two superseded red screens, `fea335f0…` (old 11c) and `09ac47d8…` (old 11f), in project `7509627548686012595`. Possibly also untitled duplicates of 11a / 11b from timed-out first generations.
+- **Cosmetic:** the rate-change activity row repeats "2% → 1.5%" in both its title and subtitle.
+- **Rules deploy:** the Task 46 rules and the `contractEvents` index were deployed to `microfinance-loan-mgr` on 2026-12-06. No rules changed since, so no redeploy is needed for this feature. Redeploy before any build if a later change touches them.
+- **Notifications** for interest periods use the generic "₹x due today" wording.
+- **Deep link:** `/contract/:id/rollover` still opens for an interest loan by URL; no UI links to it and the write is refused.
+- **No commits yet:** this work is uncommitted, like the 2026-12-02 run. Commit and push once the user approves, and ship it in the Play internal build together with Sprint 9e.

@@ -21,6 +21,7 @@ class ReportPreviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final h = reportHeadlines(model);
+    final interest = interestSplitLines(model);
     return AppCard(
       key: const ValueKey<String>('report_preview'),
       padding: AppCardPadding.spacious,
@@ -49,6 +50,7 @@ class ReportPreviewCard extends StatelessWidget {
             headline: h[2],
             extra: _ModeRows(model: model),
           ),
+          if (interest.isNotEmpty) _InterestRows(lines: interest),
           _Tile(index: 3, headline: h[3]),
           _Tile(index: 4, headline: h[4]),
           _Tile(index: 5, headline: h[5]),
@@ -188,6 +190,66 @@ class _ModeRows extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Interest loans only (Sprint 11d): the replay's split as labelled rows.
+class _InterestRows extends StatelessWidget {
+  const _InterestRows({required this.lines});
+
+  final List<InterestSplitLine> lines;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: DecoratedBox(
+        key: const ValueKey<String>('report_interest_split'),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          border: Border.all(color: AppColors.border),
+          borderRadius: AppRadii.lgAll,
+        ),
+        child: Padding(
+          padding: AppInsets.cardCompact,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                'Interest loans',
+                style: AppTextStyles.labelMd.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              for (final l in lines)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+                  child: Row(
+                    key: ValueKey<String>('report_interest_${l.label}'),
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(l.label, style: AppTextStyles.bodyMd),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: MoneyText(
+                            l.amount,
+                            style: AppTextStyles.currencyItem,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

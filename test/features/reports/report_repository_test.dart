@@ -8,6 +8,7 @@ import 'package:nordic_ledger/domain/reports/report_model.dart';
 import 'package:nordic_ledger/domain/reports/report_range.dart';
 import 'package:nordic_ledger/features/reports/data/report_repository.dart';
 
+import '../../domain/ledger/interest_fixtures.dart' as il;
 import '../../domain/reports/report_fixtures.dart';
 
 /// Fails the server read with [code]; the cache read then succeeds.
@@ -169,4 +170,67 @@ void main() {
     );
     expect(repo.sources, <Source>[Source.server]);
   });
+
+  test(
+    'Q5–Q7: interest loans touched in the range, with full history',
+    () async {
+      // ci1 has a November payment (Q1) and an October one (history only);
+      // ci2 has only a November owner event; ci3 has nothing in November.
+      for (final c in <Contract>[
+        il.interestLoan(id: 'ci1'),
+        il.interestLoan(id: 'ci2'),
+        il.interestLoan(id: 'ci3'),
+      ]) {
+        await refs.contract(cid, c.id).set(c);
+      }
+      for (final t in <LedgerTransaction>[
+        il.itx('old', 100, const CivilDate(2026, 10, 5), contractId: 'ci1'),
+        il.itx('new', 100, const CivilDate(2026, 11, 9), contractId: 'ci1'),
+        il.itx('c3', 100, const CivilDate(2026, 10, 9), contractId: 'ci3'),
+      ]) {
+        await refs.transaction(cid, t.id).set(t);
+      }
+      for (final e in <ContractEvent>[
+        il.iev(
+          'e2',
+          ContractEventType.interestWaive,
+          il.noonIst(const CivilDate(2026, 11, 12)),
+          period: const CivilDate(2026, 11, 9),
+          contractId: 'ci2',
+        ),
+        il.iev(
+          'e3',
+          ContractEventType.interestWaive,
+          il.noonIst(const CivilDate(2026, 10, 12)),
+          period: const CivilDate(2026, 10, 9),
+          contractId: 'ci3',
+        ),
+      ]) {
+        await refs.contractEvent(cid, e.id).set(e);
+      }
+
+      final data = await ReportRepository(firestore: db).load(cid, november);
+      expect(data.interestLoans.map((Contract c) => c.id).toSet(), <String>{
+        'ci1',
+        'ci2',
+      });
+      expect(
+        data.interestTransactions.map((LedgerTransaction t) => t.id).toSet(),
+        <String>{'old', 'new'},
+      );
+      expect(
+        data.contractEvents.map((ContractEvent e) => e.id).toList(),
+        <String>['e2'],
+      );
+
+      // The cache fallback carries the same rows.
+      final offline = await _OfflineRepository(
+        db,
+        'unavailable',
+      ).load(cid, november);
+      expect(offline.interestLoans, hasLength(2));
+      expect(offline.interestTransactions, hasLength(2));
+      expect(offline.contractEvents, hasLength(1));
+    },
+  );
 }

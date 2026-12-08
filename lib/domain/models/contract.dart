@@ -28,6 +28,33 @@ abstract class Contract with _$Contract {
     // Lifecycle.
     @Default(ContractStatus.active) ContractStatus status,
 
+    // Loan type (Sprint 11, immutable after create).
+    /// Which engine projects this loan. A missing field reads as upfront.
+    /// For `interest`, the `upfront*` fields hold the processing fee,
+    /// [installmentAmount] is the first period's due and
+    /// [baseInstallmentCount] is the fixed-style period count (0 =
+    /// open-ended); both are informational only. Written only for
+    /// interest loans, so upfront docs keep their pre-Sprint 11 shape.
+    @JsonKey(
+      unknownEnumValue: ContractKind.upfront,
+      includeIfNull: false,
+      toJson: contractKindToJson,
+    )
+    @Default(ContractKind.upfront)
+    ContractKind kind,
+
+    /// Interest loans: the initial rate per period in basis points
+    /// (1–5000 = 0.01%–50.00%). Later changes are `rateChange` events.
+    @JsonKey(includeIfNull: false) int? interestRateBps,
+
+    /// Interest loans only.
+    @JsonKey(includeIfNull: false) RepaymentStyle? repaymentStyle,
+
+    /// Interest loans, fixed style only: the principal part per period.
+    @NullableMoneyPaiseConverter()
+    @JsonKey(name: 'principalPerPeriodPaise', includeIfNull: false)
+    Money? principalPerPeriod,
+
     // Origin (immutable after create).
     /// `onboarded` for an existing loan entered with its original dates.
     @JsonKey(unknownEnumValue: ContractOrigin.standard)
@@ -80,6 +107,14 @@ abstract class Contract with _$Contract {
 
     /// 1–31, clamped to month length (monthly).
     int? preferredMonthDay,
+
+    /// Exactly 2 distinct days, each 1–31, ascending (semi-monthly). Each
+    /// is clamped to the month length. Omitted from the doc when unset.
+    @JsonKey(includeIfNull: false) List<int>? scheduleMonthDays,
+
+    /// 1–8 (custom: every N weeks on [preferredWeekday]). Omitted from the
+    /// doc when unset.
+    @JsonKey(includeIfNull: false) int? everyNWeeks,
     @MoneyPaiseConverter()
     @JsonKey(name: 'installmentPaise')
     required Money installmentAmount,
@@ -137,6 +172,14 @@ abstract class Contract with _$Contract {
 
   bool get isOnboarded => origin == ContractOrigin.onboarded;
 
+  /// True for an interest-per-period loan.
+  bool get isInterest => kind == ContractKind.interest;
+
   factory Contract.fromJson(Map<String, dynamic> json) =>
       _$ContractFromJson(json);
 }
+
+/// `kind` as stored: omitted (null) for upfront, so upfront docs keep their
+/// pre-Sprint 11 shape; `'interest'` otherwise.
+String? contractKindToJson(ContractKind kind) =>
+    kind == ContractKind.upfront ? null : kind.name;

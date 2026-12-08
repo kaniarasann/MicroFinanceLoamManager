@@ -5,6 +5,7 @@ import '../models/enums.dart';
 import '../models/installment.dart';
 import '../models/ledger_transaction.dart';
 import 'contract_projection.dart';
+import 'interest_projection.dart';
 
 /// Window of the collections chart.
 enum ChartPeriod { weeks8, months6, months12 }
@@ -48,7 +49,12 @@ final class DueRowItem {
     required this.cyclesTotal,
     this.sourceLabel,
     this.contractStatus = ContractStatus.active,
+    this.isInterest = false,
   });
+
+  /// A period of an interest-per-period loan (no installment doc: it is
+  /// labelled "Interest · period n" and is never rescheduled).
+  final bool isInterest;
 
   final String contractId;
   final String borrowerId;
@@ -290,7 +296,11 @@ final class OverdueItem {
     this.borrowerId = '',
     this.borrowerPhoneE164 = '',
     this.frequency = Frequency.weekly,
+    this.isInterest = false,
   });
+
+  /// A missed period of an interest-per-period loan.
+  final bool isInterest;
 
   final String contractId;
   final String borrowerId;
@@ -353,6 +363,11 @@ final class PortfolioMetrics {
     required this.receivableBreakdown,
     required this.overdueList,
     required this.excessToReview,
+    required this.interestEarned,
+    required this.principalRecovered,
+    required this.interestEarnedThisMonth,
+    required this.principalRecoveredThisMonth,
+    required this.interestLoanCount,
     required List<DueRowItem> historyRows,
   }) : _projections = projections,
        _transactions = transactions,
@@ -398,6 +413,31 @@ final class PortfolioMetrics {
   /// excess and history contracts whose cached paid pool exceeds the
   /// sanctioned amount.
   final List<ExcessItem> excessToReview;
+
+  /// Interest loans: cash the replay allocated to interest (regular +
+  /// deferred), over the payments in the transactions window. Waiver txs
+  /// are not cash and are excluded.
+  final Money interestEarned;
+
+  /// Interest loans: cash the replay allocated to principal, same window.
+  final Money principalRecovered;
+
+  /// [interestEarned] restricted to payments dated in today's month (the
+  /// dashboard's "Interest earned this month").
+  final Money interestEarnedThisMonth;
+
+  /// [principalRecovered] restricted to today's month.
+  final Money principalRecoveredThisMonth;
+
+  /// Interest loans among the projections passed in (active ones plus the
+  /// closed ones of the history window).
+  final int interestLoanCount;
+
+  /// Whether the dashboard shows "Interest earned this month": the company
+  /// has an interest loan or earned interest. Upfront-only companies do
+  /// not see it.
+  bool get showsInterestEarned =>
+      interestLoanCount > 0 || interestEarned.isPositive;
 
   /// Number of active contracts.
   int get activeContractCount => _projections.length;
@@ -605,6 +645,7 @@ DueRowItem _item(ContractProjection p, ProjectedRow row) {
     isExtension: row.isExtension,
     cyclesTotal: p.cyclesTotal,
     sourceLabel: row.sourceLabel,
+    isInterest: c.isInterest,
   );
 }
 
@@ -779,6 +820,7 @@ PortfolioMetrics computePortfolio({
             dueDate: row.dueDate,
             amount: row.remaining,
             daysOverdue: row.daysOverdue,
+            isInterest: contract.isInterest,
           ),
         );
       } else if (row.isOpen && !row.isExtension) {
@@ -790,9 +832,20 @@ PortfolioMetrics computePortfolio({
     }
   }
 
+  // Interest loans legitimately collect more than sanctioned, so their
+  // excess is the replay's (when a projection was passed), never
+  // `paid + waived − sanctioned`.
+  final interestById = <String, InterestProjection>{
+    for (final p in projections)
+      if (p.interest != null) p.contract.id: p.interest!,
+  };
   for (final c in history.values) {
-    final pool = c.totalPaid.paise + c.totalWaived.paise;
-    final extra = pool - c.sanctioned.paise;
+    final int extra;
+    if (c.isInterest) {
+      extra = interestById[c.id]?.excess.paise ?? 0;
+    } else {
+      extra = c.totalPaid.paise + c.totalWaived.paise - c.sanctioned.paise;
+    }
     if (extra > 0) {
       excess.add(
         ExcessItem(
@@ -821,6 +874,28 @@ PortfolioMetrics computePortfolio({
     final byLoan = a.loanNo.compareTo(b.loanNo);
     return byLoan != 0 ? byLoan : a.contractId.compareTo(b.contractId);
   });
+
+  // Interest earned / principal recovered: the replay's split of every
+  // window payment of the interest loans passed in [projections] (active or
+  // not).
+  final windowIds = typeById.keys.toSet();
+  var interestEarned = 0;
+  var principalRecovered = 0;
+  var interestMonth = 0;
+  var principalMonth = 0;
+  for (final ip in interestById.values) {
+    for (final a in ip.allocations) {
+      if (a.isWaiver || !windowIds.contains(a.txId)) continue;
+      final i = (a.interest + a.deferred).paise;
+      final pr = a.principal.paise;
+      interestEarned += i;
+      principalRecovered += pr;
+      if (a.date.year == today.year && a.date.month == today.month) {
+        interestMonth += i;
+        principalMonth += pr;
+      }
+    }
+  }
 
   final receivableMoney = Money(receivable);
   ReceivableShare share(int paise) => ReceivableShare(
@@ -852,6 +927,11 @@ PortfolioMetrics computePortfolio({
     ),
     overdueList: List<OverdueItem>.unmodifiable(overdueItems),
     excessToReview: List<ExcessItem>.unmodifiable(excess),
+    interestEarned: Money(interestEarned),
+    principalRecovered: Money(principalRecovered),
+    interestEarnedThisMonth: Money(interestMonth),
+    principalRecoveredThisMonth: Money(principalMonth),
+    interestLoanCount: interestById.length,
     historyRows: _historyItems(history, historyInstallments),
   );
 }

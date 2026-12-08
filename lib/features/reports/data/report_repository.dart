@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
@@ -34,6 +36,9 @@ class ReportRepository {
         createdContracts: cached.createdContracts,
         cancelledContracts: cached.cancelledContracts,
         transactionAttachments: cached.transactionAttachments,
+        interestLoans: cached.interestLoans,
+        interestTransactions: cached.interestTransactions,
+        contractEvents: cached.contractEvents,
         complete: false,
       );
     }
@@ -48,6 +53,12 @@ class ReportRepository {
   /// - Q4: `attachments` with `parentKind == 'transaction'` and
   ///   `removed == false` (metadata only; equality, no composite index),
   ///   counted per `txId` by the builder.
+  /// - Q5 (Sprint 11d): `contracts` with `kind == 'interest'` (equality;
+  ///   upfront docs omit the field).
+  /// - Q6: the whole `contractEvents` collection (small, immutable).
+  /// - Q7: every transaction of the interest loans with a Q1 row or an
+  ///   owner event recorded in the range (`contractId in [...]`, 30 ids per
+  ///   query), so the builder can replay their whole history.
   @visibleForTesting
   Future<ReportData> fetch(String cid, ReportRange range, Source source) async {
     final options = GetOptions(source: source);
@@ -78,15 +89,54 @@ class ReportRepository {
         .where('parentKind', isEqualTo: AttachmentParentKind.transaction.name)
         .where('removed', isEqualTo: false)
         .get(options);
+    final q5 = _refs
+        .contracts(cid)
+        .where('kind', isEqualTo: ContractKind.interest.name)
+        .get(options);
+    final q6 = _refs.contractEvents(cid).get(options);
     // In parallel; the first failure is rethrown as-is.
-    await Future.wait(<Future<Object?>>[q1, q2, q3, q4]);
+    await Future.wait(<Future<Object?>>[q1, q2, q3, q4, q5, q6]);
+    final transactions = _docs(await q1);
+    final events = _docs(await q6);
+    final touched = <String>{
+      for (final t in transactions) t.contractId,
+      for (final e in events)
+        if (range.contains(istCivilDateOf(e.clientRecordedAt))) e.contractId,
+    };
+    final interestLoans = <Contract>[
+      for (final c in _docs(await q5))
+        if (touched.contains(c.id)) c,
+    ];
+    final ids = <String>[for (final c in interestLoans) c.id];
+    final chunks = <Future<QuerySnapshot<LedgerTransaction>>>[
+      for (var i = 0; i < ids.length; i += _inLimit)
+        _refs
+            .transactions(cid)
+            .where(
+              'contractId',
+              whereIn: ids.sublist(i, min(i + _inLimit, ids.length)),
+            )
+            .get(options),
+    ];
+    final q7 = await Future.wait(chunks);
     return ReportData(
-      transactions: _docs(await q1),
+      transactions: transactions,
       createdContracts: _docs(await q2),
       cancelledContracts: _docs(await q3),
       transactionAttachments: _docs(await q4),
+      interestLoans: interestLoans,
+      interestTransactions: <LedgerTransaction>[
+        for (final s in q7) ..._docs(s),
+      ],
+      contractEvents: <ContractEvent>[
+        for (final e in events)
+          if (ids.contains(e.contractId)) e,
+      ],
     );
   }
+
+  /// Most values a Firestore `whereIn` takes.
+  static const int _inLimit = 30;
 
   static List<T> _docs<T>(QuerySnapshot<T> s) => <T>[
     for (final d in s.docs) d.data(),

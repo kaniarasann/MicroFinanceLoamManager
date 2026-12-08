@@ -106,6 +106,11 @@ Breakpoints in `core/theme/app_breakpoints.dart`, consumed only via `AdaptiveSca
 - `transactions` docs are **append-only and immutable**. Corrections are a new `reversal` doc, never an edit or delete. No hard deletes of financial records.
 - Contract aggregates are only ever changed with `FieldValue.increment`. Installment paid amounts and statuses are **derived** by `domain/ledger/contract_projection.dart`, never stored.
 - Auto-extension installments (missed/partial rolled to the end) are **computed, never written**.
+- **Interest loans** (`Contract.kind == interest`; an absent `kind` means `upfront`):
+  - Project every contract through `projectAny` (`domain/ledger/ledger.dart`). It is the single entry point for a `ContractProjection` (writes and reports that need the per-payment split call `projectInterestLoan` directly) and routes by `Contract.kind` to `contract_projection.dart` or the interest engine `domain/ledger/interest_projection.dart`.
+  - Interest/principal splits are **derived by the replay, never stored**. Activity `meta.interestPaise` / `principalPaise` / `deferredPaise` is an informational snapshot only. Reports use the replay.
+  - `contractEvents` docs (rate change, waive, capitalise, defer) are **immutable and owner only**. Corrections are a new `eventReversal` event.
+  - Interest-loan periods have no installment docs, so Reschedule is never offered for them.
 - Client-generated document IDs (`uuid v4`) for all ledger docs, so a retried batch is idempotent.
 - Do not use Firestore `count()` / `sum()` aggregation queries for app metrics, because they do not work offline. Compute from the cached snapshot via the domain layer.
 - Every write stamps `recordedBy` (uid), `recordedByName`, `recordedAt` (serverTimestamp) and `clientRecordedAt`.

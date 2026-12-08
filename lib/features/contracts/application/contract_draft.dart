@@ -17,6 +17,8 @@ final class ContractDraft {
     this.installmentAmount,
     this.weekday,
     this.monthDay,
+    this.monthDays,
+    this.everyNWeeks,
   });
 
   final Money? sanctioned;
@@ -28,6 +30,21 @@ final class ContractDraft {
   final Frequency frequency;
   final int? weekday;
   final int? monthDay;
+
+  /// Semi-monthly: the two collection days (1–31, ascending).
+  final List<int>? monthDays;
+
+  /// Custom: every N weeks on [weekday].
+  final int? everyNWeeks;
+
+  /// Only the anchors [frequency] uses.
+  SchedulePrefs get anchors => SchedulePrefs.only(
+    frequency,
+    weekday: weekday,
+    monthDay: monthDay,
+    monthDays: monthDays,
+    everyNWeeks: everyNWeeks,
+  );
   final CivilDate firstDueDate;
   final CivilDate disbursedOn;
 
@@ -56,8 +73,10 @@ final class ContractDraft {
     upfrontInput: upfrontInput ?? 0,
     installmentAmount: installmentAmount ?? Money.zero,
     frequency: frequency,
-    preferredWeekday: frequency == Frequency.weekly ? weekday : null,
-    preferredMonthDay: frequency == Frequency.monthly ? monthDay : null,
+    preferredWeekday: anchors.weekday,
+    preferredMonthDay: anchors.monthDay,
+    scheduleMonthDays: anchors.monthDays,
+    everyNWeeks: anchors.everyNWeeks,
     firstDueDate: firstDueDate,
     disbursedOn: disbursedOn,
   );
@@ -78,8 +97,10 @@ final class ContractDraft {
       installmentAmount: installmentAmount!,
       frequency: frequency,
       firstDueDate: firstDueDate,
-      preferredWeekday: frequency == Frequency.weekly ? weekday : null,
-      preferredMonthDay: frequency == Frequency.monthly ? monthDay : null,
+      preferredWeekday: anchors.weekday,
+      preferredMonthDay: anchors.monthDay,
+      scheduleMonthDays: anchors.monthDays,
+      everyNWeeks: anchors.everyNWeeks,
     );
   }
 }
@@ -97,11 +118,25 @@ CivilDate defaultFirstDue(
   Frequency frequency, {
   int? weekday,
   int? monthDay,
-}) => nextDueDate(
-  today,
-  frequency,
-  SchedulePrefs(weekday: weekday, monthDay: monthDay),
-);
+  List<int>? monthDays,
+  int? everyNWeeks,
+}) => frequency == Frequency.custom
+    // The first custom due is the next [weekday]; the N-week step applies
+    // only between due dates.
+    ? firstDueOnOrAfter(
+        today.addDays(1),
+        frequency,
+        SchedulePrefs(weekday: weekday, everyNWeeks: everyNWeeks),
+      )
+    : nextDueDate(
+        today,
+        frequency,
+        SchedulePrefs(
+          weekday: weekday,
+          monthDay: monthDay,
+          monthDays: monthDays,
+        ),
+      );
 
 final RegExp _percentPattern = RegExp(r'^(\d{1,3})(?:\.(\d{0,2}))?$');
 

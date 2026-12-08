@@ -62,8 +62,13 @@ final class CivilDate implements Comparable<CivilDate> {
   /// 1 = Monday … 7 = Sunday.
   int get weekday => _utc.weekday;
 
-  CivilDate addDays(int days) =>
-      CivilDate.fromDateTime(_utc.add(Duration(days: days)));
+  CivilDate addDays(int days) {
+    // Fast path (every month has at least 28 days): no DateTime round trip
+    // for the common daily / weekly step. Same result as the general path.
+    final d = day + days;
+    if (days >= 0 && d <= 28) return CivilDate(year, month, d);
+    return CivilDate.fromDateTime(_utc.add(Duration(days: days)));
+  }
 
   /// Adds [months], landing on [preferredDay] (default: this day) clamped to
   /// the target month's length. 31 Jan + 1 → 28 Feb (29 in a leap year);

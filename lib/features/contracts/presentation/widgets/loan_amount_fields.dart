@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../../../core/money/money.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/currency_field.dart';
-import '../../../../core/widgets/segmented_toggle.dart';
 import '../../../../domain/ledger/ledger.dart';
-import '../../../../domain/models/enums.dart';
 import '../../application/contract_draft.dart';
+import 'deduction_fields.dart';
 import 'loan_terms_controller.dart';
 
 /// Sanctioned quick-pick chips (rupees).
@@ -46,9 +44,6 @@ class LoanAmountFields extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = AppTextStyles.labelMd.copyWith(
-      color: AppColors.textSecondary,
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -77,63 +72,12 @@ class LoanAmountFields extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppSpacing.lg),
-        Text('Deduction method', style: label),
-        const SizedBox(height: AppSpacing.sm),
-        SegmentedToggle<UpfrontMode>(
-          key: const ValueKey<String>('upfront_mode'),
-          expand: true,
-          segments: const <ToggleSegment<UpfrontMode>>[
-            ToggleSegment<UpfrontMode>(
-              value: UpfrontMode.flat,
-              label: 'Flat ₹',
-            ),
-            ToggleSegment<UpfrontMode>(
-              value: UpfrontMode.percent,
-              label: 'Percentage %',
-            ),
-          ],
-          selected: terms.mode,
-          onChanged: terms.modeChanged,
+        DeductionFields(
+          terms: terms,
+          errorFor: draft.errorFor,
+          showAllErrors: showAllErrors,
+          helperText: upfrontHelperText,
         ),
-        const SizedBox(height: AppSpacing.md),
-        if (terms.mode == UpfrontMode.flat)
-          CurrencyField(
-            key: const ValueKey<String>('upfront_flat_field'),
-            controller: terms.upfrontFlat,
-            label: 'Upfront interest',
-            helperText: upfrontHelperText,
-            errorText: _show(
-              LedgerFields.upfrontInput,
-              touched: terms.flatValue != null,
-            ),
-            onChanged: terms.flatChanged,
-          )
-        else
-          TextField(
-            key: const ValueKey<String>('upfront_pct_field'),
-            controller: terms.upfrontPct,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: <TextInputFormatter>[
-              FilteringTextInputFormatter.allow(
-                RegExp(r'^\d{0,3}(\.\d{0,2})?'),
-              ),
-            ],
-            style: AppTextStyles.titleMdTabular,
-            onChanged: terms.pctChanged,
-            decoration: InputDecoration(
-              labelText: 'Upfront interest',
-              hintText: '0',
-              suffixText: '%',
-              helperText: upfrontHelperText,
-              errorText: _show(
-                LedgerFields.upfrontInput,
-                touched: terms.pctBps != null,
-              ),
-              constraints: const BoxConstraints(
-                minHeight: AppSizes.inputHeight,
-              ),
-            ),
-          ),
         const SizedBox(height: AppSpacing.xs),
         Text(
           '${formatBpsPercent(draft.effectiveBps)} effective',

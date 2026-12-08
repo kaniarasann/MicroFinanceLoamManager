@@ -33,6 +33,7 @@ extension ContractViewSnapshot on ContractView {
     contract: contract,
     installments: installments.values.toList(),
     transactions: transactions,
+    events: events,
   );
 }
 

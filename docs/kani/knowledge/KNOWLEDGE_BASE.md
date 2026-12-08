@@ -4,6 +4,30 @@
 
 <!-- NEW_ENTRY_MARKER -->
 
+## 2026-12-08 — Interest per period on a reducing balance (interest loans), Phase 1 (`feature`)
+**Run ID:** 2026-12-03-interest-loans-phase-1
+**Knowledge doc:** `docs/kani/knowledge/features/2026-12-03-interest-loans-phase-1.md`
+**Living doc:** `docs/kani/runs/2026-11-20-nordic-ledger-multi-company-money-lending-app-architecture-schema-claudemd.md` (2026-12-03 (b) addenda; Sprints 11–11d)
+
+**Summary:** Added interest loans: a % per period on the outstanding principal, open-ended or fixed principal + interest, with an optional processing fee. Also added semi-monthly and custom frequencies for both loan types, payment splitting, overdue interest, the owner-only waive / add-to-principal / defer actions, rate changes and foreclosure, and integration into the dashboard, reports, activity and receipts, with 6 Stitch screens. All 4 sprints passed, and the regression passed 36 of 36 after two back-dating fixes. Phase 2 (onboarding and rollover of interest loans) is a later run.
+
+**Business Impact:**
+- Owners can lend on per-period interest, see interest earned apart from principal recovered, and negotiate rates and missed interest with an audit trail.
+- Collectors see exactly what is interest and what is principal, but cannot change rates or forgive interest.
+- Receipts show the split and the new principal.
+- Upfront loans gain the two new frequencies, with figures unchanged.
+- New `contractEvents` rules were deployed on 2026-12-06.
+
+**Key Patterns/Decisions:**
+- A second pure-Dart replay engine behind `Contract.kind`, with an adapter to `ContractProjection`; the split is derived, never stored.
+- Back-dated payments: check the total excess across the whole replay, and show "as of" figures for the chosen date.
+- "Next period" for a rate change comes from the schedule, not `nextDue`.
+- Interest-loan balances come from the replay's `principalAfter`.
+- Stitch prompts must state terracotta `#C2410C`; `edit_screens` creates new screen IDs.
+- Keep device gates on money flows; they caught bugs the widget tests missed.
+
+---
+
 ## 2026-12-03 — Borrower contact picker, attachments (image/PDF) and geo-location (`feature`)
 **Run ID:** 2026-12-02-borrower-contact-picker-attachments-and-geo-location
 **Knowledge doc:** `docs/kani/knowledge/features/2026-12-02-borrower-contact-picker-attachments-and-geo-location.md`

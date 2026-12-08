@@ -4,6 +4,7 @@ import '../models/contract.dart';
 import '../models/enums.dart';
 import '../models/ledger_transaction.dart';
 import 'contract_projection.dart';
+import 'interest_projection.dart';
 import 'tx_order.dart';
 
 /// How a borrower (or one contract) stands today. Derived, never stored.
@@ -208,6 +209,11 @@ BorrowerSummary summarizeBorrower({
         ..sort(compareTxChronological);
 
   final typeById = <String, TxType>{for (final t in txs) t.id: t.type};
+  final interestPrincipalAfter = <String, Money>{
+    for (final p in active)
+      if (p.interest case final InterestProjection ip)
+        for (final a in ip.allocations) a.txId: a.principalAfter,
+  };
   var collected = 0;
   final pools = <String, int>{};
   final entries = <LedgerEntry>[];
@@ -240,6 +246,14 @@ BorrowerSummary summarizeBorrower({
     final Money? balance;
     if (contract == null) {
       balance = null;
+    } else if (contract.isInterest) {
+      // Interest loans: only the principal part of a payment reduces the
+      // balance, so use the replay's principal after this item. Rows the
+      // replay cannot place (reversals, reversed payments, loans without
+      // an active replay) show no balance rather than a wrong one.
+      balance = t.type == TxType.disbursement
+          ? contract.sanctioned
+          : interestPrincipalAfter[t.id];
     } else {
       final left = contract.sanctioned.paise - (pools[t.contractId] ?? 0);
       balance = Money(left > 0 ? left : 0);

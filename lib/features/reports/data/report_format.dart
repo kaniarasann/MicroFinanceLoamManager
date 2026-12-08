@@ -143,3 +143,28 @@ List<ReportHeadline> reportHeadlines(ReportModel m) {
     ),
   ];
 }
+
+/// One interest-loan figure (Sprint 11d): the same label and amount on
+/// screen, in the PDF and in the Excel file.
+final class InterestSplitLine {
+  const InterestSplitLine(this.label, this.amount);
+
+  final String label;
+  final Money amount;
+}
+
+/// The interest-loan split of [m]'s summary, or none when the range has no
+/// interest-loan entry (upfront-only reports are unchanged).
+List<InterestSplitLine> interestSplitLines(ReportModel m) {
+  if (!m.hasInterestLoans) return const <InterestSplitLine>[];
+  final s = m.summary;
+  return <InterestSplitLine>[
+    InterestSplitLine('Interest collected', s.interestCollected),
+    InterestSplitLine('Principal collected', s.principalCollected),
+    InterestSplitLine('Interest waived (not cash)', s.interestWaived),
+    InterestSplitLine(
+      'Interest added to principal (not cash)',
+      s.interestCapitalised,
+    ),
+  ];
+}

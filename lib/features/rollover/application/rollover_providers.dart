@@ -49,6 +49,8 @@ class RolloverActions {
             frequency: draft.frequency,
             preferredWeekday: draft.weekday,
             preferredMonthDay: draft.monthDay,
+            scheduleMonthDays: draft.monthDays,
+            everyNWeeks: draft.everyNWeeks,
             firstDueDate: draft.firstDueDate,
             disbursedOn: draft.disbursedOn,
             cachedNextLoanNo: loanBase,
