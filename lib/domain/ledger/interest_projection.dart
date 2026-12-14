@@ -149,8 +149,8 @@ final class InterestPeriod {
   final CivilDate dueDate;
   final int rateBps;
 
-  final int _opening;
-  final int _interest;
+  int _opening;
+  int _interest;
   final int _part;
   int _paidInterest = 0;
   int _paidPart = 0;
@@ -1109,6 +1109,19 @@ final class _Replay {
       capitalised += unpaid;
       principal += unpaid;
       (p._labels ??= <String>[]).add('Added to principal');
+      // The next due period was generated before the owner acted (it is
+      // the current one on the event's date): re-price it on its opening
+      // plus the capitalised interest, so the very next due uses the new
+      // principal. Later periods are generated from `principal` anyway.
+      if (_c < periods.length) {
+        final next = periods[_c];
+        if (next.dueDate.isAfter(p.dueDate) && next._action == null) {
+          next._opening += unpaid;
+          final repriced = interestForPeriodPaise(next.rateBps, next._opening);
+          _regularUnpaid += repriced - next._interest;
+          next._interest = repriced;
+        }
+      }
     } else {
       _deferredUnpaid += unpaid;
       _deferred

@@ -1096,7 +1096,7 @@
               "loanNo": 4,
               "contractActive": false,
               "type": "payment",
-              "amountPaise": 1019200,
+              "amountPaise": 1019600,
               "paidOn": "2026-12-28",
               "mode": "cash",
               "reference": null,
@@ -1149,13 +1149,13 @@
               "contractId": "c-0",
               "borrowerId": "b1",
               "loanNo": 4,
-              "amountPaise": 1019200,
+              "amountPaise": 1019600,
               "mode": "cash",
               "meta": {
                 "txId": "p-4",
                 "paidOn": "2026-12-28",
                 "closesLoan": true,
-                "interestPaise": 19600,
+                "interestPaise": 20000,
                 "principalPaise": 999600
               },
               "schemaVersion": 1
@@ -1167,7 +1167,7 @@
             "data": {
               "status": "closed",
               "totalPaidPaise": {
-                "__inc": 1019200
+                "__inc": 1019600
               },
               "lastPaymentOn": "2026-12-28",
               "closedAt": {

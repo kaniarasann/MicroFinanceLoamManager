@@ -218,8 +218,9 @@ void main() {
         noonIst(day(2026, 12, 22)),
         period: day(2026, 12, 21),
       );
-      // Action on 22 Dec: the period that started 21 Dec (due 28 Dec) keeps
-      // its opening principal; the next one (due 4 Jan) opens at 9,996.
+      // Action on 22 Dec: the very next due (28 Dec), already generated on
+      // ₹9,800, is re-priced on 9,996 (user-reported 2026-12-14); 4 Jan
+      // follows the new principal too.
       final ip = replay(
         interestLoan(),
         referencePayments(withLast: false),
@@ -229,13 +230,13 @@ void main() {
       expect(at(ip, day(2026, 12, 21)).status,
           InterestPeriodStatus.capitalised);
       expect(at(ip, day(2026, 12, 21)).unpaidInterest, Money.zero);
-      expect(at(ip, day(2026, 12, 28)).openingPrincipal, r(9800));
-      expect(at(ip, day(2026, 12, 28)).interest, r(196));
+      expect(at(ip, day(2026, 12, 28)).openingPrincipal, r(9996));
+      expect(at(ip, day(2026, 12, 28)).interest, r(200)); // 199.92 -> 200
       final p5 = at(ip, day(2027, 1, 4));
       expect(p5.openingPrincipal, r(9996));
-      expect(p5.interest, r(200)); // 199.92 -> 200 (vs 196 without)
+      expect(p5.interest, r(200));
       expect(ip.principalOutstanding, r(9996));
-      expect(ip.overdueInterest, r(196)); // only 28 Dec
+      expect(ip.overdueInterest, r(200)); // only 28 Dec, re-priced
       expect(ip.interestCapitalised, r(196));
     });
 

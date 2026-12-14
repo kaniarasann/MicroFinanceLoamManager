@@ -306,8 +306,8 @@ void main() {
       expect(ip.periods[0].status, InterestPeriodStatus.waived);
     });
 
-    test('capitalise: unpaid interest joins principal from the next '
-        'opening; reversal undoes it', () {
+    test('capitalise: unpaid interest joins principal from the next due '
+        'period; reversal undoes it', () {
       final cap = iev(
         'k',
         ContractEventType.interestCapitalise,
@@ -322,7 +322,9 @@ void main() {
       );
       expect(_rows(ip), <_Row>[
         ('2026-12-07', 10000, 200, 0, 'capitalised'),
-        ('2026-12-14', 10000, 200, 200, 'paid'),
+        // Capitalised on 10 Dec: the 14 Dec due is re-priced on ₹10,200,
+        // so the ₹200 paid leaves ₹4 overdue.
+        ('2026-12-14', 10200, 204, 200, 'overdue'),
         ('2026-12-21', 10200, 204, 0, 'upcoming'),
       ]);
       expect(ip.periods[0].interestCapitalised, r(200));
@@ -1099,8 +1101,9 @@ void main() {
           ],
         ),
       );
-      // 4,900 principal repaid of 10,200 (10,000 + 200 capitalised).
-      expect(cap.clearedBps, 4803);
+      // 14 Dec is re-priced on ₹10,200 (₹204 interest), so ₹4,896
+      // principal repaid of 10,200 (10,000 + 200 capitalised).
+      expect(cap.clearedBps, 4800);
 
       final empty = toContractProjection(
         replay(

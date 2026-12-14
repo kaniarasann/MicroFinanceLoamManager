@@ -147,7 +147,8 @@ void main() {
     expect(_inKey('period_status_4', 'Added to principal'), findsOneWidget);
     expect(_inKey('period_4', '₹196 added to principal'), findsOneWidget);
     expect(_inKey('period_status_5', 'Deferred'), findsOneWidget);
-    expect(_inKey('period_5', '₹196 deferred to closing'), findsOneWidget);
+    // Adding 28 Dec to principal on 29 Dec re-prices 4 Jan on ₹9,996.
+    expect(_inKey('period_5', '₹200 deferred to closing'), findsOneWidget);
     expect(_inKey('period_status_6', 'Overdue'), findsOneWidget);
     expect(_inKey('period_status_7', 'Upcoming'), findsOneWidget);
     // 11 Jan opens on ₹9,996 (₹9,800 + ₹196 added) → ₹200.
