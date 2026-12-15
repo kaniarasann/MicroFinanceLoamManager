@@ -4,6 +4,37 @@
 
 <!-- NEW_ENTRY_MARKER -->
 
+## 2026-12-15 — Promise-to-pay, loan timeline, reliability score, richer reports, form fix (`feature`)
+**Run ID:** 2026-12-14-promise-to-pay-loan-timeline-reliability-score-richer-reports-form-fix
+**Knowledge doc:** `docs/kani/knowledge/features/2026-12-14-promise-to-pay-loan-timeline-reliability-score-richer-reports-form-fix.md`
+**Living doc:** `docs/kani/runs/2026-12-14-promise-to-pay-loan-timeline-reliability-score-richer-reports-form-fix.md`
+
+**Summary:** This is Phase 1, for both loan types. It delivered:
+- a fix for forms that showed errors yet still saved (`FormGate`);
+- promise to pay, with a Promised hold, a reminder, and derived kept / broken outcomes;
+- a per-loan timeline with a balance chart;
+- an on-device reliability score;
+- itemised PDF and Excel reports with charts.
+
+All 8 sprints passed, and the regression passed 33 of 33 checks (2,832 Flutter tests, 1,051 rules tests). The Vault and XIRR are deferred to Phase 2. The work is not committed, and a device check is still pending.
+
+**Business Impact:**
+- Collectors record doorstep promises and get a reminder on the date. Promised dues no longer clutter the overdue lists.
+- Owners see a full history of each loan, a reliability score when they lend, and row-level reports for daily cash reconciliation.
+- Forms no longer save with errors showing.
+- The new `promises` rules are live, and CLAUDE.md now says Blaze, with no Functions in use.
+
+**Key Patterns/Decisions:**
+- An offline-first form can re-validate against its own queued write. Freeze the inputs while saving, and use one error list for both the UI and the repository (`FormGate`).
+- The promise overlay sits on top of `ContractProjection`. It defaults to "no promises", so existing figures are unchanged. Every overdue consumer uses `PromiseView.effectiveOverdue`, except Record Payment and onboarding, which use the raw figures.
+- `promiseViewFor` / `promiseOutcomesFor` are the one source of outcomes for screens, the score, the timeline, the dashboard and reports.
+- A provider that depends on a newly ruled collection must fall back, not hang, when its listener is denied.
+- In the `pdf` package, split big tables into 120-row chunks (12.8 s → 2.3 s).
+- In Stitch, an `edit_screens` call that returns no new ID did not persist. Regenerate, and verify by downloading the HTML.
+- Check rules drift by comparing the live ruleset with the local file before redeploying.
+
+---
+
 ## 2026-12-08 — Interest per period on a reducing balance (interest loans), Phase 1 (`feature`)
 **Run ID:** 2026-12-03-interest-loans-phase-1
 **Knowledge doc:** `docs/kani/knowledge/features/2026-12-03-interest-loans-phase-1.md`

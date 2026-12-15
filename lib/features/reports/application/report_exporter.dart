@@ -14,6 +14,9 @@ typedef ShareFileFn =
 /// Renders a PDF job (by default on a background isolate).
 typedef PdfRunner = Future<Uint8List> Function(PdfRenderJob job);
 
+/// Renders the Excel file (the platform runs it on a background isolate).
+typedef XlsxRunner = Future<Uint8List> Function(ReportModel model);
+
 /// Loads the static PDF fonts.
 typedef PdfFontLoader = Future<PdfFontBytes> Function();
 
@@ -24,20 +27,23 @@ class ReportExporter {
     required ShareFileFn share,
     required PdfFontLoader loadFonts,
     PdfRunner? runPdf,
-    XlsxReportRenderer xlsx = const XlsxReportRenderer(),
+    XlsxRunner? runXlsx,
   }) : _share = share,
        _loadFonts = loadFonts,
        _runPdf = runPdf ?? _pdfInIsolate,
-       _xlsx = xlsx;
+       _runXlsx = runXlsx ?? _xlsxInline;
 
   /// share_plus, the bundled fonts and a background isolate for the PDF.
-  factory ReportExporter.platform() =>
-      ReportExporter(share: _shareFile, loadFonts: loadBundledPdfFonts);
+  factory ReportExporter.platform() => ReportExporter(
+    share: _shareFile,
+    loadFonts: loadBundledPdfFonts,
+    runXlsx: _xlsxInIsolate,
+  );
 
   final ShareFileFn _share;
   final PdfFontLoader _loadFonts;
   final PdfRunner _runPdf;
-  final XlsxReportRenderer _xlsx;
+  final XlsxRunner _runXlsx;
 
   /// Renders [model] as [format] and shares it as
   /// `NordicLedger_<company>_<from>_<to>.<ext>`.
@@ -56,13 +62,20 @@ class ReportExporter {
       case ReportFormat.pdf:
         return _runPdf(PdfRenderJob(model, await _loadFonts()));
       case ReportFormat.xlsx:
-        return _xlsx.render(model);
+        return _runXlsx(model);
     }
   }
 
   // A 3,000-row month must not jank the UI thread.
   static Future<Uint8List> _pdfInIsolate(PdfRenderJob job) =>
       compute(renderReportPdf, job);
+
+  static Future<Uint8List> _xlsxInline(ReportModel m) async =>
+      const XlsxReportRenderer().render(m);
+
+  // An 18,000-row itemised sheet is built off the UI thread too.
+  static Future<Uint8List> _xlsxInIsolate(ReportModel m) =>
+      compute(renderReportXlsx, m);
 
   static Future<void> _shareFile(
     Uint8List bytes,

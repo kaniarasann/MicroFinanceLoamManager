@@ -6,6 +6,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/civil_date.dart';
 import '../../../../core/widgets/adaptive_sheet.dart';
 import '../../../../core/widgets/currency_field.dart';
+import '../../../../core/widgets/form_gate.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../../../domain/models/enums.dart';
 import '../../../payments/presentation/widgets/payment_mode_selector.dart';
@@ -53,7 +54,7 @@ class _PastPaymentSheetState extends State<PastPaymentSheet> {
   late final TextEditingController _reference = TextEditingController(
     text: widget.initial?.reference ?? '',
   );
-  bool _submitted = false;
+  final FormGate _gate = FormGate();
 
   CivilDate _clamp(CivilDate d) {
     if (d.isBefore(widget.disbursedOn)) return widget.disbursedOn;
@@ -67,15 +68,22 @@ class _PastPaymentSheetState extends State<PastPaymentSheet> {
     super.dispose();
   }
 
-  String? get _amountError {
+  /// The single error list (shown after the first Save; gates Save).
+  List<FieldError> get _errors {
     final a = _amount;
-    if (a == null || !a.isPositive) return 'Each payment must be more than ₹0.';
-    return null;
+    return <FieldError>[
+      if (a == null || !a.isPositive)
+        const FieldError(
+          LedgerFields.amount,
+          'Each payment must be more than ₹0.',
+        ),
+    ];
   }
 
   void _save() {
-    setState(() => _submitted = true);
-    if (_amountError != null) return;
+    final ok = _gate.trySubmit(_errors, revealIn: context);
+    setState(() {});
+    if (!ok) return;
     final ref = _reference.text.trim();
     Navigator.of(context).pop(
       PastPaymentInput(
@@ -122,7 +130,7 @@ class _PastPaymentSheetState extends State<PastPaymentSheet> {
           label: 'Amount',
           initialValue: widget.initial?.amount,
           autofocus: !editing,
-          errorText: _submitted ? _amountError : null,
+          errorText: _gate.errorFor(_errors, LedgerFields.amount),
           onChanged: (Money? m) => setState(() => _amount = m),
         ),
         const SizedBox(height: AppSpacing.md),

@@ -16,4 +16,5 @@ export 'json_converters.dart';
 export 'ledger_transaction.dart';
 export 'member.dart';
 export 'membership.dart';
+export 'promise.dart';
 export 'user_settings.dart';

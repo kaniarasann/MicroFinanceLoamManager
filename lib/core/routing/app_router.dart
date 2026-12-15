@@ -29,6 +29,7 @@ import '../../features/settings/presentation/screens/delete_account_screen.dart'
 import '../../features/settings/presentation/screens/legal_screen.dart';
 import '../../features/splash/presentation/splash_screen.dart';
 import '../../features/splash/presentation/theme_gallery_screen.dart';
+import '../../features/timeline/presentation/screens/contract_timeline_screen.dart';
 import '../../firebase_options.dart';
 import '../validation/onboarding_validators.dart';
 
@@ -107,6 +108,10 @@ abstract final class AppRoutes {
   static String contract(String id) => '$contracts/${Uri.encodeComponent(id)}';
   static String recordPayment(String id) => '${contract(id)}/pay';
   static String rollover(String id) => '${contract(id)}/rollover';
+
+  /// The loan timeline, full screen (compact / medium windows; expanded
+  /// windows show it in the loan detail's right pane).
+  static String contractTimeline(String id) => '${contract(id)}/timeline';
 
   /// Whether [path] is inside the company shell (static or parameterised).
   static bool inCompanyShell(String path) =>
@@ -415,6 +420,12 @@ GoRouter appRouter(Ref ref) {
                 : null,
             builder: (BuildContext context, GoRouterState state) =>
                 RolloverScreen(contractId: state.pathParameters['id']!),
+          ),
+          GoRoute(
+            path: 'timeline',
+            // Owners and collectors (C-3), like the loan detail.
+            builder: (BuildContext context, GoRouterState state) =>
+                ContractTimelineScreen(contractId: state.pathParameters['id']!),
           ),
         ],
       ),

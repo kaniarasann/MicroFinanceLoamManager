@@ -1,15 +1,20 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../../../core/export/pdf_theme.dart';
 import '../../../core/money/inr_format.dart';
 import '../../../core/money/money.dart';
-import '../../../core/export/pdf_theme.dart';
 import '../../../core/time/civil_date.dart';
+import '../../../core/widgets/charts/chart_scale.dart';
+import '../../../domain/models/promise.dart' show PromiseOutcome;
+import '../../../domain/reports/report_charts.dart';
 import '../../../domain/reports/report_model.dart';
 import '../../contracts/application/loan_label.dart';
 import 'report_format.dart';
+import 'report_tables.dart';
 
 /// The static font files the PDF embeds (the `pdf` package cannot select
 /// weights from the app's variable fonts). All contain U+20B9 `₹`.
@@ -60,23 +65,37 @@ Future<Uint8List> renderReportPdf(PdfRenderJob job) =>
 ///
 /// Header (brand, company, range, generated at / by), the summary boxes,
 /// then one table per included section, and "Page x of y" in the footer.
-/// Collections appear by mode and by day; the itemised entries are in the
-/// Excel file only, which keeps the PDF short.
+/// Collections appear by mode and by day; Collections · itemised (Sprint 7)
+/// lists every entry with day subtotals, up to [pdfItemisedRowLimit] rows.
+///
+/// Charts (G-3) are `pw.Chart`s at the top of their section, each with its
+/// one-line text summary under it: collections by mode, daily due vs
+/// collected (itemised) and promise outcomes (Promises). Tables wrap long
+/// text and amounts, so nothing is cut at 1.3×.
 class PdfReportRenderer {
   const PdfReportRenderer();
 
   /// Pages a 3,000-row report needs, with room to spare.
   static const int maxPages = 1000;
 
-  Future<Uint8List> render(ReportModel m, PdfFontBytes fonts) {
+  /// [textScale] multiplies every font size (tests render at 1.3×);
+  /// [compress] false keeps the page streams readable (tests).
+  Future<Uint8List> render(
+    ReportModel m,
+    PdfFontBytes fonts, {
+    double textScale = 1,
+    bool compress = true,
+  }) {
     final t = PdfReportTheme(
       regular: pw.Font.ttf(ByteData.sublistView(fonts.regular)),
       semiBold: pw.Font.ttf(ByteData.sublistView(fonts.semiBold)),
       headline: pw.Font.ttf(ByteData.sublistView(fonts.headline)),
       regularDigitEm: widestDigitEm(fonts.regular),
       semiBoldDigitEm: widestDigitEm(fonts.semiBold),
+      textScale: textScale,
     );
     final doc = pw.Document(
+      compress: compress,
       title: 'Nordic Ledger report ${m.range.from} to ${m.range.to}',
       author: m.meta.generatedBy,
       creator: 'Nordic Ledger',
@@ -93,10 +112,12 @@ class PdfReportRenderer {
           if (!m.complete) _incompleteBanner(t),
           ..._summary(t, m),
           if (m.includes(ReportSection.collections)) ..._collections(t, m),
+          if (m.includes(ReportSection.collectionsItemised)) ..._itemised(t, m),
           if (m.includes(ReportSection.loansCreated)) ..._loansCreated(t, m),
           if (m.includes(ReportSection.disbursements)) ..._disbursements(t, m),
           if (m.includes(ReportSection.rollovers)) ..._rollovers(t, m),
           if (m.includes(ReportSection.cancelled)) ..._cancelled(t, m),
+          if (m.includes(ReportSection.promises)) ..._promises(t, m),
           if (m.overdue != null) ..._overdue(t, m.overdue!),
         ],
       ),
@@ -336,6 +357,7 @@ class PdfReportRenderer {
             ? null
             : 'Excludes ${formatInr(s.reversed)} reversed payments',
       ),
+      ..._modeChart(t, collectionsByMode(m.collectionsByMode)),
       _table(
         t,
         headers: const <String>[
@@ -532,34 +554,7 @@ class PdfReportRenderer {
       if (m.loansCreated.isEmpty)
         _empty(t)
       else
-        _table(
-          t,
-          headers: const <String>[
-            'Date',
-            'Loan #',
-            'Borrower',
-            'Type',
-            'Sanctioned',
-            'Upfront',
-            'Net disbursed',
-            'Created by',
-          ],
-          numeric: const <int>{4, 5, 6},
-          flex: const <double>[3, 2, 4, 3, 3, 3, 3, 3],
-          rows: <List<String>>[
-            for (final r in m.loansCreated)
-              <String>[
-                formatCivilDate(r.date),
-                loanNumber(r.loanNo),
-                r.borrowerName,
-                r.cancelled ? '${r.kind.label} · Cancelled' : r.kind.label,
-                formatInr(r.sanctioned),
-                formatInr(r.upfront),
-                formatInr(r.netDisbursed),
-                r.createdBy,
-              ],
-          ],
-        ),
+        ..._chunked(t, loansCreatedTable(m)),
     ];
   }
 
@@ -573,81 +568,331 @@ class PdfReportRenderer {
         if (m.disbursements.isEmpty)
           _empty(t)
         else
-          _table(
-            t,
-            headers: const <String>[
-              'Date',
-              'Loan #',
-              'Borrower',
-              'Type',
-              'Amount',
-              'Recorded by',
-            ],
-            numeric: const <int>{4},
-            flex: const <double>[3, 2, 4, 3, 3, 3],
-            rows: <List<String>>[
-              for (final d in m.disbursements)
-                <String>[
-                  formatCivilDate(d.date),
-                  loanNumber(d.loanNo),
-                  d.borrowerName,
-                  d.kind.label,
-                  formatInr(d.amount),
-                  d.recordedBy,
-                ],
-            ],
-            total: <String>[
-              'Total',
-              '',
-              '',
-              '',
-              formatInr(m.summary.disbursed),
-              '',
-            ],
-          ),
+          ..._chunked(t, disbursementsTable(m)),
       ];
 
   List<pw.Widget> _rollovers(PdfReportTheme t, ReportModel m) => <pw.Widget>[
     ..._sectionTitle(t, 'Rollovers'),
-    if (m.rollovers.isEmpty)
-      _empty(t)
-    else
-      _table(
+    if (m.rollovers.isEmpty) _empty(t) else ..._chunked(t, rolloversTable(m)),
+  ];
+
+  // ------------------------------------------------------------ Sprint 7
+
+  /// Collections · itemised (E-1): the daily due-vs-collected chart, then
+  /// every entry with day subtotals, or the "use Excel" note above
+  /// [pdfItemisedRowLimit] rows.
+  List<pw.Widget> _itemised(PdfReportTheme t, ReportModel m) {
+    final table = itemisedCollectionsTable(m);
+    return <pw.Widget>[
+      ..._sectionTitle(
         t,
-        headers: const <String>[
-          'Date',
-          'Old loan #',
-          'New loan #',
-          'Borrower',
-          'Settled',
-          'Net cash',
-          'Recorded by',
-        ],
-        numeric: const <int>{4, 5},
-        flex: const <double>[3, 2.5, 2.5, 4, 3, 3, 3],
-        rows: <List<String>>[
-          for (final r in m.rollovers)
-            <String>[
-              formatCivilDate(r.date),
-              loanNumber(r.oldLoanNo),
-              r.newLoanNo == null ? '—' : loanNumber(r.newLoanNo!),
-              r.borrowerName,
-              formatInr(r.settled),
-              formatInr(r.netCash),
-              r.recordedBy,
-            ],
-        ],
-        total: <String>[
-          'Total',
-          '',
-          '',
-          '',
-          formatInr(m.summary.rolloverSettled),
-          formatInr(m.summary.rolloverNetCash),
-          '',
+        'Collections · itemised',
+        'By date and time · subtotal per day',
+      ),
+      ..._dailyChart(t, m),
+      pw.SizedBox(height: PdfReportTheme.gapSm),
+      if (m.collectionLines.isEmpty)
+        _empty(t)
+      else if (table == null)
+        _note(t, itemisedTooManyRowsNote(m.collectionLines.length))
+      else
+        ..._chunked(t, table, dense: true),
+    ];
+  }
+
+  /// Promises (E-4): the outcome chart, then one row per promise.
+  List<pw.Widget> _promises(PdfReportTheme t, ReportModel m) => <pw.Widget>[
+    ..._sectionTitle(t, 'Promises', 'Recorded in this range'),
+    ..._promiseChart(t, promiseOutcomeCounts(m.promises)),
+    pw.SizedBox(height: PdfReportTheme.gapSm),
+    if (m.promises.isEmpty)
+      _empty(t, 'No promises recorded in this range.')
+    else
+      ..._chunked(t, promisesTable(m), dense: true),
+  ];
+
+  pw.Widget _note(PdfReportTheme t, String text) => pw.Container(
+    width: double.infinity,
+    padding: const pw.EdgeInsets.all(PdfReportTheme.gapSm),
+    decoration: pw.BoxDecoration(
+      color: PdfReportTheme.upcomingTint,
+      borderRadius: const pw.BorderRadius.all(
+        pw.Radius.circular(PdfReportTheme.radius),
+      ),
+    ),
+    child: pw.Text(text, style: t.bodyStrong),
+  );
+
+  // ------------------------------------------------------------ charts
+
+  /// Plot height of every report chart (points).
+  static const double chartHeight = 120;
+
+  /// The plot's approximate width: A4 minus margins and the y-axis labels.
+  static const double _plotWidth = 460;
+
+  /// `[−0.5, labelled…, n − 0.5]`: bars sit on 0..n−1 with half a slot of
+  /// room at each end. Only whole indices in [labelled] get a label.
+  static List<double> _slots(int n, Iterable<int> labelled) => <double>[
+    -0.5,
+    for (final i in labelled) i.toDouble(),
+    n - 0.5,
+  ];
+
+  static double _rupees(Money m) => m.isNegative ? 0 : m.paise / 100;
+
+  pw.Widget _chartCaption(PdfReportTheme t, String text) => pw.Padding(
+    padding: const pw.EdgeInsets.only(top: PdfReportTheme.gapXs),
+    child: pw.Text(text, style: t.muted),
+  );
+
+  pw.Widget _swatch(PdfReportTheme t, PdfColor color, String label) => pw.Row(
+    mainAxisSize: pw.MainAxisSize.min,
+    children: <pw.Widget>[
+      pw.Container(
+        width: PdfReportTheme.gapSm,
+        height: PdfReportTheme.gapSm,
+        decoration: pw.BoxDecoration(
+          color: color,
+          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(1)),
+        ),
+      ),
+      pw.SizedBox(width: PdfReportTheme.gapXs),
+      pw.Text(label, style: t.muted),
+      pw.SizedBox(width: PdfReportTheme.gapMd),
+    ],
+  );
+
+  /// One y-axis from ₹0 in short ₹ form, 1pt `track` gridlines.
+  pw.FixedAxis<num> _moneyAxis(PdfReportTheme t, double peakRupees) {
+    final step = niceAxisStep(peakRupees);
+    final steps = (peakRupees / step).ceil().clamp(1, 1000);
+    return pw.FixedAxis<num>(
+      <num>[for (var i = 0; i <= steps; i++) i * step],
+      format: (num v) => formatInrShort(Money((v * 100).round())),
+      textStyle: t.axis,
+      divisions: true,
+      divisionsColor: PdfReportTheme.track,
+      divisionsWidth: 1,
+      color: PdfReportTheme.border,
+      width: 1,
+    );
+  }
+
+  /// Daily due vs collected (G-3): the neutral due bar with the sage
+  /// collected bar inside it. Due is drawn only from the day it is reliable
+  /// from, with a caption saying so.
+  List<pw.Widget> _dailyChart(PdfReportTheme t, ReportModel m) {
+    final days = dailyDueVsCollectedOf(m);
+    final summary = dailyDueVsCollectedSummary(days);
+    final caption = dueReliabilityCaption(m.range, m.dueReliableFrom);
+    final drawn = days.any(
+      (DailyDueCollected d) => d.due.isPositive || d.collected.isPositive,
+    );
+    if (!drawn) {
+      return <pw.Widget>[
+        _chartCaption(t, summary),
+        if (caption != null) _chartCaption(t, caption),
+      ];
+    }
+    final n = days.length;
+    var peak = 0.0;
+    for (final d in days) {
+      final v = math.max(_rupees(d.due), _rupees(d.collected));
+      if (v > peak) peak = v;
+    }
+    final every = math.max(1, (n / 6).ceil());
+    final labelled = <int>[for (var i = 0; i < n; i += every) i];
+    final slot = _plotWidth / n;
+    final dueWidth = (slot * 0.7).clamp(0.6, 18.0);
+    final due = <pw.PointChartValue>[
+      for (var i = 0; i < n; i++)
+        if (days[i].dueShown && days[i].due.isPositive)
+          pw.PointChartValue(i.toDouble(), _rupees(days[i].due)),
+    ];
+    final collected = <pw.PointChartValue>[
+      for (var i = 0; i < n; i++)
+        if (days[i].collected.isPositive)
+          pw.PointChartValue(i.toDouble(), _rupees(days[i].collected)),
+    ];
+    return <pw.Widget>[
+      pw.Row(
+        children: <pw.Widget>[
+          if (days.any((DailyDueCollected d) => d.dueShown))
+            _swatch(t, PdfReportTheme.chartDue, 'Due'),
+          _swatch(t, PdfReportTheme.collected, 'Collected'),
         ],
       ),
-  ];
+      pw.SizedBox(height: PdfReportTheme.gapXs),
+      pw.SizedBox(
+        height: chartHeight,
+        child: pw.Chart(
+          grid: pw.CartesianGrid(
+            xAxis: pw.FixedAxis<num>(
+              _slots(n, labelled),
+              buildLabel: (num v) {
+                final i = v.round();
+                final whole = v == i && i >= 0 && i < n;
+                return pw.Text(
+                  whole ? formatCivilDateDayMonth(days[i].date) : '',
+                  style: t.axis,
+                );
+              },
+              color: PdfReportTheme.border,
+              width: 1,
+            ),
+            yAxis: _moneyAxis(t, peak),
+          ),
+          datasets: <pw.Dataset>[
+            if (due.isNotEmpty)
+              pw.BarDataSet<pw.PointChartValue>(
+                data: due,
+                color: PdfReportTheme.chartDue,
+                width: dueWidth,
+              ),
+            if (collected.isNotEmpty)
+              pw.BarDataSet<pw.PointChartValue>(
+                data: collected,
+                color: PdfReportTheme.collected,
+                width: dueWidth * 0.5,
+              ),
+          ],
+        ),
+      ),
+      _chartCaption(t, summary),
+      if (caption != null) _chartCaption(t, caption),
+    ];
+  }
+
+  /// Collections by mode (G-3): one sage bar per mode, each labelled with
+  /// its name and amount (one series, so no legend).
+  List<pw.Widget> _modeChart(PdfReportTheme t, List<ModeBar> bars) {
+    final summary = collectionsByModeSummary(bars);
+    final drawn = bars.any((ModeBar b) => b.amount.isPositive);
+    if (!drawn) return <pw.Widget>[_chartCaption(t, summary)];
+    final n = bars.length;
+    final peak = bars.map((ModeBar b) => _rupees(b.amount)).fold(0.0, math.max);
+    return <pw.Widget>[
+      pw.SizedBox(
+        height: chartHeight,
+        child: pw.Chart(
+          grid: pw.CartesianGrid(
+            xAxis: pw.FixedAxis<num>(
+              _slots(n, List<int>.generate(n, (int i) => i)),
+              buildLabel: (num v) {
+                final i = v.round();
+                if (v != i || i < 0 || i >= n) return pw.SizedBox();
+                return pw.Column(
+                  children: <pw.Widget>[
+                    pw.Text(bars[i].label, style: t.axis),
+                    t.tabular(
+                      formatInr(bars[i].amount),
+                      t.axis,
+                      t.regularDigitEm,
+                    ),
+                  ],
+                );
+              },
+              color: PdfReportTheme.border,
+              width: 1,
+            ),
+            yAxis: _moneyAxis(t, peak),
+          ),
+          datasets: <pw.Dataset>[
+            pw.BarDataSet<pw.PointChartValue>(
+              data: <pw.PointChartValue>[
+                for (var i = 0; i < n; i++)
+                  pw.PointChartValue(i.toDouble(), _rupees(bars[i].amount)),
+              ],
+              color: PdfReportTheme.collected,
+              width: math.min(28, _plotWidth / n * 0.4),
+            ),
+          ],
+        ),
+      ),
+      _chartCaption(t, summary),
+    ];
+  }
+
+  /// Promise outcomes (G-3): kept, broken, open and withdrawn as separate
+  /// bars, each with its own label and count under it, never stacked, so
+  /// amber and terracotta are never adjacent unlabelled segments.
+  List<pw.Widget> _promiseChart(PdfReportTheme t, PromiseOutcomeCounts c) {
+    final summary = promiseOutcomeSummary(c);
+    if (c.total == 0) return <pw.Widget>[_chartCaption(t, summary)];
+    final outcomes = PromiseOutcome.values.toList()
+      ..sort(
+        (PromiseOutcome a, PromiseOutcome b) =>
+            _outcomeOrder(a).compareTo(_outcomeOrder(b)),
+      );
+    final n = outcomes.length;
+    final peak = outcomes.map(c.of).fold(0, math.max);
+    final step = math.max(1, (peak / 4).ceil());
+    final steps = math.max(1, (peak / step).ceil());
+    return <pw.Widget>[
+      pw.SizedBox(
+        height: chartHeight,
+        child: pw.Chart(
+          grid: pw.CartesianGrid(
+            xAxis: pw.FixedAxis<num>(
+              _slots(n, List<int>.generate(n, (int i) => i)),
+              buildLabel: (num v) {
+                final i = v.round();
+                if (v != i || i < 0 || i >= n) return pw.SizedBox();
+                return pw.Text(
+                  '${promiseOutcomeLabel(outcomes[i])} ${c.of(outcomes[i])}',
+                  style: t.axis,
+                );
+              },
+              color: PdfReportTheme.border,
+              width: 1,
+            ),
+            yAxis: pw.FixedAxis<num>(
+              <num>[for (var i = 0; i <= steps; i++) i * step],
+              format: (num v) => '${v.round()}',
+              textStyle: t.axis,
+              divisions: true,
+              divisionsColor: PdfReportTheme.track,
+              divisionsWidth: 1,
+              color: PdfReportTheme.border,
+              width: 1,
+            ),
+          ),
+          datasets: <pw.Dataset>[
+            for (var i = 0; i < n; i++)
+              if (c.of(outcomes[i]) > 0)
+                pw.BarDataSet<pw.PointChartValue>(
+                  data: <pw.PointChartValue>[
+                    pw.PointChartValue(
+                      i.toDouble(),
+                      c.of(outcomes[i]).toDouble(),
+                    ),
+                  ],
+                  color: outcomeColor(outcomes[i]),
+                  width: math.min(28, _plotWidth / n * 0.4),
+                ),
+          ],
+        ),
+      ),
+      _chartCaption(t, summary),
+    ];
+  }
+
+  /// Bar order: kept, broken, open, withdrawn (as the summary reads).
+  static int _outcomeOrder(PromiseOutcome o) => switch (o) {
+    PromiseOutcome.kept => 0,
+    PromiseOutcome.broken => 1,
+    PromiseOutcome.open => 2,
+    PromiseOutcome.withdrawn => 3,
+  };
+
+  /// Kept sage, broken terracotta, open amber, withdrawn neutral.
+  static PdfColor outcomeColor(PromiseOutcome o) => switch (o) {
+    PromiseOutcome.kept => PdfReportTheme.collected,
+    PromiseOutcome.broken => PdfReportTheme.overdue,
+    PromiseOutcome.open => PdfReportTheme.upcoming,
+    PromiseOutcome.withdrawn => PdfReportTheme.neutral,
+  };
 
   List<pw.Widget> _cancelled(PdfReportTheme t, ReportModel m) => <pw.Widget>[
     ..._sectionTitle(
@@ -684,6 +929,8 @@ class PdfReportRenderer {
       ),
   ];
 
+  /// Overdue (E-3) and, apart from it, the Promised table: money an open
+  /// promise holds is not counted as overdue.
   List<pw.Widget> _overdue(PdfReportTheme t, OverdueSnapshot o) => <pw.Widget>[
     ..._sectionTitle(
       t,
@@ -693,29 +940,12 @@ class PdfReportRenderer {
     if (o.loans.isEmpty)
       _empty(t, 'No overdue loans.')
     else
-      _table(
-        t,
-        headers: const <String>[
-          'Loan #',
-          'Borrower',
-          'Overdue',
-          'Days late',
-          'Oldest due',
-        ],
-        numeric: const <int>{2, 3},
-        flex: const <double>[2, 5, 3, 2, 3],
-        rows: <List<String>>[
-          for (final l in o.loans)
-            <String>[
-              loanNumber(l.loanNo),
-              l.borrowerName,
-              formatInr(l.amount),
-              '${l.daysOverdue}',
-              formatCivilDate(l.oldestDueDate),
-            ],
-        ],
-        total: <String>['Total', '', formatInr(o.total), '', ''],
-      ),
+      ..._chunked(t, overdueTable(o)),
+    ..._sectionTitle(t, 'Promised', 'Not counted as overdue while open'),
+    if (o.promised.isEmpty)
+      _empty(t, 'No loans with an open promise.')
+    else
+      ..._chunked(t, promisedTable(o)),
   ];
 
   pw.Widget _empty(
@@ -732,10 +962,65 @@ class PdfReportRenderer {
     required Set<int> numeric,
     required List<double> flex,
     List<String>? total,
+  }) => _specTable(
+    t,
+    ReportTable(
+      headers: headers,
+      numeric: numeric,
+      flex: flex,
+      rows: <ReportTableRow>[
+        for (final r in rows) ReportTableRow(r),
+        if (total != null) ReportTableRow(total, kind: ReportRowKind.total),
+      ],
+    ),
+  );
+
+  /// Rows per drawn table. One `pw.Table` re-lays out all its rows on every
+  /// page it spans (quadratic), so long tables are drawn as consecutive
+  /// tables of this many rows; each repeats the header, so every page still
+  /// has one.
+  static const int tableChunkRows = 120;
+
+  /// [table] as consecutive tables of at most [tableChunkRows] rows.
+  List<pw.Widget> _chunked(
+    PdfReportTheme t,
+    ReportTable table, {
+    bool dense = false,
   }) {
+    if (table.rows.length <= tableChunkRows) {
+      return <pw.Widget>[_specTable(t, table, dense: dense)];
+    }
+    return <pw.Widget>[
+      for (var i = 0; i < table.rows.length; i += tableChunkRows)
+        _specTable(
+          t,
+          ReportTable(
+            headers: table.headers,
+            numeric: table.numeric,
+            flex: table.flex,
+            rows: table.rows.sublist(
+              i,
+              math.min(i + tableChunkRows, table.rows.length),
+            ),
+          ),
+          dense: dense,
+        ),
+    ];
+  }
+
+  /// Draws [table]: the header repeats on every page; subtotal and total
+  /// rows are shaded and semibold. Text and amounts wrap inside their
+  /// column, so nothing is cut at any text scale. [dense] narrows the cell
+  /// padding for the wide itemised tables.
+  pw.Widget _specTable(
+    PdfReportTheme t,
+    ReportTable table, {
+    bool dense = false,
+  }) {
+    final numeric = table.numeric;
     pw.Widget cell(String text, int col, pw.TextStyle style) => pw.Padding(
-      padding: const pw.EdgeInsets.symmetric(
-        horizontal: PdfReportTheme.gapSm,
+      padding: pw.EdgeInsets.symmetric(
+        horizontal: dense ? PdfReportTheme.gapXs : PdfReportTheme.gapSm,
         vertical: PdfReportTheme.gapXs + 1,
       ),
       child: numeric.contains(col) && style != t.tableHeader
@@ -744,6 +1029,7 @@ class PdfReportRenderer {
               style,
               style.font == t.semiBold ? t.semiBoldDigitEm : t.regularDigitEm,
               alignEnd: true,
+              wrap: true,
             )
           : pw.Text(
               text,
@@ -774,13 +1060,25 @@ class PdfReportRenderer {
         horizontalInside: pw.BorderSide(color: PdfReportTheme.border),
       ),
       columnWidths: <int, pw.TableColumnWidth>{
-        for (var i = 0; i < flex.length; i++) i: pw.FlexColumnWidth(flex[i]),
+        for (var i = 0; i < table.flex.length; i++)
+          i: pw.FlexColumnWidth(table.flex[i]),
       },
       children: <pw.TableRow>[
-        row(headers, t.tableHeader, repeat: true, fill: PdfReportTheme.pressed),
-        for (final r in rows) row(r, t.tableCell),
-        if (total != null)
-          row(total, t.tableTotal, fill: PdfReportTheme.pressed),
+        row(
+          table.headers,
+          t.tableHeader,
+          repeat: true,
+          fill: PdfReportTheme.pressed,
+        ),
+        for (final r in table.rows)
+          switch (r.kind) {
+            ReportRowKind.body => row(r.cells, t.tableCell),
+            ReportRowKind.subtotal || ReportRowKind.total => row(
+              r.cells,
+              t.tableTotal,
+              fill: PdfReportTheme.pressed,
+            ),
+          },
       ],
     );
   }

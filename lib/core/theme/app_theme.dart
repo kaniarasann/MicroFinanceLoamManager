@@ -132,6 +132,11 @@ abstract final class AppInsets {
     vertical: AppSpacing.sm,
   );
 
+  /// Borrower list score badge: horizontal only (keeps the line height).
+  static const EdgeInsets scoreBadge = EdgeInsets.symmetric(
+    horizontal: AppSpacing.xs + AppSpacing.xxs,
+  );
+
   /// Scrolling page body: top gap and room above the nav bar.
   static const EdgeInsets pageBody = EdgeInsets.only(
     top: AppSpacing.sm,
@@ -227,8 +232,22 @@ abstract final class AppSizes {
   /// Horizontal slop added to each bar so the tap target is >= 44dp.
   static const double chartTouchSlop = 12;
 
+  /// Balance line chart: 2dp line, marker dots (18dp, 22dp selected) with
+  /// a 2dp surface ring and a `labelMd`-sized glyph, and the tap radius
+  /// around a marker (half the 48dp touch target).
+  static const double chartLineWidth = 2;
+  static const double chartMarkerRadius = 9;
+  static const double chartMarkerRadiusSelected = 11;
+  static const double chartMarkerRing = 2;
+  static const double chartMarkerHitRadius = 24;
+
   /// Receivable breakdown: thin share bar.
   static const double shareBarHeight = 6;
+
+  /// Dashboard Promises card: the neutral "promised" bar and the sage
+  /// "collected" bar drawn inside it (the due-vs-collected style).
+  static const double promiseBarHeight = 12;
+  static const double promiseBarInnerHeight = 6;
 
   /// Calendar month grid: one day cell (>= 48dp touch target).
   static const double calendarCell = 48;
@@ -251,6 +270,25 @@ abstract final class AppSizes {
 
   /// Attachment viewer: the largest pinch-zoom factor.
   static const double viewerMaxScale = 5;
+
+  /// Reliability score gauge (half ring): outer diameter and ring
+  /// thickness, full (borrower profile) and compact (create loan).
+  static const double gaugeDiameter = 200;
+  static const double gaugeThickness = 16;
+  static const double gaugeDiameterCompact = 112;
+  static const double gaugeThicknessCompact = 10;
+
+  /// Monthly outcome rows: plot height of one small-multiple row, bar
+  /// width, the broken-promise diamond, and the row label column.
+  static const double outcomeRowHeight = 28;
+  static const double outcomeBarWidth = 8;
+  static const double outcomeMarker = 10;
+  static const double outcomeLabelWidth = 104;
+  static const double outcomeTotalWidth = 32;
+
+  /// Borrower list: the compact score badge (no taller than a `bodySm`
+  /// line, so the row height is unchanged) and its glyph.
+  static const double scoreBadgeIcon = 12;
 }
 
 /// Corner radii.

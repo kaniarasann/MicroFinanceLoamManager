@@ -34,13 +34,14 @@ Future<FakeFirebaseFirestore> pumpPayments(
   LedgerSeed? seed,
   CivilDate? today,
   List<Override> extraOverrides = const <Override>[],
+  FakeFirebaseFirestore? firestore,
   double textScale = 1,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, height);
   addTearDown(tester.view.reset);
   launchedUris.clear();
-  final db = FakeFirebaseFirestore();
+  final db = firestore ?? FakeFirebaseFirestore();
   await tester.runAsync(() async {
     await seedCompany(db);
     await (seed ?? stitchSeed()).writeTo(db);

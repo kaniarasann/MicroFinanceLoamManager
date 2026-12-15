@@ -64,9 +64,10 @@ void main() {
     expect(with_.single.writes(commitPoint), isTrue);
     final id = with_.single.activity.single.split('/').last;
     final cid = with_.single.activity.single.split('/')[1];
-    return (await activityDocs(db, cid)).singleWhere(
-      (Map<String, dynamic> m) => m['id'] == id,
-    );
+    return (await activityDocs(
+      db,
+      cid,
+    )).singleWhere((Map<String, dynamic> m) => m['id'] == id);
   }
 
   group('borrowers', () {
@@ -76,66 +77,70 @@ void main() {
       commitGrace: const Duration(milliseconds: 50),
     );
 
-    test('add / edit (before → after) / archive: one entry each, 2 ops',
-        () async {
-      var from = db.batches.length;
-      final created = await repo().createBorrower(
-        cid: _cid,
-        name: 'Meena S.',
-        phone: '9845012890',
-        actor: _ravi,
-      );
-      var a = await one(from, 'borrowers/${created.id}');
-      expect(db.since(from).single.ops, 2);
-      expect(a['type'], 'borrowerAdded');
-      expect(a['categories'], <String>['borrowers']);
-      expect(a['subjectLabel'], 'Meena S.');
-      expect(a['borrowerId'], created.id);
+    test(
+      'add / edit (before → after) / archive: one entry each, 2 ops',
+      () async {
+        var from = db.batches.length;
+        final created = await repo().createBorrower(
+          cid: _cid,
+          name: 'Meena S.',
+          phone: '9845012890',
+          actor: _ravi,
+        );
+        var a = await one(from, 'borrowers/${created.id}');
+        expect(db.since(from).single.ops, 2);
+        expect(a['type'], 'borrowerAdded');
+        expect(a['categories'], <String>['borrowers']);
+        expect(a['subjectLabel'], 'Meena S.');
+        expect(a['borrowerId'], created.id);
 
-      final before = (await TypedRefs(db).borrower(_cid, created.id).get())
-          .data()!;
-      from = db.batches.length;
-      await repo().updateBorrower(
-        cid: _cid,
-        before: before,
-        name: 'Meena Suresh',
-        phone: '9845012890',
-        locality: 'Adyar',
-        actor: _ravi,
-      );
-      a = await one(from, 'borrowers/${created.id}');
-      expect(a['type'], 'borrowerEdited');
-      expect(a['changes'], <Map<String, dynamic>>[
-        <String, dynamic>{
-          'field': 'Name',
-          'before': 'Meena S.',
-          'after': 'Meena Suresh',
-        },
-        <String, dynamic>{'field': 'Locality', 'after': 'Adyar'},
-      ]);
+        final before = (await TypedRefs(
+          db,
+        ).borrower(_cid, created.id).get()).data()!;
+        from = db.batches.length;
+        await repo().updateBorrower(
+          cid: _cid,
+          before: before,
+          name: 'Meena Suresh',
+          phone: '9845012890',
+          locality: 'Adyar',
+          actor: _ravi,
+        );
+        a = await one(from, 'borrowers/${created.id}');
+        expect(a['type'], 'borrowerEdited');
+        expect(a['changes'], <Map<String, dynamic>>[
+          <String, dynamic>{
+            'field': 'Name',
+            'before': 'Meena S.',
+            'after': 'Meena Suresh',
+          },
+          <String, dynamic>{'field': 'Locality', 'after': 'Adyar'},
+        ]);
 
-      // Same values again: nothing written at all.
-      final now = (await TypedRefs(db).borrower(_cid, created.id).get())
-          .data()!;
-      from = db.batches.length;
-      final outcome = await repo().updateBorrower(
-        cid: _cid,
-        before: now,
-        name: ' Meena Suresh ',
-        phone: '+91 98450 12890',
-        locality: 'Adyar',
-        notes: '  ',
-        actor: _ravi,
-      );
-      expect(outcome, WriteOutcome.synced);
-      expect(db.since(from), isEmpty);
+        // Same values again: nothing written at all.
+        final now = (await TypedRefs(
+          db,
+        ).borrower(_cid, created.id).get()).data()!;
+        from = db.batches.length;
+        final outcome = await repo().updateBorrower(
+          cid: _cid,
+          before: now,
+          name: ' Meena Suresh ',
+          phone: '+91 98450 12890',
+          locality: 'Adyar',
+          notes: '  ',
+          actor: _ravi,
+        );
+        expect(outcome, WriteOutcome.synced);
+        expect(db.since(from), isEmpty);
 
-      from = db.batches.length;
-      await repo().archiveBorrower(_cid, now, actor: _ravi);
-      a = await one(from, 'borrowers/${created.id}');
-      expect(a['type'], 'borrowerArchived');
-      expect(await activityDocs(db, _cid), hasLength(3));
-    });
+        from = db.batches.length;
+        await repo().archiveBorrower(_cid, now, actor: _ravi);
+        a = await one(from, 'borrowers/${created.id}');
+        expect(a['type'], 'borrowerArchived');
+        expect(await activityDocs(db, _cid), hasLength(3));
+      },
+    );
 
     test('a long field is capped at 120 characters in changes', () async {
       final created = await repo().createBorrower(
@@ -144,8 +149,9 @@ void main() {
         phone: '9845012890',
         actor: _ravi,
       );
-      final before = (await TypedRefs(db).borrower(_cid, created.id).get())
-          .data()!;
+      final before = (await TypedRefs(
+        db,
+      ).borrower(_cid, created.id).get()).data()!;
       final from = db.batches.length;
       await repo().updateBorrower(
         cid: _cid,
@@ -223,29 +229,31 @@ void main() {
       );
     });
 
-    test('accept: one memberJoined by the invitee inside the transaction',
-        () async {
-      await OnboardingFixtures.invite(
-        db,
-        code: 'K7Q2MD',
-        companyId: _cid,
-        expiresAt: clock.nowIst().toUtc().add(const Duration(days: 3)),
-      );
-      await repo().accept('K7Q2MD', uid: 'meena', deviceId: 'dev-9');
-      final all = await activityDocs(db, _cid);
-      expect(all, hasLength(1));
-      final a = all.single;
-      expect(a['type'], 'memberJoined');
-      expect(a['actorUid'], 'meena');
-      expect(a['actorRole'], 'collector');
-      expect(a['actorName'], 'Meena');
-      expect(a['subjectId'], 'meena');
-      expect(a['deviceId'], 'dev-9');
-      expect(a['meta'], <String, dynamic>{
-        'role': 'collector',
-        'inviteCode': 'K7Q2MD',
-      });
-    });
+    test(
+      'accept: one memberJoined by the invitee inside the transaction',
+      () async {
+        await OnboardingFixtures.invite(
+          db,
+          code: 'K7Q2MD',
+          companyId: _cid,
+          expiresAt: clock.nowIst().toUtc().add(const Duration(days: 3)),
+        );
+        await repo().accept('K7Q2MD', uid: 'meena', deviceId: 'dev-9');
+        final all = await activityDocs(db, _cid);
+        expect(all, hasLength(1));
+        final a = all.single;
+        expect(a['type'], 'memberJoined');
+        expect(a['actorUid'], 'meena');
+        expect(a['actorRole'], 'collector');
+        expect(a['actorName'], 'Meena');
+        expect(a['subjectId'], 'meena');
+        expect(a['deviceId'], 'dev-9');
+        expect(a['meta'], <String, dynamic>{
+          'role': 'collector',
+          'inviteCode': 'K7Q2MD',
+        });
+      },
+    );
   });
 
   group('members', () {
@@ -264,21 +272,27 @@ void main() {
       commitGrace: const Duration(milliseconds: 50),
     );
 
-    test('role change: one memberRoleChanged with role before → after',
-        () async {
-      final from = db.batches.length;
-      await repo().changeRole(_cid, 'meena', Role.owner, actor: _ravi);
-      final a = await one(from, 'members/meena');
-      expect(db.since(from).single.ops, 4);
-      expect(a['type'], 'memberRoleChanged');
-      expect(a['changes'], <Map<String, dynamic>>[
-        <String, dynamic>{'field': 'Role', 'before': 'Collector', 'after': 'Owner'},
-      ]);
-      // No change → no write.
-      final again = db.batches.length;
-      await repo().changeRole(_cid, 'meena', Role.owner, actor: _ravi);
-      expect(db.since(again), isEmpty);
-    });
+    test(
+      'role change: one memberRoleChanged with role before → after',
+      () async {
+        final from = db.batches.length;
+        await repo().changeRole(_cid, 'meena', Role.owner, actor: _ravi);
+        final a = await one(from, 'members/meena');
+        expect(db.since(from).single.ops, 4);
+        expect(a['type'], 'memberRoleChanged');
+        expect(a['changes'], <Map<String, dynamic>>[
+          <String, dynamic>{
+            'field': 'Role',
+            'before': 'Collector',
+            'after': 'Owner',
+          },
+        ]);
+        // No change → no write.
+        final again = db.batches.length;
+        await repo().changeRole(_cid, 'meena', Role.owner, actor: _ravi);
+        expect(db.since(again), isEmpty);
+      },
+    );
 
     test('remove: one memberRemoved', () async {
       final from = db.batches.length;
@@ -353,8 +367,7 @@ void main() {
       );
     });
 
-    test('rename to the same name writes nothing; a bad name throws',
-        () async {
+    test('rename to the same name writes nothing; a bad name throws', () async {
       final from = db.batches.length;
       expect(
         await repo().renameCompany(
@@ -379,8 +392,7 @@ void main() {
   });
 
   group('account exit', () {
-    test('one memberLeft per company left; none for close or stale',
-        () async {
+    test('one memberLeft per company left; none for close or stale', () async {
       for (final cid in <String>['co-leave', 'co-co-owner', 'co-close']) {
         await OnboardingFixtures.company(
           db,
@@ -414,12 +426,10 @@ void main() {
         CompanyExitFacts(companyId: 'co-stale', companyName: 'Stale Co'),
       ]);
       final from = db.batches.length;
-      await AccountRepository(firestore: db, clock: clock).commitExit(
-        'me',
-        plan,
-        actorName: 'Me',
-        deviceId: 'dev-4',
-      );
+      await AccountRepository(
+        firestore: db,
+        clock: clock,
+      ).commitExit('me', plan, actorName: 'Me', deviceId: 'dev-4');
       expect(db.since(from), hasLength(1));
       final batch = db.since(from).single;
       expect(batch.activity, hasLength(2));

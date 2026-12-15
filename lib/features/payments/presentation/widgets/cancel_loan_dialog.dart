@@ -8,6 +8,7 @@ import '../../../../core/errors/app_failure.dart';
 import '../../../../core/money/inr_format.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/code_point_limit_formatter.dart';
+import '../../../../core/widgets/form_gate.dart';
 import '../../../contracts/application/contract_providers.dart';
 import '../../../contracts/application/loan_label.dart';
 import '../../application/payment_providers.dart';
@@ -38,8 +39,21 @@ class CancelLoanDialog extends ConsumerStatefulWidget {
 
 class _CancelLoanDialogState extends ConsumerState<CancelLoanDialog> {
   final TextEditingController _reason = TextEditingController();
-  bool _busy = false;
   String? _error;
+
+  /// The required reason gates Cancel loan (the button stays disabled
+  /// while it is missing, next to the "Reason (required)" label).
+  final FormGate _gate = FormGate.immediate();
+
+  List<FieldError> get _errors {
+    final trimmed = _reason.text.trim();
+    // Code points, as the rules count them (see CodePointLimitFormatter).
+    final hasReason =
+        trimmed.isNotEmpty && trimmed.runes.length <= maxCancelReasonCodePoints;
+    return <FieldError>[
+      if (!hasReason) const FieldError('reason', 'Enter a reason.'),
+    ];
+  }
 
   @override
   void dispose() {
@@ -48,10 +62,11 @@ class _CancelLoanDialogState extends ConsumerState<CancelLoanDialog> {
   }
 
   Future<void> _cancel() async {
+    final ok = _gate.trySubmit(_errors, revealIn: context);
     setState(() {
-      _busy = true;
-      _error = null;
+      if (ok) _error = null;
     });
+    if (!ok) return;
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
@@ -67,26 +82,32 @@ class _CancelLoanDialogState extends ConsumerState<CancelLoanDialog> {
           ),
         ),
       );
-      if (mounted) navigator.pop(true);
-    } on AppFailure catch (f) {
-      if (mounted) setState(() => _error = f.userMessage);
-    } on Object {
       if (mounted) {
-        setState(() => _error = const UnknownFailure(null).userMessage);
+        setState(_gate.succeeded);
+        navigator.pop(true);
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    } on AppFailure catch (f) {
+      _failed(f.userMessage);
+    } on Object {
+      _failed(const UnknownFailure(null).userMessage);
     }
+  }
+
+  /// The write failed: unfreeze and keep the form, showing [message].
+  void _failed(String message) {
+    if (!mounted) return;
+    setState(() {
+      _gate.failed();
+      _error = message;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final c = widget.view.contract;
     final blocked = cancelLoanBlocker(widget.view.snapshot);
-    final trimmed = _reason.text.trim();
-    // Code points, as the rules count them (see CodePointLimitFormatter).
-    final hasReason =
-        trimmed.isNotEmpty && trimmed.runes.length <= maxCancelReasonCodePoints;
+    final errors = _errors;
+    final busy = _gate.saving;
     return AlertDialog(
       key: const ValueKey<String>('cancel_loan_dialog'),
       title: Text(
@@ -141,14 +162,16 @@ class _CancelLoanDialogState extends ConsumerState<CancelLoanDialog> {
       actions: <Widget>[
         TextButton(
           key: const ValueKey<String>('cancel_loan_keep'),
-          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+          onPressed: busy ? null : () => Navigator.of(context).pop(false),
           child: Text(blocked == null ? 'Keep loan' : 'OK'),
         ),
         if (blocked == null)
           FilledButton(
             key: const ValueKey<String>('cancel_loan_confirm'),
             style: FilledButton.styleFrom(backgroundColor: AppColors.overdue),
-            onPressed: _busy || !hasReason ? null : () => unawaited(_cancel()),
+            onPressed: !_gate.canSave(errors)
+                ? null
+                : () => unawaited(_cancel()),
             child: const Text('Cancel loan'),
           ),
       ],

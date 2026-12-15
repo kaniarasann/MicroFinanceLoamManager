@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/time/civil_date.dart';
 import '../../../core/widgets/status_pill.dart';
 import '../../../domain/ledger/ledger.dart';
 import '../../../domain/models/enums.dart';
@@ -23,6 +24,14 @@ import '../../../domain/models/enums.dart';
       icon: Icons.check_circle_outline,
     );
   }
+  // An open promise covers all of the row's unpaid money (B-4).
+  if (item.isFullyHeld) {
+    return (
+      label: promisedLabel(item.promisedOn),
+      kind: StatusKind.upcoming,
+      icon: Icons.handshake_outlined,
+    );
+  }
   final partial = item.paid.isPositive;
   return switch (item.status) {
     RowStatus.overdue => (
@@ -44,6 +53,10 @@ import '../../../domain/models/enums.dart';
     ),
   };
 }
+
+/// "Promised · 16 Dec" ("Promised" without a date).
+String promisedLabel(CivilDate? on) =>
+    on == null ? 'Promised' : 'Promised · ${formatCivilDateDayMonth(on)}';
 
 /// "1 day late" / "5 days late".
 String daysLate(int days) => days == 1 ? '1 day late' : '$days days late';

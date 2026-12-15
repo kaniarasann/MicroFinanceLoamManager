@@ -187,6 +187,20 @@ class LedgerSnapshotRepository {
       .snapshots()
       .map(_docs);
 
+  /// Installments of a borrower's inactive contracts (the reliability
+  /// score replays closed upfront loans in full: a FIFO allocation needs
+  /// every row, not just the window). Two equality filters: served by the
+  /// automatic single-field indexes (no composite).
+  Stream<List<Installment>> watchBorrowerHistoryInstallments(
+    String cid,
+    String borrowerId,
+  ) => _refs
+      .installments(cid)
+      .where('borrowerId', isEqualTo: borrowerId)
+      .where('contractActive', isEqualTo: false)
+      .snapshots()
+      .map(_docs);
+
   /// One contract, any status (null when missing).
   Stream<Contract?> watchContract(String cid, String contractId) => _refs
       .contract(cid, contractId)

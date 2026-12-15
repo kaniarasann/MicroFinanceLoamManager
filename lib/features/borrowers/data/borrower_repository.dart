@@ -51,6 +51,10 @@ class BorrowerRepository {
   /// How long a write waits for the server ack before it counts as queued.
   final Duration commitGrace;
 
+  /// A fresh client uuid v4 for a borrower about to be created (the add
+  /// form takes it up front, so it can treat that id as itself).
+  String newBorrowerId() => _uuid.v4();
+
   /// Non-archived borrowers, ordered by `nameLower`
   /// (index: archived ASC, nameLower ASC).
   Stream<List<Borrower>> watchBorrowers(String cid) => _refs
@@ -72,9 +76,11 @@ class BorrowerRepository {
 
   /// Creates a borrower with a client uuid v4 id, plus a `borrowerAdded`
   /// activity entry. Validates first (throws [ValidationFailure]); [phone]
-  /// may be in any common form and is stored as E.164.
+  /// may be in any common form and is stored as E.164. [id] is a
+  /// pre-generated id (see [newBorrowerId]); a new one when null.
   Future<BorrowerCreated> createBorrower({
     required String cid,
+    String? id,
     required String name,
     required String phone,
     String? locality,
@@ -83,10 +89,10 @@ class BorrowerRepository {
     required ActivityActor actor,
   }) async {
     final fields = _validated(name, phone);
-    final id = _uuid.v4();
+    final borrowerId = id ?? _uuid.v4();
     final now = _clock.nowIst().toUtc();
     final borrower = Borrower(
-      id: id,
+      id: borrowerId,
       name: fields.name,
       nameLower: fields.name.toLowerCase(),
       phoneE164: fields.phoneE164,
@@ -97,7 +103,7 @@ class BorrowerRepository {
       createdAt: now,
       updatedAt: now,
     );
-    final batch = _db.batch()..set(_refs.borrower(cid, id), borrower);
+    final batch = _db.batch()..set(_refs.borrower(cid, borrowerId), borrower);
     _activity.addTo(
       batch,
       cid,
@@ -109,7 +115,7 @@ class BorrowerRepository {
       ),
     );
     final outcome = await _commit(batch, 'borrower create');
-    return BorrowerCreated(id, outcome);
+    return BorrowerCreated(borrowerId, outcome);
   }
 
   /// Updates the editable fields of [before] (the borrower as the form

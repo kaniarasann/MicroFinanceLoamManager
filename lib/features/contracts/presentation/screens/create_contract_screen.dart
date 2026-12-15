@@ -11,11 +11,13 @@ import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_breakpoints.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/today_provider.dart';
+import '../../../../core/widgets/form_gate.dart';
 import '../../../../domain/models/models.dart';
 import '../../../attachments/application/attachment_providers.dart'
     show AttachmentActions, PreparedAttachment, attachmentActionsProvider;
 import '../../../attachments/presentation/widgets/pending_attachments_field.dart';
 import '../../../borrowers/application/borrower_providers.dart';
+import '../../../borrowers/presentation/widgets/reliability_summary_card.dart';
 import '../../../company/application/company_providers.dart';
 import '../../application/contract_draft.dart';
 import '../../application/contract_providers.dart';
@@ -31,6 +33,9 @@ import '../widgets/loan_kind_toggle.dart';
 import '../widgets/loan_schedule_fields.dart';
 import '../widgets/loan_summary_card.dart';
 import '../widgets/loan_terms_controller.dart';
+
+/// FormGate field id of the borrower picker.
+const String _borrowerField = 'borrower';
 
 /// Purpose tags offered on the form.
 const List<String> loanPurposes = <String>[
@@ -68,9 +73,10 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
 
   String? _purpose;
   ContractKind _kind = ContractKind.upfront;
-  bool _submitted = false;
-  bool _busy = false;
   bool _leaving = false;
+
+  /// One error source for the borrower / terms and Save (see [_errors]).
+  final FormGate _gate = FormGate();
   String? _error;
 
   /// Agreement photos / PDFs picked before saving (written in the
@@ -143,19 +149,40 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
         );
   }
 
+  /// The single error list: the borrower, then the loan terms of the
+  /// selected kind. The fields paint from the same drafts; Save is gated on
+  /// this list.
+  List<FieldError> _errors(
+    ContractDraft draft,
+    InterestLoanDraft interest,
+    Borrower? borrower,
+  ) => <FieldError>[
+    if (borrower == null)
+      const FieldError(_borrowerField, 'Choose a borrower.'),
+    ...(_kind == ContractKind.interest ? interest.errors : draft.errors),
+  ];
+
+  void _failed(String message) {
+    if (!mounted) return;
+    setState(() {
+      _gate.failed();
+      _error = message;
+    });
+  }
+
   Future<void> _submit(
     ContractDraft draft,
     InterestLoanDraft interest,
     Borrower? borrower,
   ) async {
-    setState(() {
-      _submitted = true;
-      _error = null;
-    });
+    final ok = _gate.trySubmit(
+      _errors(draft, interest, borrower),
+      freeze: borrower,
+      revealIn: context,
+    );
+    setState(() => _error = null);
+    if (!ok || borrower == null) return;
     final isInterest = _kind == ContractKind.interest;
-    final invalid = isInterest ? !interest.isValid : draft.errors.isNotEmpty;
-    if (borrower == null || invalid) return;
-    setState(() => _busy = true);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final router = GoRouter.of(context);
     final net = isInterest ? interest.netDisbursed : draft.netDisbursed;
@@ -183,15 +210,14 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
           ),
         ),
       );
-      if (mounted) unawaited(router.pushReplacement(AppRoutes.contract(r.id)));
-    } on AppFailure catch (f) {
-      if (mounted) setState(() => _error = f.userMessage);
-    } on Object {
       if (mounted) {
-        setState(() => _error = const UnknownFailure(null).userMessage);
+        setState(_gate.succeeded);
+        unawaited(router.pushReplacement(AppRoutes.contract(r.id)));
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    } on AppFailure catch (f) {
+      _failed(f.userMessage);
+    } on Object {
+      _failed(const UnknownFailure(null).userMessage);
     }
   }
 
@@ -210,7 +236,10 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
     final interest = _terms.interestDraft(today);
     final isInterest = _kind == ContractKind.interest;
     final id = _borrowerId;
-    final borrower = id == null ? null : ref.watch(borrowerProvider(id)).value;
+    final borrower = _gate.frozenOr<Borrower?>(
+      id == null ? null : ref.watch(borrowerProvider(id)).value,
+    );
+    final errors = _errors(draft, interest, borrower);
     final margin = WindowSize.of(context).margin;
 
     return Scaffold(
@@ -242,21 +271,34 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
                   onChanged: (ContractKind k) => setState(() => _kind = k),
                 ),
                 const SizedBox(height: AppSpacing.md),
-                BorrowerCard(
-                  borrower: borrower,
-                  loading: id != null && borrower == null,
-                  errorText: _submitted && borrower == null
-                      ? 'Choose a borrower.'
-                      : null,
-                  onPicked: (String picked) =>
-                      setState(() => _borrowerId = picked),
+                KeyedSubtree(
+                  key: _gate.anchor(_borrowerField),
+                  child: BorrowerCard(
+                    borrower: borrower,
+                    loading: id != null && borrower == null,
+                    errorText: _gate.errorFor(errors, _borrowerField),
+                    onPicked: (String picked) =>
+                        setState(() => _borrowerId = picked),
+                  ),
                 ),
+                // Advisory only (D-4): never part of the form's errors.
+                if (borrower != null) ...<Widget>[
+                  const SizedBox(height: AppSpacing.md),
+                  ReliabilitySummaryCard(
+                    key: ValueKey<String>('reliability_${borrower.id}'),
+                    borrowerId: borrower.id,
+                    borrowerName: borrower.name,
+                    onViewDetails: () => unawaited(
+                      context.push<void>(AppRoutes.borrower(borrower.id)),
+                    ),
+                  ),
+                ],
                 if (isInterest) ...<Widget>[
                   _step('Step 1', 'Principal & interest'),
                   InterestTermsFields(
                     terms: _terms,
                     draft: interest,
-                    showAllErrors: _submitted,
+                    showAllErrors: _gate.submitted,
                   ),
                   _step('Step 2', 'Repayment schedule'),
                   InterestScheduleFields(
@@ -269,7 +311,7 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
                   LoanAmountFields(
                     terms: _terms,
                     draft: draft,
-                    showAllErrors: _submitted,
+                    showAllErrors: _gate.submitted,
                   ),
                   const SizedBox(height: AppSpacing.md),
                   LoanSummaryCard(
@@ -282,7 +324,7 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
                     terms: _terms,
                     draft: draft,
                     today: today,
-                    showAllErrors: _submitted,
+                    showAllErrors: _gate.submitted,
                   ),
                 ],
                 _step('Optional', 'Agreement & security'),
@@ -329,7 +371,7 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
                 const SizedBox(height: AppSpacing.md),
                 PendingAttachmentsField(
                   files: _files,
-                  enabled: !_busy,
+                  enabled: !_gate.saving,
                   parentKind: AttachmentParentKind.contract,
                   helperText: loanAttachmentsHelper,
                   onChanged: (List<PreparedAttachment> f) =>
@@ -408,10 +450,10 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
               const SizedBox(height: AppSpacing.sm),
               FilledButton(
                 key: const ValueKey<String>('create_contract_submit'),
-                onPressed: _busy
+                onPressed: _gate.saving
                     ? null
                     : () => unawaited(_submit(draft, interest, borrower)),
-                child: _busy
+                child: _gate.saving
                     ? const SizedBox.square(
                         dimension: AppSizes.iconSm,
                         child: CircularProgressIndicator(

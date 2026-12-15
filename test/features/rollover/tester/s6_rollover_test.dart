@@ -24,8 +24,13 @@ void main() {
       db,
       old,
       txs: <LedgerTransaction>[
-        tx('c1', rs(93000), d(2023, 10, 24),
-            type: TxType.disbursement, id: 'tx-d'),
+        tx(
+          'c1',
+          rs(93000),
+          d(2023, 10, 24),
+          type: TxType.disbursement,
+          id: 'tx-d',
+        ),
         tx('c1', rs(82000), d(2023, 11, 28), id: 'tx-p1'),
       ],
     );
@@ -64,9 +69,11 @@ void main() {
     expect(neu['sanctionedPaise'], 10000000);
     expect(neu['netDisbursedPaise'], 7500000);
 
-    final disb = (await rawDocs(db, 'transactions', r.id)).where(
-      (t) => t['type'] == 'disbursement',
-    );
+    final disb = (await rawDocs(
+      db,
+      'transactions',
+      r.id,
+    )).where((t) => t['type'] == 'disbursement');
     expect(disb, hasLength(1));
     expect(disb.single['amountPaise'], 7500000);
 

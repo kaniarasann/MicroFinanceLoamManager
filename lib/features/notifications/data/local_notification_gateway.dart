@@ -72,6 +72,15 @@ abstract final class NotificationChannels {
     color: AppColors.primary,
   );
 
+  static const AndroidNotificationDetails promise = AndroidNotificationDetails(
+    'collections_promise',
+    'Promise reminders',
+    channelDescription: 'A reminder on the day a borrower promised to pay',
+    category: AndroidNotificationCategory.reminder,
+    icon: smallIcon,
+    color: AppColors.primary,
+  );
+
   /// Monochrome white status-bar glyph (res/drawable/ic_stat_ledger.xml),
   /// tinted navy in the shade. Never the launcher icon.
   static const String smallIcon = 'ic_stat_ledger';
@@ -80,6 +89,7 @@ abstract final class NotificationChannels {
     NotificationKind.digest => digest,
     NotificationKind.installment => installment,
     NotificationKind.overdue => overdue,
+    NotificationKind.promise => promise,
   };
 }
 

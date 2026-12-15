@@ -14,19 +14,23 @@ import '../../../../domain/ledger/ledger.dart';
 import '../../../../domain/models/enums.dart';
 import '../../../company/application/company_providers.dart';
 import '../../application/portfolio_providers.dart';
+import '../../application/promise_dashboard_providers.dart';
 import '../widgets/collections_chart.dart';
 import '../widgets/due_today_list.dart';
 import '../widgets/excess_review_card.dart';
 import '../widgets/interest_earned_card.dart';
 import '../widgets/kpi_grid.dart';
 import '../widgets/overdue_alert_card.dart';
+import '../widgets/promises_card.dart';
 import '../widgets/receivable_breakdown_card.dart';
 import '../widgets/today_due_card.dart';
 
 /// The Dashboard destination: KPIs (2×2 on phones, 4-up on tablets), the
-/// overdue alert, the collections chart and receivable breakdown (8/4 on
-/// tablets), today's due and the Due Today list. Every figure comes from
-/// [portfolioProvider] (the offline cache through `lib/domain/ledger/`).
+/// overdue alert, the Promises card, the collections chart and receivable
+/// breakdown (8/4 on tablets), today's due and the Due Today list. Every
+/// figure comes from [portfolioProvider] and, for the Promises card,
+/// [promiseDashboardStatsProvider] (the offline cache through
+/// `lib/domain/ledger/`).
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({
     this.onOpenCalendar,
@@ -131,6 +135,18 @@ class _DashboardBodyState extends ConsumerState<_DashboardBody> {
     final alert = m.totalOverdue.isPositive
         ? OverdueAlertCard(metrics: m, onOpen: openOverdue)
         : null;
+    // Both roles. Never blocks the dashboard: hidden until the promises
+    // listener has delivered (and while it is in error).
+    final promiseStats = ref.watch(promiseDashboardStatsProvider);
+    final promises = promiseStats == null
+        ? null
+        : PromisesCard(
+            stats: promiseStats,
+            // The loan detail (promise card + Collect), directly for one
+            // promise due today or from the card's list for several.
+            onOpenLoan: (String id) =>
+                unawaited(context.push<void>(AppRoutes.contract(id))),
+          );
     final excess = m.excessToReview.isEmpty
         ? null
         : ExcessReviewCard(items: m.excessToReview, isOwner: isOwner);
@@ -195,6 +211,7 @@ class _DashboardBodyState extends ConsumerState<_DashboardBody> {
                   const SizedBox(height: AppSpacing.lg),
                   todayCard,
                   if (alert != null) ...<Widget>[gap, alert],
+                  if (promises != null) ...<Widget>[gap, promises],
                   if (excess != null) ...<Widget>[gap, excess],
                 ],
               ),
@@ -208,6 +225,7 @@ class _DashboardBodyState extends ConsumerState<_DashboardBody> {
         kpis,
         if (interest != null) ...<Widget>[gap, interest],
         if (alert != null) ...<Widget>[gap, alert],
+        if (promises != null) ...<Widget>[gap, promises],
         if (excess != null) ...<Widget>[gap, excess],
         gap,
         chart,

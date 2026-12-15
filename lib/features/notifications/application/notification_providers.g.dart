@@ -521,7 +521,7 @@ final class CollectionNotificationSchedulerProvider
 }
 
 String _$collectionNotificationSchedulerHash() =>
-    r'e637a03fa0d12785256b7a42400b5da916a268b0';
+    r'ddd899bc51c606e5bbb489f2f85a1f5291775147';
 
 /// Keeps the device's local notifications in line with the active
 /// company's schedule.

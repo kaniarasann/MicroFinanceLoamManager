@@ -45,6 +45,7 @@ String notificationPayload(PlannedNotification n) {
     NotificationKind.digest => AppRoutes.dueToday,
     NotificationKind.overdue => AppRoutes.overdue,
     NotificationKind.installment => AppRoutes.recordPayment(n.contractId!),
+    NotificationKind.promise => AppRoutes.recordPayment(n.contractId!),
   };
   final cid = n.companyId;
   return cid == null ? base : AppRoutes.withCompany(base, cid);
@@ -328,6 +329,7 @@ class CollectionNotificationScheduler
         today.addDays(notificationWindowDays - 1),
       ),
       overdue: metrics.overdueList,
+      promised: metrics.promisedLoans,
       companyName: ref.read(activeCompanyNameProvider) ?? 'Nordic Ledger',
       companyId: cid,
     );

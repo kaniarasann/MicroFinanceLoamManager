@@ -1,13 +1,17 @@
 import '../../core/time/civil_date.dart';
 
 /// How a [ReportRange] was chosen.
-enum ReportRangeKind { thisMonth, lastMonth, custom }
+enum ReportRangeKind { today, thisMonth, lastMonth, custom }
 
 /// An inclusive range of IST civil dates for a report (Sprint 9d).
 ///
 /// At most [maxDays] days, which bounds the server reads and the PDF size.
 final class ReportRange {
   const ReportRange._(this.kind, this.from, this.to);
+
+  /// [today] alone: the daily collection report (E-1).
+  factory ReportRange.today(CivilDate today) =>
+      ReportRange._(ReportRangeKind.today, today, today);
 
   /// The 1st of [today]'s month to [today] (month to date).
   factory ReportRange.thisMonth(CivilDate today) => ReportRange._(
@@ -62,9 +66,13 @@ final class ReportRange {
 
   bool contains(CivilDate date) => !date.isBefore(from) && !date.isAfter(to);
 
-  /// "October 2026" for a whole calendar month, else "1 Nov 2026 – 20 Nov
-  /// 2026".
+  /// True when the range is one day (the daily collection report).
+  bool get isSingleDay => from == to;
+
+  /// "15 Dec 2026" for [ReportRange.today], "October 2026" for a whole
+  /// calendar month, else "1 Nov 2026 – 20 Nov 2026".
   String get label {
+    if (kind == ReportRangeKind.today) return formatCivilDate(from);
     final wholeMonth =
         from.day == 1 &&
         to.year == from.year &&
@@ -94,6 +102,13 @@ const Duration istOffset = Duration(hours: 5, minutes: 30);
 /// The IST civil date of the instant [dateTime].
 CivilDate istCivilDateOf(DateTime dateTime) =>
     CivilDate.fromDateTime(dateTime.toUtc().add(istOffset));
+
+/// The IST wall-clock time of the instant [dateTime], as a local (non-UTC)
+/// [DateTime] whose fields read in IST (like `IstClock.nowIst`).
+DateTime istWallClockOf(DateTime dateTime) {
+  final u = dateTime.toUtc().add(istOffset);
+  return DateTime(u.year, u.month, u.day, u.hour, u.minute, u.second);
+}
 
 /// 00:00 IST on [date], as a UTC instant.
 DateTime istStartOfDayUtc(CivilDate date) =>

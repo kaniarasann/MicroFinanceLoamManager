@@ -72,38 +72,37 @@ void main() {
     expect(ip.principalCollected, r(10000));
   });
 
-  test('a collector cannot call any ContractEventRepository operation',
-      () async {
-    final repo = ContractEventRepository(
-      firestore: db,
-      clock: clockAt(today),
-      uuid: SeqUuid(),
-    );
-    final t = ContractEventTarget(
-      cid: kCid,
-      snapshot: await readInterestSnapshot(db, 'c1'),
-      actor: kActor,
-      role: Role.collector,
-    );
-    final missed = day(2026, 12, 21);
-    final calls = <Future<Object?> Function()>[
-      () => repo.changeRate(
-        t,
-        effectiveFrom: day(2027, 1, 4),
-        newRateBps: 150,
-      ),
-      () => repo.waiveInterest(t, periodDueDate: missed, reason: 'x'),
-      () => repo.capitaliseInterest(t, periodDueDate: missed),
-      () => repo.deferInterest(t, periodDueDate: missed),
-      () => repo.reverseEvent(t, eventId: 'whatever', reason: 'x'),
-    ];
-    for (final call in calls) {
-      await expectLater(call(), throwsA(isA<PermissionDeniedFailure>()));
-    }
-    expect(db.batches, isEmpty);
-    expect(await rawAll(db, 'contractEvents'), isEmpty);
-    expect(await rawAll(db, 'activity'), isEmpty);
-  });
+  test(
+    'a collector cannot call any ContractEventRepository operation',
+    () async {
+      final repo = ContractEventRepository(
+        firestore: db,
+        clock: clockAt(today),
+        uuid: SeqUuid(),
+      );
+      final t = ContractEventTarget(
+        cid: kCid,
+        snapshot: await readInterestSnapshot(db, 'c1'),
+        actor: kActor,
+        role: Role.collector,
+      );
+      final missed = day(2026, 12, 21);
+      final calls = <Future<Object?> Function()>[
+        () =>
+            repo.changeRate(t, effectiveFrom: day(2027, 1, 4), newRateBps: 150),
+        () => repo.waiveInterest(t, periodDueDate: missed, reason: 'x'),
+        () => repo.capitaliseInterest(t, periodDueDate: missed),
+        () => repo.deferInterest(t, periodDueDate: missed),
+        () => repo.reverseEvent(t, eventId: 'whatever', reason: 'x'),
+      ];
+      for (final call in calls) {
+        await expectLater(call(), throwsA(isA<PermissionDeniedFailure>()));
+      }
+      expect(db.batches, isEmpty);
+      expect(await rawAll(db, 'contractEvents'), isEmpty);
+      expect(await rawAll(db, 'activity'), isEmpty);
+    },
+  );
 
   test('owner rate change effective today (not future) is refused', () async {
     final repo = ContractEventRepository(

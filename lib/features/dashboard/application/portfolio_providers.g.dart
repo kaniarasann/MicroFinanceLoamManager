@@ -520,7 +520,7 @@ final class PortfolioProvider
   }
 }
 
-String _$portfolioHash() => r'6dafba253b8860bdeee92602558691a9bf80ccd4';
+String _$portfolioHash() => r'450e302cd10af05efb43e138def7dcf41355f161';
 
 /// Memoised collections chart series for [period].
 

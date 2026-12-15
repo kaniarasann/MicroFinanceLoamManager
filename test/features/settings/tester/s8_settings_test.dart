@@ -68,15 +68,17 @@ Future<void> seedLedger(WidgetTester tester, AuthHarness h) =>
         'recordedBy': kAsha.uid,
         'recordedByName': 'Asha Rao',
       });
-      await refs.contract('a', 'c1').set(
-        makeContract(
-          id: 'c1',
-          loanNo: 1,
-          sanctioned: rs(10000),
-          installment: rs(1000),
-          firstDue: d(2026, 11, 3),
-        ),
-      );
+      await refs
+          .contract('a', 'c1')
+          .set(
+            makeContract(
+              id: 'c1',
+              loanNo: 1,
+              sanctioned: rs(10000),
+              installment: rs(1000),
+              firstDue: d(2026, 11, 3),
+            ),
+          );
       await h.db.doc('companies/a/borrowers/b1').set(<String, Object?>{
         'name': 'Anita',
         'createdBy': kAsha.uid,
@@ -188,9 +190,13 @@ void main() {
       await enter(tester, '1357');
       await enter(tester, '1358');
       expect(find.text('Choose a new MPIN'), findsOneWidget);
-      final oldOk = await tester.runAsync(() => h.mpin.verify(kAsha.uid, '2468'));
+      final oldOk = await tester.runAsync(
+        () => h.mpin.verify(kAsha.uid, '2468'),
+      );
       expect(oldOk!.ok, isTrue);
-      final newOk = await tester.runAsync(() => h.mpin.verify(kAsha.uid, '1357'));
+      final newOk = await tester.runAsync(
+        () => h.mpin.verify(kAsha.uid, '1357'),
+      );
       expect(newOk!.ok, isFalse);
     });
   });
@@ -203,9 +209,15 @@ void main() {
       h.biometric.result = false;
       await tapSetting(tester, 'settings_biometric');
       expect(h.biometric.authCalls, 1);
-      expect(h.storage.values[MpinStore.biometricKey(kAsha.uid)], isNot('true'));
+      expect(
+        h.storage.values[MpinStore.biometricKey(kAsha.uid)],
+        isNot('true'),
+      );
       final s = tester.widget<Switch>(
-        find.descendant(of: key('settings_biometric'), matching: find.byType(Switch)),
+        find.descendant(
+          of: key('settings_biometric'),
+          matching: find.byType(Switch),
+        ),
       );
       expect(s.value, isFalse);
     });
@@ -320,7 +332,11 @@ void main() {
       );
       expect(find.text('Members & invites'), findsNothing);
       expect(find.text('Collector'), findsWidgets);
-      for (final k in <String>['notif_digest', 'notif_installment', 'notif_overdue']) {
+      for (final k in <String>[
+        'notif_digest',
+        'notif_installment',
+        'notif_overdue',
+      ]) {
         await tester.ensureVisible(key(k));
         expect(key(k), findsOneWidget, reason: k);
       }
@@ -447,13 +463,21 @@ void main() {
         );
       });
       await openDelete(tester);
-      expect(find.textContaining("You're the only owner of B Co"), findsOneWidget);
+      expect(
+        find.textContaining("You're the only owner of B Co"),
+        findsOneWidget,
+      );
       expect(key('delete_confirm'), findsNothing);
       expect(h.repo.reauthCalls, 0);
       // Company A (deletable on its own) is untouched.
-      expect(await data(tester, h, 'companies/a/members/${kAsha.uid}'), isNotNull);
-      expect((await data(tester, h, 'companies/a'))!['ownerUids'],
-          <String>[kAshaUid, 'uid-ravi']);
+      expect(
+        await data(tester, h, 'companies/a/members/${kAsha.uid}'),
+        isNotNull,
+      );
+      expect((await data(tester, h, 'companies/a'))!['ownerUids'], <String>[
+        kAshaUid,
+        'uid-ravi',
+      ]);
     });
 
     Future<(AuthHarness, OfflineAccountRepository)> pumpOffline(
@@ -466,8 +490,18 @@ void main() {
       final repo = OfflineAccountRepository(h.db);
       await tester.runAsync(() async {
         await h.mpin.setMpin(kAsha.uid, '2468');
-        await OnboardingFixtures.company(h.db, cid: 'a', name: 'A Co', owners: <String>[kAsha.uid]);
-        await OnboardingFixtures.membership(h.db, uid: kAsha.uid, cid: 'a', name: 'A Co');
+        await OnboardingFixtures.company(
+          h.db,
+          cid: 'a',
+          name: 'A Co',
+          owners: <String>[kAsha.uid],
+        );
+        await OnboardingFixtures.membership(
+          h.db,
+          uid: kAsha.uid,
+          cid: 'a',
+          name: 'A Co',
+        );
         await h.db.doc('user_settings/${kAsha.uid}').set(<String, Object?>{
           'activeCompanyId': 'a',
         });
@@ -542,19 +576,43 @@ void main() {
       final paths = <String>[];
       final repo = AccountRepository(firestore: _Recording(db, paths));
       final plan = AccountExitPlan('me', const <CompanyExitFacts>[
-        CompanyExitFacts(companyId: 'a', companyName: 'A', readable: true, ownerUids: <String>['other']),
-        CompanyExitFacts(companyId: 'b', companyName: 'B', readable: true, ownerUids: <String>['me', 'x']),
-        CompanyExitFacts(companyId: 'c', companyName: 'C', readable: true, ownerUids: <String>['me'], pendingInviteCodes: <String>['K7Q2MD']),
+        CompanyExitFacts(
+          companyId: 'a',
+          companyName: 'A',
+          readable: true,
+          ownerUids: <String>['other'],
+        ),
+        CompanyExitFacts(
+          companyId: 'b',
+          companyName: 'B',
+          readable: true,
+          ownerUids: <String>['me', 'x'],
+        ),
+        CompanyExitFacts(
+          companyId: 'c',
+          companyName: 'C',
+          readable: true,
+          ownerUids: <String>['me'],
+          pendingInviteCodes: <String>['K7Q2MD'],
+        ),
         CompanyExitFacts(companyId: 'd', companyName: 'D'),
       ]);
-      for (final p in <String>['companies/b', 'companies/c', 'invites/K7Q2MD']) {
-        await db.doc(p).set(<String, Object?>{'ownerUids': <String>['me']});
+      for (final p in <String>[
+        'companies/b',
+        'companies/c',
+        'invites/K7Q2MD',
+      ]) {
+        await db.doc(p).set(<String, Object?>{
+          'ownerUids': <String>['me'],
+        });
       }
       await repo.commitExit('me', plan);
       expect(paths, isNotEmpty);
       for (final p in paths) {
         expect(
-          RegExp('/(transactions|contracts|installments|borrowers)/').hasMatch(p),
+          RegExp(
+            '/(transactions|contracts|installments|borrowers)/',
+          ).hasMatch(p),
           isFalse,
           reason: p,
         );
@@ -567,7 +625,13 @@ void main() {
     test('S8-A8 commitExit refuses a blocked plan', () async {
       final repo = AccountRepository(firestore: FakeFirebaseFirestore());
       final plan = AccountExitPlan('me', const <CompanyExitFacts>[
-        CompanyExitFacts(companyId: 'a', companyName: 'A', readable: true, ownerUids: <String>['me'], otherMembers: 2),
+        CompanyExitFacts(
+          companyId: 'a',
+          companyName: 'A',
+          readable: true,
+          ownerUids: <String>['me'],
+          otherMembers: 2,
+        ),
       ]);
       expect(plan.isBlocked, isTrue);
       expect(plan.blocked.single.description, contains('2 other members'));
@@ -599,22 +663,24 @@ void main() {
     ]) {
       final label = '@${w.toInt()} ×$scale';
 
-      testWidgets('S8-R1 Members & invites $label', (WidgetTester tester) async {
-        await pumpSettingsApp(
-          tester,
-          width: w,
-          height: h,
-          textScale: scale,
-          owners: const <String>[kAshaUid, 'uid-ravi'],
-          otherMembers: const <String>['uid-ravi', 'uid-kumar'],
-        );
-        await tapSetting(tester, 'settings_members');
-        expect(find.byType(MembersScreen), findsOneWidget);
-        await scrollToEnd(tester);
-        expect(tester.takeException(), isNull);
-      },
-          // S8-B3 fixed in attempt 2: the member tile wraps.
+      testWidgets(
+        'S8-R1 Members & invites $label',
+        (WidgetTester tester) async {
+          await pumpSettingsApp(
+            tester,
+            width: w,
+            height: h,
+            textScale: scale,
+            owners: const <String>[kAshaUid, 'uid-ravi'],
+            otherMembers: const <String>['uid-ravi', 'uid-kumar'],
           );
+          await tapSetting(tester, 'settings_members');
+          expect(find.byType(MembersScreen), findsOneWidget);
+          await scrollToEnd(tester);
+          expect(tester.takeException(), isNull);
+        },
+        // S8-B3 fixed in attempt 2: the member tile wraps.
+      );
 
       testWidgets('S8-R2 Terms of service $label', (WidgetTester tester) async {
         await pumpSettingsApp(tester, width: w, height: h, textScale: scale);
@@ -658,9 +724,9 @@ void main() {
         final c = ProviderScope.containerOf(
           tester.element(find.byType(HomeScreen)),
         );
-        c.read(pendingDeepLinkProvider.notifier).offer(
-          AppRoutes.recordPayment('c2'),
-        );
+        c
+            .read(pendingDeepLinkProvider.notifier)
+            .offer(AppRoutes.recordPayment('c2'));
         await settle(tester, 6);
         expect(find.byType(RecordPaymentSheet), findsOneWidget);
         await scrollToEnd(tester);

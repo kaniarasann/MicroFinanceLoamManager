@@ -6,10 +6,13 @@ import '../../../../core/money/inr_format.dart';
 import '../../../../core/money/money.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/charts/chart_scale.dart';
 import '../../../../core/widgets/segmented_toggle.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../application/dashboard_filters.dart';
 import '../../application/portfolio_providers.dart';
+
+export '../../../../core/widgets/charts/chart_scale.dart' show niceAxisStep;
 
 /// "Collections · last 8 weeks": one y-axis (short ₹), a wide neutral
 /// "due" bar per period with the sage "collected" bar inside it (lighter
@@ -273,20 +276,6 @@ String collectionsSummary(String name, SeriesTotals totals) {
     return '${formatInr(totals.collected)} collected · nothing was due';
   }
   return 'Nothing due or collected in $name';
-}
-
-/// A "nice" y-axis step (1, 2, 2.5 or 5 × 10ⁿ rupees) so that four steps
-/// cover [peakRupees]. At least ₹1,000 so an empty chart still has an axis.
-double niceAxisStep(double peakRupees) {
-  final raw = peakRupees / 4;
-  var magnitude = 1000.0;
-  while (magnitude * 10 <= raw) {
-    magnitude *= 10;
-  }
-  for (final f in <double>[1, 2, 2.5, 5, 10]) {
-    if (magnitude * f >= raw) return magnitude * f;
-  }
-  return magnitude * 10;
 }
 
 class _LegendKey extends StatelessWidget {

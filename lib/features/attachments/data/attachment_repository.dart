@@ -108,6 +108,23 @@ class AttachmentRepository {
           .snapshots()
           .map(_active);
 
+  /// Every attachment of [contractId], removed ones included (the loan
+  /// timeline shows "added" and "removed" entries), oldest first. Same
+  /// query and index as [watchForContract].
+  Stream<List<Attachment>> watchHistoryForContract(
+    String cid,
+    String contractId,
+  ) => _refs
+      .attachments(cid)
+      .where('contractId', isEqualTo: contractId)
+      .orderBy('clientCreatedAt')
+      .snapshots()
+      .map(
+        (QuerySnapshot<Attachment> s) => <Attachment>[
+          for (final d in s.docs) d.data(),
+        ],
+      );
+
   /// Every not-removed attachment of the borrower itself (not its loans),
   /// oldest first. Index: (borrowerId, parentKind, clientCreatedAt).
   Stream<List<Attachment>> watchForBorrower(String cid, String borrowerId) =>

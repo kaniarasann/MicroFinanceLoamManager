@@ -161,6 +161,7 @@ final class InterestPeriod {
   List<String>? _labels;
   InterestPeriodStatus _status = InterestPeriodStatus.upcoming;
   int _daysOverdue = 0;
+  CivilDate? _clearedOn;
 
   /// `P_k`: principal after every timeline item dated `≤ d_{k-1}`.
   Money get openingPrincipal => Money(_opening);
@@ -197,6 +198,25 @@ final class InterestPeriod {
 
   /// `today − dueDate` when [status] is overdue, else 0.
   int get daysOverdue => _daysOverdue;
+
+  /// Settlement date: the date of the replay item (a payment's or waiver
+  /// tx's `paidOn`, or a waive / capitalise / defer event's IST date) after
+  /// which this period's regular interest + principal part (net of waived,
+  /// capitalised or deferred interest) is first fully covered; `null` while
+  /// any of it is unpaid.
+  ///
+  /// Derived from the replay order (date, clientRecordedAt, rank, id), so a
+  /// back-dated payment dates the period it covers by its own `paidOn`. A
+  /// reversed tx is not in the replay, so the period clears on the first
+  /// non-reversed item that covers it. A capitalise / defer event clears a
+  /// period only when nothing else (a fixed-style principal part) is
+  /// unpaid; deferred interest paid later (step 5) does not move the date.
+  /// The next period a capitalise re-prices is never settled yet (FIFO), so
+  /// it clears once its re-priced due is covered. A period with nothing due
+  /// (0% rate, no
+  /// part) is never cleared by an item and stays `null`. Informational:
+  /// changes no amount.
+  CivilDate? get clearedOn => _clearedOn;
 
   /// "Rate 2% → 1.5%", "Interest waived", "Added to principal",
   /// "Deferred to closing".
@@ -758,6 +778,7 @@ ContractProjection toContractProjection(InterestProjection ip) {
       isPartial: paid > 0 && paid < due,
       daysOverdue: days,
       isExtension: false,
+      clearedOn: p.clearedOn,
     );
     rows.add(row);
     if (next == null &&
@@ -974,7 +995,7 @@ final class _Replay {
       if (e == null) {
         _allocate(item);
       } else {
-        _apply(e);
+        _apply(e, item.date);
       }
       if (closedOn == null &&
           principal == 0 &&
@@ -1001,6 +1022,7 @@ final class _Replay {
       p._paidInterest += take;
       interest += take;
       left -= take;
+      if (take > 0) _markCleared(p, item.date);
     }
     final current = _c < periods.length ? periods[_c] : null;
     // 2. The current period's interest.
@@ -1009,6 +1031,7 @@ final class _Replay {
       current._paidInterest += take;
       interest += take;
       left -= take;
+      if (take > 0) _markCleared(current, item.date);
     }
     _regularUnpaid -= interest;
 
@@ -1023,6 +1046,7 @@ final class _Replay {
         p._paidPart += take;
         toPrincipal += take;
         left -= take;
+        if (take > 0) _markCleared(p, item.date);
       }
       _partsUnpaid -= toPrincipal;
     }
@@ -1093,13 +1117,16 @@ final class _Replay {
 
   /// A period action. The first applicable action on a period wins; an
   /// action on a period that does not exist yet (or never) is ignored.
-  void _apply(ContractEvent e) {
+  void _apply(ContractEvent e, CivilDate on) {
     final date = e.periodDueDate;
     final p = date == null ? null : _periodDue(date);
     if (p == null || p._action != null) return;
     final unpaid = p._regularUnpaid;
     p._action = _Action(e, unpaid);
     _regularUnpaid -= unpaid;
+    // The action leaves no regular interest open: the event's date settles
+    // the period when its principal part (if any) is already paid.
+    _markCleared(p, on);
     // Only period actions reach here (rate changes and reversals are
     // filtered out when the timeline is built).
     if (e.type == ContractEventType.interestWaive) {
@@ -1120,6 +1147,8 @@ final class _Replay {
           final repriced = interestForPeriodPaise(next.rateBps, next._opening);
           _regularUnpaid += repriced - next._interest;
           next._interest = repriced;
+          // `next` can never be settled here (so its clearedOn needs no
+          // reset): payments cover p's interest before any of `next`'s.
         }
       }
     } else {
@@ -1129,6 +1158,12 @@ final class _Replay {
         ..sort((InterestPeriod a, InterestPeriod b) => a.seq - b.seq);
       (p._labels ??= <String>[]).add('Deferred to closing');
     }
+  }
+
+  /// Dates [p]'s settlement [on] when it is now fully covered and was not
+  /// already settled.
+  static void _markCleared(InterestPeriod p, CivilDate on) {
+    if (p._clearedOn == null && p._openPaise == 0) p._clearedOn = on;
   }
 
   InterestProjection finish({

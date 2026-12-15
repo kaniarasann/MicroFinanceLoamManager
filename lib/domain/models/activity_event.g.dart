@@ -112,6 +112,8 @@ const _$ActivityTypeEnumMap = {
   ActivityType.interestWaived: 'interestWaived',
   ActivityType.interestCapitalised: 'interestCapitalised',
   ActivityType.interestDeferred: 'interestDeferred',
+  ActivityType.promiseRecorded: 'promiseRecorded',
+  ActivityType.promiseWithdrawn: 'promiseWithdrawn',
 };
 
 const _$ActivityCategoryEnumMap = {

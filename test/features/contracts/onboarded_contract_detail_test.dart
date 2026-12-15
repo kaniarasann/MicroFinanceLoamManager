@@ -103,6 +103,8 @@ void main() {
         tester,
         initial: '/contracts/onb',
         width: width,
+        // Taller: the loan now also shows "Promise to pay" (Sprint 4 T8).
+        height: 4400,
         seed: onboardedSeed(),
       );
       expect(find.byKey(k('onboarded_pill')), findsOneWidget);

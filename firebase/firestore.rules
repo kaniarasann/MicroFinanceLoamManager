@@ -234,11 +234,14 @@ service cloud.firestore {
                   // Sprint 11 (Task 46): interest-loan owner actions (owner only,
                   // via the "every other type" branch below).
                   'interestRateChanged', 'interestWaived', 'interestCapitalised',
-                  'interestDeferred'];
+                  'interestDeferred',
+                  // Sprint 12 (Task 5): promise to pay (any member).
+                  'promiseRecorded', 'promiseWithdrawn'];
         }
         function anyMemberTypes() {
           return ['paymentRecorded', 'installmentRescheduled',
-                  'attachmentAdded', 'borrowerLocationSet'];
+                  'attachmentAdded', 'borrowerLocationSet',
+                  'promiseRecorded', 'promiseWithdrawn'];
         }
         function selfTypes() { return ['companyCreated', 'memberJoined', 'memberLeft']; }
         function primaryCategory(t) {
@@ -257,7 +260,8 @@ service cloud.firestore {
             'attachmentAdded': 'money', 'attachmentRemoved': 'money',
             'borrowerLocationSet': 'borrowers',
             'interestRateChanged': 'money', 'interestWaived': 'money',
-            'interestCapitalised': 'money', 'interestDeferred': 'money'
+            'interestCapitalised': 'money', 'interestDeferred': 'money',
+            'promiseRecorded': 'money', 'promiseWithdrawn': 'money'
           }[t];
         }
         function validActivity(d) {
@@ -289,7 +293,8 @@ service cloud.firestore {
 
         allow create: if signedIn() && validActivity(request.resource.data) && (
           // Payment / reschedule / attachment added / borrower location set
-          // (Sprint 10): any member (collectors included).
+          // (Sprint 10) / promise recorded or withdrawn (Sprint 12): any
+          // member (collectors included).
           (request.resource.data.type in anyMemberTypes() && member(cid))
           ||
           // Register company: the feed's first entry, same batch as the
@@ -827,6 +832,100 @@ service cloud.firestore {
           && contractOk(request.resource.data)
           && reversedOk(request.resource.data)
           && activityOk(request.resource.data);
+        allow update, delete: if false;
+      }
+
+      // ---------------------------------------------------------- promises
+      // Sprint 12 (Task 5): promise to pay. Append-only and immutable; any
+      // member (owner or collector) creates one, in one batch with its
+      // activity entry (named by `activityId`: absent before, present after,
+      // as for contractEvents). A withdrawal is a second doc of
+      // type 'withdrawal' naming the promise; only the promise's recorder or
+      // an owner may withdraw it. Open / kept / broken / withdrawn is derived
+      // on the device (domain/ledger/promise_overlay.dart), never stored.
+      // The 7-day window and "one open promise per loan" are enforced in the
+      // client / repository only (rules cannot derive openness offline-safely).
+      // Field names: lib/domain/models/promise.dart (no `id`, no `deviceId`).
+      match /promises/{promiseId} {
+        function prDoc(col, id) {
+          return /databases/$(database)/documents/companies/$(cid)/$(col)/$(id);
+        }
+        function prText200(v) { return v is string && v.trim().size() > 0 && v.size() <= 200; }
+        function prAbsent(d, k) { return d.get(k, null) == null; }
+        function reasonCodes() {
+          return ['notHome', 'paymentDelayed', 'sickEmergency', 'travelling', 'other'];
+        }
+
+        function validStamps(d) {
+          return d.keys().hasOnly(['type', 'contractId', 'borrowerId', 'loanNo',
+                   'promisedOn', 'amountPaise', 'reasonCode', 'reasonText',
+                   'recordedOnDate', 'withdrawsId', 'note', 'activityId',
+                   'recordedBy', 'recordedByName', 'recordedAt', 'clientRecordedAt',
+                   'schemaVersion'])
+              && d.type in ['promise', 'withdrawal']
+              && d.contractId is string && d.contractId.size() > 0
+              && d.borrowerId is string && d.borrowerId.size() > 0
+              && isInt(d.loanNo)
+              && isCivilDate(d.recordedOnDate)
+              && d.activityId is string && d.activityId.size() > 0
+              && d.recordedBy == request.auth.uid
+              && d.recordedAt == request.time
+              && d.recordedByName is string && d.recordedByName.size() <= 80
+              && d.clientRecordedAt is timestamp
+              && d.schemaVersion == 1;
+        }
+
+        // type 'promise': on an active loan of this company, same borrower
+        // and loan number; no withdrawal-only fields.
+        function validPromise(d) {
+          let c = get(prDoc('contracts', d.contractId)).data;
+          return isCivilDate(d.get('promisedOn', null))
+              && isInt(d.get('amountPaise', null)) && d.amountPaise > 0
+              && d.get('reasonCode', null) in reasonCodes()
+              && (d.reasonCode == 'other'
+                    ? prText200(d.get('reasonText', null))
+                    : (prAbsent(d, 'reasonText') || prText200(d.reasonText)))
+              && prAbsent(d, 'withdrawsId') && prAbsent(d, 'note')
+              && c.status == 'active'
+              && c.borrowerId == d.borrowerId
+              && c.loanNo == d.loanNo;
+        }
+
+        // type 'withdrawal': the target is an existing promise (not a
+        // withdrawal) of the same loan; the caller recorded it or is an owner.
+        function validWithdrawal(d) {
+          return d.get('withdrawsId', null) is string
+              && exists(prDoc('promises', d.withdrawsId))
+              && withdrawalTargetOk(d, get(prDoc('promises', d.withdrawsId)).data)
+              && (prAbsent(d, 'note') || prText200(d.note))
+              && prAbsent(d, 'promisedOn') && prAbsent(d, 'amountPaise')
+              && prAbsent(d, 'reasonCode') && prAbsent(d, 'reasonText');
+        }
+        function withdrawalTargetOk(d, t) {
+          return t.type == 'promise'
+              && t.contractId == d.contractId
+              && t.borrowerId == d.borrowerId
+              && t.loanNo == d.loanNo
+              && (request.auth.uid == t.recordedBy || owner(cid));
+        }
+
+        // The named activity is created in this same batch with the matching
+        // type and contract.
+        function promiseActivityOk(d) {
+          let ap = prDoc('activity', d.activityId);
+          return !exists(ap) && existsAfter(ap)
+              && getAfter(ap).data.type
+                   == (d.type == 'promise' ? 'promiseRecorded' : 'promiseWithdrawn')
+              && getAfter(ap).data.get('contractId', null) == d.contractId;
+        }
+
+        allow read: if member(cid);
+        allow create: if member(cid)
+          && validStamps(request.resource.data)
+          && (request.resource.data.type == 'promise'
+                ? validPromise(request.resource.data)
+                : validWithdrawal(request.resource.data))
+          && promiseActivityOk(request.resource.data);
         allow update, delete: if false;
       }
 

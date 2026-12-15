@@ -28,11 +28,12 @@ Future<FakeFirebaseFirestore> pumpContracts(
   CivilDate? today,
   double textScale = 1,
   List<Override> extraOverrides = const <Override>[],
+  FakeFirebaseFirestore? firestore,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, height);
   addTearDown(tester.view.reset);
-  final db = FakeFirebaseFirestore();
+  final db = firestore ?? FakeFirebaseFirestore();
   await tester.runAsync(() async {
     await seedCompany(db);
     await seed?.writeTo(db);

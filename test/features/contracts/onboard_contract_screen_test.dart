@@ -115,6 +115,8 @@ void main() {
         tester,
         initial: _onboard,
         width: width,
+        // Taller: the saved loan also shows "Promise to pay" (Sprint 4 T8).
+        height: 4400,
         seed: _oneBorrower(),
       );
       expect(find.text('Onboard existing loan'), findsOneWidget);
@@ -206,6 +208,8 @@ void main() {
         tester,
         initial: _onboard,
         width: width,
+        // Taller: the saved loan also shows "Promise to pay" (Sprint 4 T8).
+        height: 4400,
         seed: _oneBorrower(),
         extraOverrides: _offline,
       );

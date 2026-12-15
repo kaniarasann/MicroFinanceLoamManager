@@ -285,7 +285,7 @@ final class BorrowerItemsProvider
   }
 }
 
-String _$borrowerItemsHash() => r'b1ebeb0055f2e6aa2f7fe556780283bbc3f9c544';
+String _$borrowerItemsHash() => r'de648fe21eefb89c605bcfbe7827a026dcac6099';
 
 /// The borrower list after search text and filter chip.
 
@@ -590,7 +590,7 @@ final class BorrowerSummaryProvider
   }
 }
 
-String _$borrowerSummaryHash() => r'0e9f7959c18d877f2d6a143946ff3416817a1dde';
+String _$borrowerSummaryHash() => r'20a8b0b823ed575d1a4faf990d00b1da664275f8';
 
 /// Profile aggregates for one borrower. Loading until the active
 /// projections are ready; history (closed contracts and their transactions)

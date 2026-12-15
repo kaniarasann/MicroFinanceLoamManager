@@ -6,7 +6,9 @@ import '../../../../core/time/civil_date.dart';
 import '../../../../domain/ledger/ledger.dart';
 
 /// Monday-first month grid. Each day shows its number and up to three
-/// status dots: sage (collected), amber (pending), terracotta (overdue).
+/// status dots: sage (collected), amber (pending), terracotta (overdue), and
+/// an amber ring (promised: overdue an open promise covers, B-4). A day
+/// whose overdue is fully promised shows the ring, not the overdue dot.
 /// The selected day is a navy circle; today is outlined. Each cell is a
 /// 48dp touch target with a spoken summary.
 class MonthGrid extends StatelessWidget {
@@ -90,10 +92,13 @@ class _DayCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final d = day;
-    final dots = <Color>[
-      if (d.hasCollectedDot) AppColors.collected,
-      if (d.hasPendingDot) AppColors.upcoming,
-      if (d.hasOverdueDot) AppColors.overdue,
+    // (colour, ring): the promised marker is a ring so it never reads as
+    // the pending dot by colour alone.
+    final dots = <(Color, bool)>[
+      if (d.hasCollectedDot) (AppColors.collected, false),
+      if (d.hasPendingDot) (AppColors.upcoming, false),
+      if (d.hasPromisedDot) (AppColors.upcoming, true),
+      if (d.hasOverdueDot) (AppColors.overdue, false),
     ];
     return Semantics(
       button: true,
@@ -143,10 +148,16 @@ class _DayCell extends StatelessWidget {
                       for (var i = 0; i < dots.length; i++) ...<Widget>[
                         if (i > 0) const SizedBox(width: AppSpacing.xxs),
                         Container(
+                          key: dots[i].$2
+                              ? ValueKey<String>('cal_promised_${d.date}')
+                              : null,
                           width: AppSizes.statusDot,
                           height: AppSizes.statusDot,
                           decoration: BoxDecoration(
-                            color: dots[i],
+                            color: dots[i].$2 ? null : dots[i].$1,
+                            border: dots[i].$2
+                                ? Border.all(color: dots[i].$1)
+                                : null,
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -167,6 +178,7 @@ class _DayCell extends StatelessWidget {
       '${formatCivilDateWithWeekday(d.date)}${isToday ? ', today' : ''}',
       if (d.settled.isPositive) 'collected ${formatInr(d.settled)}',
       if (d.pendingCount > 0) '${d.pendingCount} pending',
+      if (d.promisedCount > 0) '${d.promisedCount} promised',
       if (d.overdueCount > 0) '${d.overdueCount} overdue',
     ];
     if (parts.length == 1) parts.add('nothing scheduled');

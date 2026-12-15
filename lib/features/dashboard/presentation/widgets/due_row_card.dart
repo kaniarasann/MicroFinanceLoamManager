@@ -13,16 +13,21 @@ import '../../../../domain/ledger/ledger.dart';
 import '../../../contracts/application/loan_label.dart';
 import '../contact_actions.dart';
 import '../due_row_status.dart';
+import '../../../promises/presentation/widgets/promise_sheet.dart';
 
 /// One schedule row (Due today list, calendar day list): borrower, loan,
 /// frequency and installment n/N (extension rows: "Added · missed on
 /// {date} (Inst. n)"), the open amount and a status pill. Open rows get
 /// Record (to `/contracts/{id}/pay`) and Call; settled rows and rows of
-/// closed / rolled-over loans get neither. Tapping the card opens the loan.
+/// closed / rolled-over loans get neither. With [showPromise] open rows also
+/// get Promise to pay (the promise sheet). Tapping the card opens the loan.
 class DueRowCard extends ConsumerWidget {
-  const DueRowCard({required this.item, super.key});
+  const DueRowCard({required this.item, this.showPromise = false, super.key});
 
   final DueRowItem item;
+
+  /// Adds a "Promise to pay" action to open rows (dashboard Due today).
+  final bool showPromise;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -111,6 +116,23 @@ class DueRowCard extends ConsumerWidget {
                     semanticLabel: 'Call ${item.borrowerName}',
                   ),
                 ),
+                if (showPromise) ...<Widget>[
+                  const SizedBox(width: AppSpacing.sm),
+                  Tooltip(
+                    message: 'Promise to pay',
+                    child: OutlinedButton(
+                      key: ValueKey<String>('due_promise_$id'),
+                      onPressed: () =>
+                          unawaited(showPromiseSheet(context, item.contractId)),
+                      style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
+                      child: Icon(
+                        Icons.handshake_outlined,
+                        semanticLabel:
+                            'Promise to pay for ${item.borrowerName}',
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ],

@@ -5,9 +5,11 @@ import '../../../../core/money/money.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/civil_date.dart';
 import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/status_pill.dart';
 import '../../../../domain/activity/activity_builder.dart'
     show activityRatePercent;
 import '../../../../domain/ledger/ledger.dart';
+import '../../../dashboard/presentation/due_row_status.dart' show promisedLabel;
 import 'interest_status_pill.dart';
 
 /// One period of an interest loan's timeline (Stitch 11c): due date,
@@ -19,6 +21,9 @@ class InterestPeriodCard extends StatelessWidget {
     required this.period,
     this.principalPaid = Money.zero,
     this.onActions,
+    this.held = Money.zero,
+    this.fullyHeld = false,
+    this.promisedOn,
     super.key,
   });
 
@@ -30,10 +35,20 @@ class InterestPeriodCard extends StatelessWidget {
   /// Owner only, overdue periods: opens the action sheet.
   final VoidCallback? onActions;
 
+  /// The part of the period an open promise covers (zero when none).
+  final Money held;
+
+  /// Whether the promise covers all of its unpaid money: the period then
+  /// shows Promised (amber) instead of Overdue.
+  final bool fullyHeld;
+
+  /// The covering promise's date (with [held]).
+  final CivilDate? promisedOn;
+
   @override
   Widget build(BuildContext context) {
     final content = _content();
-    if (period.status != InterestPeriodStatus.overdue) {
+    if (period.status != InterestPeriodStatus.overdue || fullyHeld) {
       return AppCard(child: content);
     }
     return DecoratedBox(
@@ -84,6 +99,7 @@ class InterestPeriodCard extends StatelessWidget {
             '${principalPaid.isPositive ? ' + ${formatInr(principalPaid)} principal' : ''}',
       if (p.status == InterestPeriodStatus.overdue && paidAny)
         '${formatInr(p.unpaidInterest + p.unpaidPrincipalPart)} unpaid',
+      if (held.isPositive && !fullyHeld) 'Promised ${formatInr(held)} of it',
       if (p.interestWaived.isPositive)
         '${formatInr(p.interestWaived)} interest waived',
       if (p.interestCapitalised.isPositive)
@@ -113,10 +129,17 @@ class InterestPeriodCard extends StatelessWidget {
             ),
             const SizedBox(width: AppSpacing.sm),
             Flexible(
-              child: InterestStatusPill(
-                key: ValueKey<String>('period_status_$seq'),
-                status: p.status,
-              ),
+              child: fullyHeld
+                  ? StatusPill(
+                      key: ValueKey<String>('period_promised_$seq'),
+                      label: promisedLabel(promisedOn),
+                      kind: StatusKind.upcoming,
+                      icon: Icons.handshake_outlined,
+                    )
+                  : InterestStatusPill(
+                      key: ValueKey<String>('period_status_$seq'),
+                      status: p.status,
+                    ),
             ),
           ],
         ),

@@ -4,8 +4,10 @@ import '../models/contract.dart';
 import '../models/enums.dart';
 import '../models/installment.dart';
 import '../models/ledger_transaction.dart';
+import '../models/promise.dart';
 import 'contract_projection.dart';
 import 'interest_projection.dart';
+import 'promise_overlay.dart';
 
 /// Window of the collections chart.
 enum ChartPeriod { weeks8, months6, months12 }
@@ -50,7 +52,19 @@ final class DueRowItem {
     this.sourceLabel,
     this.contractStatus = ContractStatus.active,
     this.isInterest = false,
+    this.held = Money.zero,
+    this.promisedOn,
   });
+
+  /// The part of [remaining] an open promise covers (shown as Promised,
+  /// not overdue); zero when no promise covers the row.
+  final Money held;
+
+  /// The covering promise's date when [held] is positive.
+  final CivilDate? promisedOn;
+
+  /// Whether an open promise covers all of the row's unpaid money.
+  bool get isFullyHeld => held.isPositive && held >= remaining;
 
   /// A period of an interest-per-period loan (no installment doc: it is
   /// labelled "Interest · period n" and is never rescheduled).
@@ -220,7 +234,19 @@ final class CalendarDay {
     this.settledCount = 0,
     this.pending = Money.zero,
     this.pendingCount = 0,
+    this.promised = Money.zero,
+    this.promisedCount = 0,
   });
+
+  /// Σ part of this day's overdue rows an open promise covers (not in
+  /// [overdue]); count of those rows. A row only partly covered counts in
+  /// both [overdueCount] and [promisedCount].
+  final Money promised;
+  final int promisedCount;
+
+  /// A promised-only day (its overdue is fully held) shows the Promised
+  /// marker instead of the overdue dot.
+  bool get hasPromisedDot => promisedCount > 0;
 
   final CivilDate date;
 
@@ -260,27 +286,34 @@ final class CalendarTotals {
     required this.settled,
     required this.pending,
     required this.overdue,
+    this.promised = Money.zero,
   });
 
   factory CalendarTotals.of(Iterable<CalendarDay> days) {
     var settled = 0;
     var pending = 0;
     var overdue = 0;
+    var promised = 0;
     for (final d in days) {
       settled += d.settled.paise;
       pending += d.pending.paise;
       overdue += d.overdue.paise;
+      promised += d.promised.paise;
     }
     return CalendarTotals(
       settled: Money(settled),
       pending: Money(pending),
       overdue: Money(overdue),
+      promised: Money(promised),
     );
   }
 
   final Money settled;
   final Money pending;
   final Money overdue;
+
+  /// Overdue money an open promise covers (not in [overdue]).
+  final Money promised;
 }
 
 /// One overdue row in the overdue tracker.
@@ -323,6 +356,67 @@ OverdueSeverity severityFor(int daysOverdue) =>
     daysOverdue > criticalOverdueDays
     ? OverdueSeverity.critical
     : OverdueSeverity.recent;
+
+/// An active loan whose open promise covers some of its overdue or
+/// due-today money (B-4): the overdue tracker's Promised group, the
+/// promise reminder and the nudge once the date has passed.
+final class PromisedLoan {
+  const PromisedLoan({
+    required this.contractId,
+    required this.borrowerId,
+    required this.borrowerName,
+    required this.borrowerPhoneE164,
+    required this.loanNo,
+    required this.frequency,
+    required this.isInterest,
+    required this.promise,
+    required this.promisedOn,
+    required this.held,
+    required this.heldOverdue,
+    required this.toCollect,
+    required this.heldOverdueRows,
+    required this.daysOverdue,
+    required this.oldestDueDate,
+  });
+
+  final String contractId;
+  final String borrowerId;
+  final String borrowerName;
+  final String borrowerPhoneE164;
+  final int loanNo;
+  final Frequency frequency;
+  final bool isInterest;
+
+  /// The open promise doc.
+  final Promise promise;
+
+  /// The promised date (the reminder fires on it).
+  final CivilDate promisedOn;
+
+  /// Money shown as Promised (overdue first, then due today).
+  final Money held;
+
+  /// The part of [held] taken out of the overdue amount.
+  final Money heldOverdue;
+
+  /// What is still to collect for the promise to be kept: promised amount
+  /// − cash already collected in its window.
+  final Money toCollect;
+
+  /// Overdue rows the promise covers in full (they are not in
+  /// `overdueList`; a partly covered row is, with its uncovered part).
+  final int heldOverdueRows;
+
+  /// Highest days overdue among those rows (0 when it covers only money
+  /// due today). Days still count from the original due dates (B-5).
+  final int daysOverdue;
+
+  /// The oldest due date the promise covers.
+  final CivilDate oldestDueDate;
+
+  PromiseReason? get reasonCode => promise.reasonCode;
+  String? get reasonText => promise.reasonText;
+}
 
 /// A contract whose paid pool exceeds its sanctioned amount (a duplicate
 /// offline collection, or a payment that landed after a rollover).
@@ -369,7 +463,10 @@ final class PortfolioMetrics {
     required this.principalRecoveredThisMonth,
     required this.interestLoanCount,
     required List<DueRowItem> historyRows,
+    required this.promisedLoans,
+    Map<String, PromiseView> views = const <String, PromiseView>{},
   }) : _projections = projections,
+       _views = views,
        _transactions = transactions,
        _typeById = typeById,
        _historyRows = historyRows;
@@ -378,6 +475,10 @@ final class PortfolioMetrics {
   final List<ContractProjection> _projections;
   final List<LedgerTransaction> _transactions;
   final Map<String, TxType> _typeById;
+
+  /// Promise overlays of the active contracts, by contract id (empty: no
+  /// promises; every figure is the projection's).
+  final Map<String, PromiseView> _views;
 
   /// Settled rows of history contracts inside the loaded window.
   final List<DueRowItem> _historyRows;
@@ -399,15 +500,30 @@ final class PortfolioMetrics {
   /// waiver. Not cash; not displayed yet.
   final Money totalWaived;
 
-  /// Σ shortfall S of active contracts.
+  /// Σ shortfall S of active contracts, less what open promises hold
+  /// (`PromiseView.effectiveOverdue`); see [promisedAmount].
   final Money totalOverdue;
   final int overdueInstallmentCount;
   final int maxDaysOverdue;
   final TodayDue todayDue;
   final ReceivableBreakdown receivableBreakdown;
 
-  /// Sorted by daysOverdue desc, then loanNo, then seq.
+  /// Sorted by daysOverdue desc, then loanNo, then seq. Rows an open
+  /// promise covers carry only their uncovered part; fully covered rows
+  /// are in [promisedLoans] instead.
   final List<OverdueItem> overdueList;
+
+  /// Active loans with an open promise that holds money, by promised date
+  /// (then loanNo). Not counted in [totalOverdue].
+  final List<PromisedLoan> promisedLoans;
+
+  /// Σ held of [promisedLoans]: money shown as Promised instead of
+  /// overdue or due today.
+  Money get promisedAmount =>
+      Money.sum(promisedLoans.map((PromisedLoan l) => l.held));
+
+  /// Loans in [promisedLoans].
+  int get promisedCount => promisedLoans.length;
 
   /// Contracts holding excess (largest first): active projections with
   /// excess and history contracts whose cached paid pool exceeds the
@@ -458,7 +574,7 @@ final class PortfolioMetrics {
       for (final row in p.rows) {
         if (row.isRescheduledAway) continue;
         if (row.dueDate.isBefore(from) || row.dueDate.isAfter(to)) continue;
-        out.add(_item(p, row));
+        out.add(_item(p, row, _views[p.contract.id]));
       }
     }
     for (final h in _historyRows) {
@@ -567,6 +683,8 @@ final class PortfolioMetrics {
     final settledCount = List<int>.filled(days, 0);
     final pending = List<int>.filled(days, 0);
     final pendingCount = List<int>.filled(days, 0);
+    final promised = List<int>.filled(days, 0);
+    final promisedCount = List<int>.filled(days, 0);
 
     for (final p in _projections) {
       for (final row in p.rows) {
@@ -581,8 +699,17 @@ final class PortfolioMetrics {
         if (!row.isOpen) {
           settledCount[i]++;
         } else if (row.status == RowStatus.overdue) {
-          overdue[i] += row.remaining.paise;
-          overdueCount[i]++;
+          final view = _views[p.contract.id];
+          final held = view == null ? Money.zero : view.heldOn(row);
+          final uncovered = row.remaining - held;
+          if (uncovered.isPositive) {
+            overdue[i] += uncovered.paise;
+            overdueCount[i]++;
+          }
+          if (held.isPositive) {
+            promised[i] += held.paise;
+            promisedCount[i]++;
+          }
         } else {
           if (!row.isExtension) pending[i] += row.remaining.paise;
           pendingCount[i]++;
@@ -621,14 +748,17 @@ final class PortfolioMetrics {
         settledCount: settledCount[i],
         pending: Money(pending[i]),
         pendingCount: pendingCount[i],
+        promised: Money(promised[i]),
+        promisedCount: promisedCount[i],
       ),
       growable: false,
     );
   }
 }
 
-DueRowItem _item(ContractProjection p, ProjectedRow row) {
+DueRowItem _item(ContractProjection p, ProjectedRow row, [PromiseView? view]) {
   final c = p.contract;
+  final held = view == null ? Money.zero : view.heldOn(row);
   return DueRowItem(
     contractId: c.id,
     borrowerId: c.borrowerId,
@@ -646,6 +776,8 @@ DueRowItem _item(ContractProjection p, ProjectedRow row) {
     cyclesTotal: p.cyclesTotal,
     sourceLabel: row.sourceLabel,
     isInterest: c.isInterest,
+    held: held,
+    promisedOn: held.isPositive ? view!.open!.promisedOn : null,
   );
 }
 
@@ -730,6 +862,7 @@ PortfolioMetrics computePortfolio({
   required Map<String, Contract> contractsById,
   Iterable<Contract> historyContracts = const <Contract>[],
   Iterable<Installment> historyInstallments = const <Installment>[],
+  Map<String, PromiseView>? promiseViews,
 }) {
   final active = projections
       .where((ContractProjection p) => p.contract.isActive)
@@ -782,13 +915,21 @@ PortfolioMetrics computePortfolio({
   final todayItems = <TodayDueItem>[];
   final overdueItems = <OverdueItem>[];
   final excess = <ExcessItem>[];
+  final promised = <PromisedLoan>[];
+  final views = <String, PromiseView>{};
 
   for (final p in active) {
     final contract = contractsById[p.contract.id] ?? p.contract;
     receivable += p.outstanding.paise;
-    overdue += p.overdueAmount.paise;
-    overdueCount += p.overdueCount;
-    if (p.maxDaysOverdue > maxDays) maxDays = p.maxDaysOverdue;
+    final view = promiseViews?[p.contract.id];
+    if (view != null) views[p.contract.id] = view;
+    // The view only when its promise holds money (else the raw figures).
+    final hold = view != null && view.isHolding ? view : null;
+    overdue += (hold?.effectiveOverdue ?? p.overdueAmount).paise;
+    overdueCount += effectiveOverdueCount(p, view);
+    final days = effectiveMaxDaysOverdue(p, view);
+    if (days > maxDays) maxDays = days;
+    if (hold != null) promised.add(_promisedLoan(p, contract, hold));
     if (p.hasExcess) {
       excess.add(
         ExcessItem(
@@ -805,9 +946,11 @@ PortfolioMetrics computePortfolio({
       if (row.isRescheduledAway) continue;
       if (row.dueDate == today) {
         todayAmount += row.due.paise;
-        todayItems.add(_item(p, row));
+        todayItems.add(_item(p, row, view));
       }
       if (row.status == RowStatus.overdue) {
+        final amount = hold?.uncoveredOn(row) ?? row.remaining;
+        if (hold != null && !amount.isPositive) continue;
         overdueItems.add(
           OverdueItem(
             contractId: contract.id,
@@ -818,7 +961,7 @@ PortfolioMetrics computePortfolio({
             frequency: contract.frequency,
             seq: row.seq,
             dueDate: row.dueDate,
-            amount: row.remaining,
+            amount: amount,
             daysOverdue: row.daysOverdue,
             isInterest: contract.isInterest,
           ),
@@ -868,6 +1011,12 @@ PortfolioMetrics computePortfolio({
     return byContract != 0 ? byContract : a.seq.compareTo(b.seq);
   });
   todayItems.sort(_compareRowIds);
+  promised.sort((PromisedLoan a, PromisedLoan b) {
+    final byDate = a.promisedOn.compareTo(b.promisedOn);
+    if (byDate != 0) return byDate;
+    final byLoan = a.loanNo.compareTo(b.loanNo);
+    return byLoan != 0 ? byLoan : a.contractId.compareTo(b.contractId);
+  });
   excess.sort((ExcessItem a, ExcessItem b) {
     final byAmount = b.excess.compareTo(a.excess);
     if (byAmount != 0) return byAmount;
@@ -933,6 +1082,49 @@ PortfolioMetrics computePortfolio({
     principalRecoveredThisMonth: Money(principalMonth),
     interestLoanCount: interestById.length,
     historyRows: _historyItems(history, historyInstallments),
+    promisedLoans: List<PromisedLoan>.unmodifiable(promised),
+    views: Map<String, PromiseView>.unmodifiable(views),
+  );
+}
+
+/// The Promised-group entry of [p], whose open promise holds money.
+PromisedLoan _promisedLoan(
+  ContractProjection p,
+  Contract contract,
+  PromiseView view,
+) {
+  final open = view.open!;
+  var rows = 0;
+  var days = 0;
+  // Held rows are overdue or due today, so never after today.
+  var oldest = p.today;
+  for (final row in p.rows) {
+    if (!view.heldOn(row).isPositive) continue;
+    if (row.dueDate.isBefore(oldest)) oldest = row.dueDate;
+    if (row.status != RowStatus.overdue) continue;
+    if (row.daysOverdue > days) days = row.daysOverdue;
+    if (!view.uncoveredOn(row).isPositive) rows++;
+  }
+  return PromisedLoan(
+    contractId: contract.id,
+    borrowerId: contract.borrowerId,
+    borrowerName: contract.borrowerName,
+    borrowerPhoneE164: contract.borrowerPhoneE164,
+    loanNo: contract.loanNo,
+    frequency: contract.frequency,
+    isInterest: contract.isInterest,
+    promise: open,
+    promisedOn: open.promisedOn ?? open.recordedOnDate,
+    held: view.held,
+    heldOverdue: view.heldOverdue,
+    toCollect: Money.max(
+      (open.amount ?? Money.zero) -
+          (view.collectedAgainst[open.id] ?? Money.zero),
+      Money.zero,
+    ),
+    heldOverdueRows: rows,
+    daysOverdue: days,
+    oldestDueDate: oldest,
   );
 }
 

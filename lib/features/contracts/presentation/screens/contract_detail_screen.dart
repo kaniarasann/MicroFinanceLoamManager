@@ -28,7 +28,10 @@ import '../../../payments/presentation/widgets/cancel_onboarded_dialog.dart';
 import '../../../payments/presentation/widgets/payment_ledger_list.dart';
 import '../../../payments/presentation/widgets/reverse_opening_dialog.dart';
 import '../../../payments/presentation/widgets/reverse_payment_dialog.dart';
+import '../../../promises/application/promise_providers.dart';
+import '../../../promises/presentation/widgets/contract_promise_section.dart';
 import '../../../rollover/presentation/widgets/rollover_link_banner.dart';
+import '../../../timeline/presentation/widgets/loan_timeline_view.dart';
 import '../../application/contract_providers.dart';
 import '../../application/interest_labels.dart';
 import '../../application/loan_label.dart';
@@ -62,8 +65,69 @@ class ContractDetailScreen extends ConsumerStatefulWidget {
 class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
   TimelineFilter _filter = TimelineFilter.all;
 
+  /// Expanded windows: the loan timeline replaces the right pane.
+  bool _timelineOpen = false;
+
   void _pay() =>
       unawaited(context.push<void>(AppRoutes.recordPayment(widget.contractId)));
+
+  /// C-4: a full-screen route on compact / medium windows, the right pane
+  /// (toggled) on expanded ones.
+  void _toggleTimeline() {
+    if (WindowSize.of(context).isExpanded) {
+      setState(() => _timelineOpen = !_timelineOpen);
+      return;
+    }
+    unawaited(
+      context.push<void>(AppRoutes.contractTimeline(widget.contractId)),
+    );
+  }
+
+  /// The loan timeline in the expanded right pane, with a close button.
+  Widget _timelinePane(double margin) => Column(
+    key: const ValueKey<String>('timeline_pane'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: <Widget>[
+      Padding(
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.sm,
+          margin - AppSpacing.sm,
+          0,
+        ),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: const Text(
+                  'Loan timeline',
+                  style: AppTextStyles.headlineSm,
+                ),
+              ),
+            ),
+            IconButton(
+              key: const ValueKey<String>('close_timeline'),
+              tooltip: 'Close timeline',
+              icon: const Icon(Icons.close),
+              onPressed: () => setState(() => _timelineOpen = false),
+            ),
+          ],
+        ),
+      ),
+      Expanded(
+        child: LoanTimelineView(
+          contractId: widget.contractId,
+          padding: EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.sm,
+            margin,
+            AppSpacing.lg,
+          ),
+        ),
+      ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -135,6 +199,14 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
               : 'Loan schedule',
         ),
         actions: <Widget>[
+          if (view != null)
+            IconButton(
+              key: const ValueKey<String>('open_timeline'),
+              tooltip: _timelineOpen ? 'Close timeline' : 'Timeline',
+              isSelected: _timelineOpen,
+              icon: const Icon(Icons.timeline),
+              onPressed: _toggleTimeline,
+            ),
           if (canReverseOpening || canCancel || canCancelLoan || canChangeRate)
             PopupMenuButton<String>(
               key: const ValueKey<String>('contract_menu'),
@@ -197,12 +269,15 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
     final isOwner = ref.watch(currentRoleProvider) == Role.owner;
     // A cancelled loan collects nothing: no overdue / excess banners, no
     // auto-extension note or rows (attempt 6).
+    final promise = ref.watch(contractPromiseViewProvider(view.contract.id));
     final cancelled = view.contract.status == ContractStatus.cancelled;
     final summary = <Widget>[
       ContractHeaderCard(projection: view.projection),
       ..._links(view.contract),
       ..._onboardingSync(view, isOwner: isOwner),
-      if (!cancelled) ..._banners(view.projection),
+      if (!cancelled) ..._banners(view.projection, promise),
+      // Task 8 hook: the promise card and its actions grow in here.
+      ContractPromiseSection(view: view, promise: promise),
       if (cancelled) ...<Widget>[
         const SizedBox(height: AppSpacing.md),
         LedgerBanner(
@@ -241,6 +316,8 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
         row: r,
         view: view,
         isLast: identical(r, last),
+        held: promise?.heldOn(r) ?? Money.zero,
+        promisedOn: promise?.open?.promisedOn,
         onCollect: view.contract.isActive ? _pay : null,
         onReschedule: view.contract.isActive && r.installmentId != null
             ? () => unawaited(showRescheduleSheet(context, view: view, row: r))
@@ -324,21 +401,23 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
               ),
               Expanded(
                 flex: 3,
-                child: ListView(
-                  key: const ValueKey<String>('contract_timeline_pane'),
-                  padding: EdgeInsets.fromLTRB(
-                    AppSpacing.md,
-                    AppSpacing.md,
-                    margin,
-                    AppSpacing.lg,
-                  ),
-                  children: <Widget>[
-                    chips,
-                    const SizedBox(height: AppSpacing.md),
-                    if (rows.isEmpty) empty,
-                    for (final r in rows) rowCard(r),
-                  ],
-                ),
+                child: _timelineOpen
+                    ? _timelinePane(margin)
+                    : ListView(
+                        key: const ValueKey<String>('contract_timeline_pane'),
+                        padding: EdgeInsets.fromLTRB(
+                          AppSpacing.md,
+                          AppSpacing.md,
+                          margin,
+                          AppSpacing.lg,
+                        ),
+                        children: <Widget>[
+                          chips,
+                          const SizedBox(height: AppSpacing.md),
+                          if (rows.isEmpty) empty,
+                          for (final r in rows) rowCard(r),
+                        ],
+                      ),
               ),
             ],
           ),
@@ -508,19 +587,30 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
     ];
   }
 
-  List<Widget> _banners(ContractProjection p) => <Widget>[
-    if (p.hasOverdue) ...<Widget>[
-      const SizedBox(height: AppSpacing.md),
-      LedgerBanner(
-        key: const ValueKey<String>('overdue_banner'),
-        text:
-            '${p.overdueCount} overdue '
-            '${p.overdueCount == 1 ? 'installment' : 'installments'} · '
-            '${formatInr(p.overdueAmount)} · ${p.maxDaysOverdue}d late',
-        kind: StatusKind.overdue,
-        icon: Icons.warning_amber_rounded,
-      ),
-    ],
+  /// The overdue banner shows what is still overdue after an open
+  /// promise's hold (B-4); without one, the projection's figures.
+  List<Widget> _banners(ContractProjection p, PromiseView? promise) {
+    final n = effectiveOverdueCount(p, promise);
+    final amount = promise?.effectiveOverdue ?? p.overdueAmount;
+    final days = effectiveMaxDaysOverdue(p, promise);
+    return <Widget>[
+      if (amount.isPositive) ...<Widget>[
+        const SizedBox(height: AppSpacing.md),
+        LedgerBanner(
+          key: const ValueKey<String>('overdue_banner'),
+          text:
+              '$n overdue '
+              '${n == 1 ? 'installment' : 'installments'} · '
+              '${formatInr(amount)} · ${days}d late',
+          kind: StatusKind.overdue,
+          icon: Icons.warning_amber_rounded,
+        ),
+      ],
+      ..._excessBanner(p),
+    ];
+  }
+
+  List<Widget> _excessBanner(ContractProjection p) => <Widget>[
     if (p.hasExcess) ...<Widget>[
       const SizedBox(height: AppSpacing.md),
       LedgerBanner(
@@ -566,9 +656,16 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
         ? 'Outstanding ${formatInr(p.outstanding)}'
         : 'Next due ${formatInr(next.remaining)} · '
               '${formatCivilDateDayMonth(next.dueDate)}';
+    // The amount to collect stays the raw one (payments ignore promises);
+    // only the overdue colour follows the hold.
+    final overdue =
+        ref
+            .watch(contractPromiseViewProvider(view.contract.id))
+            ?.hasEffectiveOverdue ??
+        p.hasOverdue;
     return _footerBar(
       label: label,
-      color: immediate.isPositive && p.hasOverdue
+      color: immediate.isPositive && overdue
           ? AppColors.overdue
           : AppColors.textPrimary,
     );
@@ -627,6 +724,10 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
         (c.status == ContractStatus.active ||
             c.status == ContractStatus.closed);
     final next = ip.nextDue;
+    final promise = ref.watch(contractPromiseViewProvider(c.id));
+    // The overlay only when its promise holds money (else the raw figures).
+    final hold = promise != null && promise.isHolding ? promise : null;
+    final rowByPeriod = <int, ProjectedRow>{for (final r in p.rows) r.seq: r};
     final summary = <Widget>[
       Column(
         key: const ValueKey<String>('interest_header'),
@@ -657,15 +758,19 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
           icon: Icons.block,
         ),
       ] else ...<Widget>[
-        if (ip.hasOverdue) ...<Widget>[
+        if (hold?.hasEffectiveOverdue ?? ip.hasOverdue) ...<Widget>[
           const SizedBox(height: AppSpacing.md),
           LedgerBanner(
             key: const ValueKey<String>('overdue_banner'),
-            text: interestOverdueLabel(ip),
+            text: hold == null
+                ? interestOverdueLabel(ip)
+                : _heldInterestOverdueLabel(p, hold),
             kind: StatusKind.overdue,
             icon: Icons.warning_amber_rounded,
           ),
         ],
+        // Task 8 hook: the promise card and its actions grow in here.
+        ContractPromiseSection(view: view, promise: promise),
         if (p.hasExcess) ...<Widget>[
           const SizedBox(height: AppSpacing.md),
           LedgerBanner(
@@ -770,6 +875,9 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
             key: ValueKey<String>('period_${period.seq}'),
             period: period,
             principalPaid: principalPaid[period.seq] ?? Money.zero,
+            held: _heldOn(hold, rowByPeriod[period.seq]),
+            fullyHeld: _fullyHeldOn(hold, rowByPeriod[period.seq]),
+            promisedOn: hold?.open?.promisedOn,
             onActions:
                 isOwner &&
                     active &&
@@ -812,16 +920,18 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
               ),
               Expanded(
                 flex: 3,
-                child: ListView(
-                  key: const ValueKey<String>('contract_timeline_pane'),
-                  padding: EdgeInsets.fromLTRB(
-                    AppSpacing.md,
-                    AppSpacing.md,
-                    margin,
-                    AppSpacing.lg,
-                  ),
-                  children: periods,
-                ),
+                child: _timelineOpen
+                    ? _timelinePane(margin)
+                    : ListView(
+                        key: const ValueKey<String>('contract_timeline_pane'),
+                        padding: EdgeInsets.fromLTRB(
+                          AppSpacing.md,
+                          AppSpacing.md,
+                          margin,
+                          AppSpacing.lg,
+                        ),
+                        children: periods,
+                      ),
               ),
             ],
           ),
@@ -850,16 +960,45 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
   Widget? _interestFooter(ContractView view, InterestProjection ip) {
     if (!view.contract.isActive || ip.isClosed) return null;
     final next = ip.nextDue;
-    final overdue = ip.overdueInterest + ip.overduePrincipalParts;
-    final label = ip.hasOverdue
-        ? 'Overdue ${formatInr(overdue)} · ${ip.maxDaysOverdue}d late'
+    final promise = ref.watch(contractPromiseViewProvider(view.contract.id));
+    final hold = promise != null && promise.isHolding ? promise : null;
+    final isOverdue = hold?.hasEffectiveOverdue ?? ip.hasOverdue;
+    final overdue =
+        hold?.effectiveOverdue ?? ip.overdueInterest + ip.overduePrincipalParts;
+    final days = hold == null
+        ? ip.maxDaysOverdue
+        : effectiveMaxDaysOverdue(view.projection, hold);
+    final label = isOverdue
+        ? 'Overdue ${formatInr(overdue)} · ${days}d late'
+        : hold != null
+        ? 'Promised ${formatInr(hold.held)} · '
+              '${formatCivilDateDayMonth(hold.open!.promisedOn ?? hold.open!.recordedOnDate)}'
         : next == null
         ? 'Principal outstanding ${formatInr(ip.principalOutstanding)}'
         : 'Next due ${formatInr(next.amount)} · '
               '${formatCivilDateDayMonth(next.date)}';
     return _footerBar(
       label: label,
-      color: ip.hasOverdue ? AppColors.overdue : AppColors.textPrimary,
+      color: isOverdue
+          ? AppColors.overdue
+          : hold != null
+          ? AppColors.upcoming
+          : AppColors.textPrimary,
     );
   }
 }
+
+/// The interest overdue banner while an open promise holds part of it:
+/// "₹1,200 overdue · 1 period · 12d late" (what is still overdue).
+String _heldInterestOverdueLabel(ContractProjection p, PromiseView hold) {
+  final n = effectiveOverdueCount(p, hold);
+  return '${formatInr(hold.effectiveOverdue)} overdue · '
+      '$n ${n == 1 ? 'period' : 'periods'} · '
+      '${effectiveMaxDaysOverdue(p, hold)}d late';
+}
+
+Money _heldOn(PromiseView? hold, ProjectedRow? row) =>
+    hold == null || row == null ? Money.zero : hold.heldOn(row);
+
+bool _fullyHeldOn(PromiseView? hold, ProjectedRow? row) =>
+    hold != null && row != null && hold.fullyHolds(row);

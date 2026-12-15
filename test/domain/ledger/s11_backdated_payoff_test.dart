@@ -55,9 +55,6 @@ void main() {
   test('payoff on today is unchanged by the fix (no later payments)', () {
     final p = ip();
     final pv = p.previewAllocation(const Money(1 << 40), today);
-    expect(
-      p.payoff(today),
-      pv.interest + pv.principal + pv.deferred,
-    );
+    expect(p.payoff(today), pv.interest + pv.principal + pv.deferred);
   });
 }

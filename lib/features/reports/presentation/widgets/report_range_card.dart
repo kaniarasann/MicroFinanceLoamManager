@@ -10,7 +10,7 @@ import '../../../../domain/reports/report_range.dart';
 import '../../../contracts/presentation/widgets/date_field.dart';
 import '../../application/report_providers.dart';
 
-/// "Date range": This month / Last month / Custom, the From and To dates
+/// "Date range": Today / This month / Last month / Custom, the From and To dates
 /// (IST) and the span in days. Picking a date switches to Custom.
 class ReportRangeCard extends ConsumerWidget {
   const ReportRangeCard({super.key});
@@ -65,6 +65,10 @@ class ReportRangeCard extends ConsumerWidget {
             onChanged: controller.select,
             segments: const <ToggleSegment<ReportRangeKind>>[
               ToggleSegment<ReportRangeKind>(
+                value: ReportRangeKind.today,
+                label: 'Today',
+              ),
+              ToggleSegment<ReportRangeKind>(
                 value: ReportRangeKind.thisMonth,
                 label: 'This month',
               ),
@@ -109,8 +113,10 @@ class ReportRangeCard extends ConsumerWidget {
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
-                  'Dates are in IST, up to ${ReportRange.maxDays} days. '
+                  'Today gives the daily collection report. Dates are in '
+                  'IST, up to ${ReportRange.maxDays} days. '
                   "Ranges older than what's on this phone need internet.",
+                  key: const ValueKey<String>('report_range_hint'),
                   style: AppTextStyles.bodySm.copyWith(
                     color: AppColors.textSecondary,
                   ),

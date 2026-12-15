@@ -29,32 +29,28 @@ void main() {
         [p2.openingPrincipal, p2.interest, p2.paidInterest, p2.paidPrincipal],
         [r(10000), r(200), r(200), Money.zero],
       );
-      expect([p3.openingPrincipal, p3.interest, p3.paidInterest], [
-        r(9800),
-        r(196),
-        r(196),
-      ]);
-      expect([p4.openingPrincipal, p4.interest, p4.paidInterest], [
-        r(9800),
-        r(196),
-        r(196),
-      ]);
+      expect(
+        [p3.openingPrincipal, p3.interest, p3.paidInterest],
+        [r(9800), r(196), r(196)],
+      );
+      expect(
+        [p4.openingPrincipal, p4.interest, p4.paidInterest],
+        [r(9800), r(196), r(196)],
+      );
       final a4 = ip.allocations.firstWhere(
         (InterestAllocation a) => a.txId == 'p4',
       );
-      expect([a4.interest, a4.principal, a4.principalAfter], [
-        r(392),
-        r(108),
-        r(9692),
-      ]);
+      expect(
+        [a4.interest, a4.principal, a4.principalAfter],
+        [r(392), r(108), r(9692)],
+      );
       final a2 = ip.allocations.firstWhere(
         (InterestAllocation a) => a.txId == 'p2',
       );
-      expect([a2.interest, a2.principal, a2.principalAfter], [
-        r(200),
-        r(200),
-        r(9800),
-      ]);
+      expect(
+        [a2.interest, a2.principal, a2.principalAfter],
+        [r(200), r(200), r(9800)],
+      );
       expect(ip.principalOutstanding, r(9692));
       // Next period (4 Jan): 2% of 9,692 = 193.84 -> 194.
       expect(ip.nextDue!.date, day(2027, 1, 4));
@@ -93,23 +89,29 @@ void main() {
       itx('m4', 3000, day(2027, 4, 1)),
     ];
 
-    test('1,500 -> interest only; 6,500 -> 45,000; missed; 3,000 -> 44,700',
-        () {
-      final ip = replay(c, txs, day(2027, 4, 1));
-      InterestAllocation al(String id) =>
-          ip.allocations.firstWhere((InterestAllocation a) => a.txId == id);
-      expect([al('m1').interest, al('m1').principal], [r(1500), Money.zero]);
-      expect([al('m2').interest, al('m2').principal, al('m2').principalAfter],
-          [r(1500), r(5000), r(45000)]);
-      expect(at(ip, day(2027, 3, 1)).interest, r(1350));
-      expect(at(ip, day(2027, 4, 1)).interest, r(1350));
-      expect([al('m4').interest, al('m4').principal, al('m4').principalAfter],
-          [r(2700), r(300), r(44700)]);
-      expect(ip.principalOutstanding, r(44700));
-      // Next: 3% of 44,700 = 1,341 on 1 May.
-      expect(ip.nextDue!.date, day(2027, 5, 1));
-      expect(ip.nextDue!.amount, r(1341));
-    });
+    test(
+      '1,500 -> interest only; 6,500 -> 45,000; missed; 3,000 -> 44,700',
+      () {
+        final ip = replay(c, txs, day(2027, 4, 1));
+        InterestAllocation al(String id) =>
+            ip.allocations.firstWhere((InterestAllocation a) => a.txId == id);
+        expect([al('m1').interest, al('m1').principal], [r(1500), Money.zero]);
+        expect(
+          [al('m2').interest, al('m2').principal, al('m2').principalAfter],
+          [r(1500), r(5000), r(45000)],
+        );
+        expect(at(ip, day(2027, 3, 1)).interest, r(1350));
+        expect(at(ip, day(2027, 4, 1)).interest, r(1350));
+        expect(
+          [al('m4').interest, al('m4').principal, al('m4').principalAfter],
+          [r(2700), r(300), r(44700)],
+        );
+        expect(ip.principalOutstanding, r(44700));
+        // Next: 3% of 44,700 = 1,341 on 1 May.
+        expect(ip.nextDue!.date, day(2027, 5, 1));
+        expect(ip.nextDue!.amount, r(1341));
+      },
+    );
 
     test('on 15 Mar the missed period is overdue by 14 days', () {
       final ip = replay(c, txs.take(2).toList(), day(2027, 3, 15));
@@ -131,11 +133,9 @@ void main() {
     });
 
     test('engine: pay ₹375 then period 2 is 2% of 9,825 = ₹197', () {
-      final ip = replay(
-        interestLoan(),
-        [itx('a', 375, day(2026, 12, 7))],
-        day(2026, 12, 14),
-      );
+      final ip = replay(interestLoan(), [
+        itx('a', 375, day(2026, 12, 7)),
+      ], day(2026, 12, 14));
       expect(at(ip, day(2026, 12, 14)).openingPrincipal, r(9825));
       expect(at(ip, day(2026, 12, 14)).interest, r(197));
     });
@@ -202,11 +202,10 @@ void main() {
         (InterestAllocation a) => a.txId == 'p4',
       );
       // 196 current + 304 principal -> 9,496.
-      expect([a4.interest, a4.principal, a4.principalAfter], [
-        r(196),
-        r(304),
-        r(9496),
-      ]);
+      expect(
+        [a4.interest, a4.principal, a4.principalAfter],
+        [r(196), r(304), r(9496)],
+      );
       expect(ip.interestWaived, r(196));
       expect(ip.overdueInterest, Money.zero);
     });
@@ -227,8 +226,10 @@ void main() {
         day(2027, 1, 4),
         [cap],
       );
-      expect(at(ip, day(2026, 12, 21)).status,
-          InterestPeriodStatus.capitalised);
+      expect(
+        at(ip, day(2026, 12, 21)).status,
+        InterestPeriodStatus.capitalised,
+      );
       expect(at(ip, day(2026, 12, 21)).unpaidInterest, Money.zero);
       expect(at(ip, day(2026, 12, 28)).openingPrincipal, r(9996));
       expect(at(ip, day(2026, 12, 28)).interest, r(200)); // 199.92 -> 200
@@ -240,8 +241,7 @@ void main() {
       expect(ip.interestCapitalised, r(196));
     });
 
-    test('defer: not overdue, collected only once principal is 0 / payoff',
-        () {
+    test('defer: not overdue, collected only once principal is 0 / payoff', () {
       final df = iev(
         'e-d',
         ContractEventType.interestDefer,
@@ -256,20 +256,17 @@ void main() {
       final a4 = ip.allocations.firstWhere(
         (InterestAllocation a) => a.txId == 'p4',
       );
-      expect([a4.interest, a4.principal, a4.deferred], [
-        r(196),
-        r(304),
-        Money.zero,
-      ]);
+      expect(
+        [a4.interest, a4.principal, a4.deferred],
+        [r(196), r(304), Money.zero],
+      );
       // Payoff = 9,496 + 196 deferred.
       expect(ip.payoff(today), r(9692));
       final pv = ip.previewAllocation(r(9692), today);
-      expect([pv.interest, pv.principal, pv.deferred, pv.principalAfter], [
-        Money.zero,
-        r(9496),
-        r(196),
-        Money.zero,
-      ]);
+      expect(
+        [pv.interest, pv.principal, pv.deferred, pv.principalAfter],
+        [Money.zero, r(9496), r(196), Money.zero],
+      );
       expect(pv.closesLoan, isTrue);
       // Paying only the principal leaves the deferred open.
       final pv2 = ip.previewAllocation(r(9496), today);
@@ -305,23 +302,23 @@ void main() {
         day(2026, 12, 21),
         at: noonIst(day(2026, 12, 29)),
       );
-      final ip = replay(
-        interestLoan(),
-        [...referencePayments(), late],
-        day(2026, 12, 29),
-      );
-      expect(
-        ip.allocations.map((InterestAllocation a) => a.txId).toList(),
-        ['p1', 'p2', 'late', 'p4'],
-      );
+      final ip = replay(interestLoan(), [
+        ...referencePayments(),
+        late,
+      ], day(2026, 12, 29));
+      expect(ip.allocations.map((InterestAllocation a) => a.txId).toList(), [
+        'p1',
+        'p2',
+        'late',
+        'p4',
+      ]);
       final a4 = ip.allocations.firstWhere(
         (InterestAllocation a) => a.txId == 'p4',
       );
-      expect([a4.interest, a4.principal, a4.principalAfter], [
-        r(196),
-        r(304),
-        r(9496),
-      ]);
+      expect(
+        [a4.interest, a4.principal, a4.principalAfter],
+        [r(196), r(304), r(9496)],
+      );
       expect(at(ip, day(2026, 12, 21)).status, InterestPeriodStatus.paid);
     });
 
@@ -333,11 +330,10 @@ void main() {
         type: TxType.reversal,
         reverses: 'p2',
       );
-      final ip = replay(
-        interestLoan(),
-        [...referencePayments(withLast: false), rv],
-        day(2026, 12, 28),
-      );
+      final ip = replay(interestLoan(), [
+        ...referencePayments(withLast: false),
+        rv,
+      ], day(2026, 12, 28));
       expect(at(ip, day(2026, 12, 21)).openingPrincipal, r(10000));
       expect(at(ip, day(2026, 12, 21)).interest, r(200));
       expect(ip.overdueInterest, r(400)); // 14 Dec + 21 Dec

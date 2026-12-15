@@ -12,6 +12,7 @@ import '../../company/application/company_providers.dart';
 import '../../contracts/application/contract_providers.dart'
     show ledgerActorNameProvider, readActivityActor;
 import '../../contracts/application/ledger_providers.dart';
+import '../../promises/application/promise_providers.dart';
 import '../data/borrower_repository.dart';
 import '../data/contact_launcher.dart';
 
@@ -124,6 +125,8 @@ bool matchesBorrowerFilter(BorrowerListStats stats, BorrowerFilter filter) =>
 AsyncValue<List<BorrowerListItem>> borrowerItems(Ref ref) {
   final list = ref.watch(borrowersProvider);
   final byBorrower = ref.watch(projectionsByBorrowerProvider);
+  // No promises while the views load: the pre-promise standings.
+  final views = ref.watch(activePromiseViewsProvider).value;
   final today = ref.watch(todayProvider);
   return list.whenData(
     (List<Borrower> bs) => <BorrowerListItem>[
@@ -133,6 +136,7 @@ AsyncValue<List<BorrowerListItem>> borrowerItems(Ref ref) {
           borrowerListStats(
             byBorrower[b.id] ?? const <ContractProjection>[],
             today,
+            views: views,
           ),
         ),
     ],
@@ -217,6 +221,7 @@ AsyncValue<BorrowerSummary> borrowerSummary(Ref ref, String borrowerId) {
         ...?historyTx.value,
       ],
       today: today,
+      views: ref.watch(activePromiseViewsProvider).value,
     ),
   );
 }
@@ -246,7 +251,13 @@ class BorrowerActions {
     return cid;
   }
 
+  /// A fresh id for a borrower the add form is about to create.
+  String newBorrowerId() =>
+      _ref.read(borrowerRepositoryProvider).newBorrowerId();
+
+  /// [id]: the form's pre-generated id ([newBorrowerId]); new when null.
   Future<BorrowerCreated> create({
+    String? id,
     required String name,
     required String phone,
     String? locality,
@@ -259,6 +270,7 @@ class BorrowerActions {
         .read(borrowerRepositoryProvider)
         .createBorrower(
           cid: cid,
+          id: id,
           name: name,
           phone: phone,
           locality: locality,

@@ -85,7 +85,9 @@ void main() {
     expect(XmlDocument.parse(styles).findAllElements('numFmt'), hasLength(2));
   });
 
-  test('one sheet per section, plus Summary and Waivers', () {
+  // Sprint 7: Overdue is followed by its Promised sheet (E-3) and the
+  // by-mode chart's figures get their own sheet (G-3).
+  test('one sheet per section, plus Summary, Waivers and chart data', () {
     expect(book.sheets.keys, <String>[
       'Summary',
       'Loans created',
@@ -95,6 +97,8 @@ void main() {
       'Rollovers',
       'Cancelled',
       'Overdue',
+      'Promised',
+      XlsxReportRenderer.modeChartSheet,
     ]);
   });
 

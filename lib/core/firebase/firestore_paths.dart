@@ -40,6 +40,12 @@ abstract final class FirestorePaths {
   static String contractEvent(String cid, String eventId) =>
       '${contractEvents(cid)}/$eventId';
 
+  /// Promises to pay (Sprint 12): append-only, immutable; a withdrawal is
+  /// a second doc. Outcomes are derived by `promise_overlay.dart`.
+  static String promises(String cid) => '${company(cid)}/promises';
+  static String promise(String cid, String promiseId) =>
+      '${promises(cid)}/$promiseId';
+
   /// Append-only audit feed (Sprint 9b): one doc per user action.
   static String activity(String cid) => '${company(cid)}/activity';
   static String activityDoc(String cid, String activityId) =>

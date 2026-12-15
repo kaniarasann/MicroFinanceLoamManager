@@ -1,8 +1,11 @@
 import '../../../core/money/inr_format.dart';
 import '../../../core/money/money.dart';
+import '../../../core/phone/indian_phone.dart';
 import '../../../core/time/civil_date.dart';
+import '../../../domain/models/enums.dart';
 import '../../../domain/reports/report_model.dart';
 import '../../../domain/reports/report_range.dart';
+import '../../contracts/application/loan_label.dart' show frequencyLabel;
 
 /// Text helpers shared by the preview, the PDF and the Excel file, so the
 /// three always word things the same way.
@@ -143,6 +146,56 @@ List<ReportHeadline> reportHeadlines(ReportModel m) {
     ),
   ];
 }
+
+// ------------------------------------------------ Sprint 7 (E-1 to E-4)
+
+/// `+91 98450 12890`, or "—" when the phone is unknown ('').
+String reportPhone(String e164) =>
+    e164.isEmpty ? '—' : IndianPhone.format(e164);
+
+/// "Upfront" / "Interest".
+String loanKindLabel(ContractKind k) => switch (k) {
+  ContractKind.upfront => 'Upfront',
+  ContractKind.interest => 'Interest',
+};
+
+/// "14:32" (IST wall clock).
+String reportTime(DateTime istWallClock) =>
+    '${istWallClock.hour.toString().padLeft(2, '0')}:'
+    '${istWallClock.minute.toString().padLeft(2, '0')}';
+
+/// "10 installments" (upfront), "12 periods" or "Open-ended" (interest).
+String termsPeriodsText(LoanTerms t) {
+  if (t.isOpenEnded) return 'Open-ended';
+  return t.isInterest
+      ? plural(t.periodCount, 'period')
+      : plural(t.periodCount, 'installment');
+}
+
+/// "2.00% per week" (interest) or "Upfront interest ₹5,000".
+String termsRateText(LoanTerms t) {
+  if (t.isInterest) {
+    final bps = t.interestRateBps ?? 0;
+    final per = switch (t.frequency) {
+      Frequency.daily => 'day',
+      Frequency.weekly => 'week',
+      Frequency.monthly => 'month',
+      Frequency.semiMonthly => 'half-month',
+      Frequency.custom => 'period',
+    };
+    return '${bps ~/ 100}.${(bps % 100).toString().padLeft(2, '0')}% per $per';
+  }
+  return 'Upfront interest ${formatInr(t.upfrontInterest ?? Money.zero)}';
+}
+
+/// The loan's terms as lines (E-2): frequency and tenure, rate or upfront
+/// interest, first due date, and the guarantor when one was entered.
+List<String> termsLines(LoanTerms t) => <String>[
+  '${frequencyLabel(t.frequency)} · ${termsPeriodsText(t)}',
+  termsRateText(t),
+  'First due ${formatCivilDate(t.firstDueDate)}',
+  if (t.guarantor != null) 'Guarantor ${t.guarantor}',
+];
 
 /// One interest-loan figure (Sprint 11d): the same label and amount on
 /// screen, in the PDF and in the Excel file.

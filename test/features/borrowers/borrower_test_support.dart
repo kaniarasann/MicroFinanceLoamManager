@@ -108,6 +108,9 @@ final class LedgerSeed {
   final List<Contract> contracts = <Contract>[];
   final List<LedgerTransaction> transactions = <LedgerTransaction>[];
 
+  /// Promise and withdrawal docs (Sprint 4 Task 7).
+  final List<Promise> promises = <Promise>[];
+
   Future<void> writeTo(FakeFirebaseFirestore db, {String cid = kCid}) async {
     final refs = TypedRefs(db);
     for (final b in borrowers) {
@@ -128,6 +131,9 @@ final class LedgerSeed {
     }
     for (final t in transactions) {
       await refs.transaction(cid, t.id).set(t);
+    }
+    for (final p in promises) {
+      await refs.promise(cid, p.id).set(p);
     }
   }
 }

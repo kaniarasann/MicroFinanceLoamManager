@@ -12,6 +12,7 @@ import '../../../../core/theme/app_breakpoints.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/civil_date.dart';
 import '../../../../core/time/today_provider.dart';
+import '../../../../core/widgets/form_gate.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../../../domain/models/models.dart';
 import '../../../attachments/application/attachment_providers.dart'
@@ -51,6 +52,9 @@ class OnboardContractScreen extends ConsumerStatefulWidget {
       _OnboardContractScreenState();
 }
 
+/// FormGate field id of the borrower picker.
+const String _borrowerField = 'borrower';
+
 class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
   late String? _borrowerId = widget.borrowerId;
   final LoanTermsController _terms = LoanTermsController();
@@ -64,8 +68,9 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
   PaymentMode _openingMode = PaymentMode.cash;
   List<PastPaymentInput> _rows = const <PastPaymentInput>[];
   String? _purpose;
-  bool _submitted = false;
-  bool _busy = false;
+
+  /// One error source for the borrower / draft and Save (see [_errors]).
+  final FormGate _gate = FormGate();
   bool _leaving = false;
   String? _error;
 
@@ -228,13 +233,35 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
     );
   }
 
-  Future<void> _submit(OnboardingDraft d, Borrower? borrower) async {
+  /// The single error list: the borrower, then the draft's (terms, past
+  /// payments, opening total). The fields paint from the same draft.
+  List<FieldError> _errors(OnboardingDraft d, Borrower? borrower) =>
+      <FieldError>[
+        if (borrower == null)
+          const FieldError(_borrowerField, 'Choose a borrower.'),
+        ...d.errors,
+      ];
+
+  void _failed(String message) {
+    if (!mounted) return;
     setState(() {
-      _submitted = true;
-      _error = null;
+      _gate.failed();
+      _error = message;
     });
-    if (borrower == null || d.errors.isNotEmpty) return;
-    setState(() => _busy = true);
+  }
+
+  Future<void> _submit(
+    OnboardingDraft d,
+    Borrower? borrower,
+    int nextLoanNo,
+  ) async {
+    final ok = _gate.trySubmit(
+      _errors(d, borrower),
+      freeze: (borrower, nextLoanNo),
+      revealIn: context,
+    );
+    setState(() => _error = null);
+    if (!ok || borrower == null) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     final router = GoRouter.of(context);
     final t = d.terms;
@@ -275,15 +302,14 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
             ),
           ),
         );
-      if (mounted) unawaited(router.pushReplacement(AppRoutes.contract(r.id)));
-    } on AppFailure catch (f) {
-      if (mounted) setState(() => _error = f.userMessage);
-    } on Object {
       if (mounted) {
-        setState(() => _error = const UnknownFailure(null).userMessage);
+        setState(_gate.succeeded);
+        unawaited(router.pushReplacement(AppRoutes.contract(r.id)));
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    } on AppFailure catch (f) {
+      _failed(f.userMessage);
+    } on Object {
+      _failed(const UnknownFailure(null).userMessage);
     }
   }
 
@@ -295,9 +321,14 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
       return const Scaffold(body: SizedBox.shrink());
     }
     final today = ref.watch(todayProvider);
-    final d = _draft(today, ref.watch(nextLoanNoPreviewBaseProvider));
     final id = _borrowerId;
-    final borrower = id == null ? null : ref.watch(borrowerProvider(id)).value;
+    // Frozen while saving: never re-validate against our own pending write.
+    final (borrower, nextLoanNo) = _gate.frozenOr<(Borrower?, int)>((
+      id == null ? null : ref.watch(borrowerProvider(id)).value,
+      ref.watch(nextLoanNoPreviewBaseProvider),
+    ));
+    final d = _draft(today, nextLoanNo);
+    final errors = _errors(d, borrower);
     final window = WindowSize.of(context);
     final margin = window.margin;
 
@@ -309,17 +340,20 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
         ),
       ),
       const SizedBox(height: AppSpacing.md),
-      BorrowerCard(
-        borrower: borrower,
-        loading: id != null && borrower == null,
-        errorText: _submitted && borrower == null ? 'Choose a borrower.' : null,
-        onPicked: (String picked) => setState(() => _borrowerId = picked),
+      KeyedSubtree(
+        key: _gate.anchor(_borrowerField),
+        child: BorrowerCard(
+          borrower: borrower,
+          loading: id != null && borrower == null,
+          errorText: _gate.errorFor(errors, _borrowerField),
+          onPicked: (String picked) => setState(() => _borrowerId = picked),
+        ),
       ),
       ..._step('Step 1', 'Original loan'),
       LoanAmountFields(
         terms: _terms,
         draft: d.terms,
-        showAllErrors: _submitted,
+        showAllErrors: _gate.submitted,
         upfrontHelperText:
             'Enter what was deducted at disbursement. Unknown? Enter ₹0.',
       ),
@@ -344,7 +378,7 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
         terms: _terms,
         draft: d.terms,
         today: today,
-        showAllErrors: _submitted,
+        showAllErrors: _gate.submitted,
         firstDueMin: d.disbursedOn,
         firstDueMax: latestOnboardFirstDue(d.disbursedOn),
         firstDueErrorText: d.errorFor(LedgerFields.firstDueDate),
@@ -354,7 +388,7 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
       PastPaymentsSection(
         draft: d,
         openingController: _opening,
-        showAllErrors: _submitted,
+        showAllErrors: _gate.submitted,
         onModeChanged: (PastPaymentsMode m) => setState(() => _mode = m),
         onOpeningChanged: (Money? m) => setState(() => _openingTotal = m),
         onOpeningModeChanged: (PaymentMode m) =>
@@ -423,7 +457,7 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
       const SizedBox(height: AppSpacing.md),
       PendingAttachmentsField(
         files: _files,
-        enabled: !_busy,
+        enabled: !_gate.saving,
         parentKind: AttachmentParentKind.contract,
         helperText: loanAttachmentsHelper,
         onChanged: (List<PreparedAttachment> f) => setState(() => _files = f),
@@ -498,7 +532,7 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Onboard existing loan')),
       body: SafeArea(top: false, child: body),
-      bottomNavigationBar: _footer(d, borrower),
+      bottomNavigationBar: _footer(d, borrower, nextLoanNo),
     );
   }
 
@@ -519,7 +553,7 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
     ),
   ];
 
-  Widget _footer(OnboardingDraft d, Borrower? borrower) {
+  Widget _footer(OnboardingDraft d, Borrower? borrower, int nextLoanNo) {
     final p = d.preview;
     final summary = p == null
         ? 'Complete the form to see the balance'
@@ -556,7 +590,7 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
                     color: AppColors.overdue,
                   ),
                 ),
-              ] else if (_submitted && d.errors.isNotEmpty) ...<Widget>[
+              ] else if (_gate.submitted && d.errors.isNotEmpty) ...<Widget>[
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   'Fix the highlighted fields to onboard this loan.',
@@ -569,8 +603,10 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
               const SizedBox(height: AppSpacing.sm),
               FilledButton(
                 key: const ValueKey<String>('onboard_submit'),
-                onPressed: _busy ? null : () => unawaited(_submit(d, borrower)),
-                child: _busy
+                onPressed: _gate.saving
+                    ? null
+                    : () => unawaited(_submit(d, borrower, nextLoanNo)),
+                child: _gate.saving
                     ? const SizedBox.square(
                         dimension: AppSizes.iconSm,
                         child: CircularProgressIndicator(

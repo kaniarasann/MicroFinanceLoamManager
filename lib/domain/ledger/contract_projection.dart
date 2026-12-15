@@ -77,6 +77,7 @@ final class ProjectedRow {
     required this.isExtension,
     this.rescheduledFromId,
     this.sources = const <ExtensionSource>[],
+    this.clearedOn,
   });
 
   /// Stored installment id; `null` for an extension row.
@@ -109,6 +110,12 @@ final class ProjectedRow {
   /// Extension rows only: which shortfall rows this row carries
   /// (chronological).
   final List<ExtensionSource> sources;
+
+  /// Interest-loan rows only: the period's settlement date
+  /// ([InterestPeriod.clearedOn]; waived, capitalised or deferred interest
+  /// counts as settled). Always `null` on upfront rows: use
+  /// `rowSettlements` for those.
+  final CivilDate? clearedOn;
 
   /// Unpaid part of this row.
   Money get remaining => due - paid;

@@ -9,6 +9,7 @@ import '../../../../core/money/inr_format.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/civil_date.dart';
 import '../../../../core/widgets/adaptive_sheet.dart';
+import '../../../../core/widgets/form_gate.dart';
 import '../../../../core/widgets/status_pill.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../application/contract_providers.dart';
@@ -45,13 +46,22 @@ class InterestOwnerActionSheet extends ConsumerStatefulWidget {
       _InterestOwnerActionSheetState();
 }
 
+/// FormGate field id of the reason / note.
+const String _noteField = 'note';
+
 class _InterestOwnerActionSheetState
     extends ConsumerState<InterestOwnerActionSheet> {
   final TextEditingController _note = TextEditingController();
   InterestOwnerAction _action = InterestOwnerAction.keep;
-  bool _busy = false;
-  bool _noteTouched = false;
   String? _error;
+
+  /// One error source for the reason and Confirm.
+  final FormGate _gate = FormGate();
+
+  List<FieldError> get _errors => <FieldError>[
+    if (_action == InterestOwnerAction.waive && _note.text.trim().isEmpty)
+      const FieldError(_noteField, 'Enter a reason for the waiver.'),
+  ];
 
   @override
   void dispose() {
@@ -65,10 +75,11 @@ class _InterestOwnerActionSheetState
       navigator.pop(false);
       return;
     }
+    final ok = _gate.trySubmit(_errors, revealIn: context);
     setState(() {
-      _busy = true;
-      _error = null;
+      if (ok) _error = null;
     });
+    if (!ok) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     final actions = ref.read(contractEventActionsProvider);
     final view = widget.view;
@@ -102,16 +113,24 @@ class _InterestOwnerActionSheetState
           ),
         ),
       );
-      if (mounted) navigator.pop(true);
-    } on AppFailure catch (f) {
-      if (mounted) setState(() => _error = f.userMessage);
-    } on Object {
       if (mounted) {
-        setState(() => _error = const UnknownFailure(null).userMessage);
+        setState(_gate.succeeded);
+        navigator.pop(true);
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    } on AppFailure catch (f) {
+      _failed(f.userMessage);
+    } on Object {
+      _failed(const UnknownFailure(null).userMessage);
     }
+  }
+
+  /// The write failed: unfreeze and keep the form, showing [message].
+  void _failed(String message) {
+    if (!mounted) return;
+    setState(() {
+      _gate.failed();
+      _error = message;
+    });
   }
 
   @override
@@ -122,7 +141,8 @@ class _InterestOwnerActionSheetState
     final principal =
         widget.view.interest?.principalOutstanding ?? c.sanctioned;
     final waive = _action == InterestOwnerAction.waive;
-    final reasonMissing = waive && _note.text.trim().isEmpty;
+    final errors = _errors;
+    final busy = _gate.saving;
     return Column(
       key: const ValueKey<String>('owner_action_sheet'),
       mainAxisSize: MainAxisSize.min,
@@ -199,14 +219,12 @@ class _InterestOwnerActionSheetState
           minLines: 2,
           maxLines: 3,
           textCapitalization: TextCapitalization.sentences,
-          onChanged: (String _) => setState(() => _noteTouched = true),
+          onChanged: (String _) => setState(() => _gate.touch(_noteField)),
           decoration: InputDecoration(
             labelText: waive ? 'Reason (required)' : 'Reason or note',
             hintText: 'Why are you taking this action?',
             counterText: '',
-            errorText: _noteTouched && reasonMissing
-                ? 'Enter a reason for the waiver.'
-                : null,
+            errorText: _gate.errorFor(errors, _noteField),
           ),
         ),
         if (_error != null) ...<Widget>[
@@ -220,10 +238,10 @@ class _InterestOwnerActionSheetState
         const SizedBox(height: AppSpacing.md),
         FilledButton(
           key: const ValueKey<String>('owner_action_confirm'),
-          onPressed: _busy || reasonMissing
+          onPressed: !_gate.canSave(errors)
               ? null
               : () => unawaited(_confirm()),
-          child: _busy
+          child: busy
               ? const SizedBox.square(
                   dimension: AppSizes.iconSm,
                   child: CircularProgressIndicator(
@@ -271,7 +289,7 @@ class _InterestOwnerActionSheetState
         color: selected ? AppColors.primarySubtle : AppColors.surface,
         child: InkWell(
           key: ValueKey<String>('owner_action_${value.name}'),
-          onTap: _busy ? null : () => setState(() => _action = value),
+          onTap: _gate.saving ? null : () => setState(() => _action = value),
           child: Container(
             constraints: const BoxConstraints(
               minHeight: AppSizes.minTouchTarget,

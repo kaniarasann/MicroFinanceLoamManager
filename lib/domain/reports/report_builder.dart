@@ -1,12 +1,15 @@
 import '../../core/money/money.dart';
 import '../../core/time/civil_date.dart';
 import '../ledger/interest_projection.dart';
+import '../ledger/overdue_tracker.dart' show promiseReasonText;
+import '../ledger/promise_overlay.dart';
 import '../ledger/tx_order.dart';
 import '../models/attachment.dart';
 import '../models/contract.dart';
 import '../models/contract_event.dart';
 import '../models/enums.dart';
 import '../models/ledger_transaction.dart';
+import '../models/promise.dart';
 import 'report_model.dart';
 import 'report_range.dart';
 
@@ -50,6 +53,21 @@ const String reportPlaceholder = '—';
 ///   drops both). Upfront entries carry no split, so upfront-only reports
 ///   are unchanged ([ReportSummary.hasInterestLoans] false).
 ///
+/// - **Itemised collections (Sprint 7, E-1):** the same payments and
+///   payment reversals as Collected, one [CollectionLineRow] each, sorted
+///   by (`paidOn`, `clientRecordedAt`, id); grouped by `paidOn` their
+///   subtotals equal [DayTotal.net] and their sum equals
+///   [ReportSummary.collected]. Splits are the replay's, as above.
+/// - **Promises (E-4):** promise docs recorded (IST `recordedOnDate`) in the
+///   range, with the outcome and window cash of `promiseOutcomesFor` (the
+///   overlay every promise consumer reads) as of [today] (default: the
+///   range's last day), over the loan's whole transaction history.
+/// - **Phones (E-1..E-3):** from [ReportData.borrowers], else the loan's
+///   own snapshot, else ''. Kept E.164; the renderer formats them.
+/// - **Due by day:** [dueByDay] restricted to the range (chart data only;
+///   no total reads it). [dueReliableFrom] (the dashboard's history window
+///   start) is kept only when the range starts before it.
+///
 /// [ReportSection.summary] is always included. Rows outside [range] and
 /// duplicate ids are ignored.
 ReportModel buildReport({
@@ -59,6 +77,9 @@ ReportModel buildReport({
   required ReportMeta meta,
   Map<String, String> namesByUid = const <String, String>{},
   OverdueSnapshot? overdue,
+  CivilDate? today,
+  Map<CivilDate, Money> dueByDay = const <CivilDate, Money>{},
+  CivilDate? dueReliableFrom,
 }) {
   final txs = <String, LedgerTransaction>{
     for (final t in data.transactions)
@@ -70,6 +91,12 @@ ReportModel buildReport({
     for (final c in data.createdContracts) c.id: c,
     for (final c in data.cancelledContracts) c.id: c,
   };
+  final loansById = <String, Contract>{
+    for (final c in data.interestLoans) c.id: c,
+    ...contractsById,
+  };
+  String phoneOf(String borrowerId, Contract? c) =>
+      data.borrowers[borrowerId]?.phoneE164 ?? c?.borrowerPhoneE164 ?? '';
   final attachmentsByTx = countTransactionAttachments(
     data.transactionAttachments,
   );
@@ -86,6 +113,18 @@ ReportModel buildReport({
   };
   final days = <CivilDate, _DayAcc>{};
   final items = <CollectionItem>[];
+  final lines = <CollectionLineRow>[];
+  void addCash(LedgerTransaction t, {required bool payment}) => _addCash(
+    t,
+    modes,
+    days,
+    items,
+    lines,
+    attachmentsByTx,
+    interest,
+    phoneOf(t.borrowerId, loansById[t.contractId]),
+    payment: payment,
+  );
   final waivers = <WaiverRow>[];
   final disbursements = <DisbursementRow>[];
   final rollovers = <RolloverRow>[];
@@ -94,15 +133,7 @@ ReportModel buildReport({
   for (final t in txs) {
     switch (t.type) {
       case TxType.payment:
-        _addCash(
-          t,
-          modes,
-          days,
-          items,
-          attachmentsByTx,
-          interest,
-          payment: true,
-        );
+        addCash(t, payment: true);
         if (t.isOnboarding) onboardingCash += t.amount.paise;
       case TxType.reversal:
         final original = t.reversesTxId == null
@@ -113,15 +144,7 @@ ReportModel buildReport({
         final isWaiver =
             original == TxType.waiver || (original == null && t.mode == null);
         if (isPayment) {
-          _addCash(
-            t,
-            modes,
-            days,
-            items,
-            attachmentsByTx,
-            interest,
-            payment: false,
-          );
+          addCash(t, payment: false);
           if (t.isOnboarding) onboardingCash -= t.amount.paise;
         } else if (isWaiver) {
           waivers.add(_waiver(t, -t.amount.paise, interest));
@@ -130,6 +153,7 @@ ReportModel buildReport({
         waivers.add(_waiver(t, t.amount.paise, interest));
       case TxType.disbursement:
         if (!cancelledIds.contains(t.contractId)) {
+          final loan = loansById[t.contractId];
           disbursements.add(
             DisbursementRow(
               date: t.paidOn,
@@ -142,6 +166,8 @@ ReportModel buildReport({
                   : ReportLoanKind.standard,
               amount: t.amount,
               recordedBy: t.recordedByName,
+              borrowerPhoneE164: phoneOf(t.borrowerId, loan),
+              terms: loan == null ? null : LoanTerms.of(loan),
             ),
           );
         }
@@ -185,6 +211,8 @@ ReportModel buildReport({
             disbursementByContract[c.id]?.recordedByName ??
             reportPlaceholder,
         cancelled: c.status == ContractStatus.cancelled,
+        borrowerPhoneE164: phoneOf(c.borrowerId, c),
+        terms: LoanTerms.of(c),
       ),
     );
   }
@@ -309,8 +337,111 @@ ReportModel buildReport({
     cancelled: List<CancelledRow>.unmodifiable(cancelled),
     overdue: included.contains(ReportSection.overdue) ? overdue : null,
     interestActions: List<InterestActionRow>.unmodifiable(interest.actions),
+    collectionLines: List<CollectionLineRow>.unmodifiable(
+      lines..sort(_compareLines),
+    ),
+    promises: List<PromiseRow>.unmodifiable(
+      _promiseRows(data, range, today ?? range.to, loansById, phoneOf),
+    ),
+    dueByDay: Map<CivilDate, Money>.unmodifiable(<CivilDate, Money>{
+      for (final e in dueByDay.entries)
+        if (range.contains(e.key)) e.key: e.value,
+    }),
+    dueReliableFrom:
+        dueReliableFrom == null || !range.from.isBefore(dueReliableFrom)
+        ? null
+        : dueReliableFrom,
   );
 }
+
+int _compareLines(CollectionLineRow a, CollectionLineRow b) {
+  final byDate = a.date.compareTo(b.date);
+  if (byDate != 0) return byDate;
+  final byTime = a.dateTime.compareTo(b.dateTime);
+  return byTime != 0 ? byTime : a.txId.compareTo(b.txId);
+}
+
+/// The promises recorded in [range], each with its outcome as of [today].
+List<PromiseRow> _promiseRows(
+  ReportData data,
+  ReportRange range,
+  CivilDate today,
+  Map<String, Contract> loansById,
+  String Function(String borrowerId, Contract? c) phoneOf,
+) {
+  final docs = <String, Promise>{
+    for (final p in data.promises) p.id: p,
+  }.values.toList();
+  final listed = <Promise>[
+    for (final p in docs)
+      if (!p.isWithdrawal && range.contains(p.recordedOnDate)) p,
+  ];
+  if (listed.isEmpty) return const <PromiseRow>[];
+
+  final contractIds = <String>{for (final p in listed) p.contractId};
+  final txsByContract = <String, Map<String, LedgerTransaction>>{};
+  for (final t in <LedgerTransaction>[
+    ...data.promiseTransactions,
+    ...data.interestTransactions,
+    ...data.transactions,
+  ]) {
+    if (!contractIds.contains(t.contractId)) continue;
+    (txsByContract[t.contractId] ??= <String, LedgerTransaction>{})[t.id] = t;
+  }
+  final outcomes = <String, PromiseOutcomes>{
+    for (final id in contractIds)
+      id: promiseOutcomesFor(
+        id,
+        docs,
+        txsByContract[id]?.values.toList() ?? const <LedgerTransaction>[],
+        today,
+      ),
+  };
+
+  listed.sort((Promise a, Promise b) {
+    final byDate = a.recordedOnDate.compareTo(b.recordedOnDate);
+    if (byDate != 0) return byDate;
+    final byTime = a.clientRecordedAt.compareTo(b.clientRecordedAt);
+    return byTime != 0 ? byTime : a.id.compareTo(b.id);
+  });
+  return <PromiseRow>[
+    for (final p in listed)
+      _promiseRow(
+        p,
+        outcomes[p.contractId]!,
+        loansById[p.contractId],
+        txsByContract[p.contractId]?.values.first,
+        data.borrowers[p.borrowerId]?.name,
+        phoneOf(p.borrowerId, loansById[p.contractId]),
+      ),
+  ];
+}
+
+PromiseRow _promiseRow(
+  Promise p,
+  PromiseOutcomes o,
+  Contract? loan,
+  LedgerTransaction? anyTx,
+  String? borrowerName,
+  String phone,
+) => PromiseRow(
+  promiseId: p.id,
+  contractId: p.contractId,
+  recordedOn: p.recordedOnDate,
+  borrowerName:
+      borrowerName ??
+      loan?.borrowerName ??
+      anyTx?.borrowerName ??
+      reportPlaceholder,
+  phoneE164: phone,
+  loanNo: p.loanNo,
+  promisedOn: p.promisedOn ?? p.recordedOnDate,
+  amount: p.amount ?? Money.zero,
+  reason: promiseReasonText(p.reasonCode, p.reasonText),
+  recordedBy: p.recordedByName,
+  outcome: o.outcomes[p.id]!,
+  collected: o.collectedAgainst[p.id]!,
+);
 
 /// Active transaction attachments per `txId` (the Q4 rows). Removed ones
 /// and non-transaction parents are skipped; a duplicate id counts once.
@@ -345,8 +476,10 @@ void _addCash(
   Map<PaymentMode?, _ModeAcc> modes,
   Map<CivilDate, _DayAcc> days,
   List<CollectionItem> items,
+  List<CollectionLineRow> lines,
   Map<String, int> attachmentsByTx,
-  _InterestSplits interest, {
+  _InterestSplits interest,
+  String phoneE164, {
   required bool payment,
 }) {
   final split = interest.splitOf(t);
@@ -379,6 +512,27 @@ void _addCash(
       recordedBy: t.recordedByName,
       onboarding: t.isOnboarding,
       attachmentCount: files,
+      interest: split?.$1,
+      principal: split?.$2,
+    ),
+  );
+  final reference = t.reference?.trim();
+  lines.add(
+    CollectionLineRow(
+      txId: t.id,
+      date: t.paidOn,
+      dateTime: istWallClockOf(t.clientRecordedAt),
+      ref: shortTxRef(t.id),
+      borrowerName: t.borrowerName,
+      phoneE164: phoneE164,
+      loanNo: t.loanNo,
+      kind: split == null ? ContractKind.upfront : ContractKind.interest,
+      mode: t.mode,
+      reference: reference == null || reference.isEmpty ? null : reference,
+      amount: Money(payment ? amount : -amount),
+      recordedBy: t.recordedByName,
+      isReversal: !payment,
+      onboarding: t.isOnboarding,
       interest: split?.$1,
       principal: split?.$2,
     ),

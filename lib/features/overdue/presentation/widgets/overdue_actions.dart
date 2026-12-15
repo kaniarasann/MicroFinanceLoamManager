@@ -9,8 +9,10 @@ import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../../dashboard/presentation/contact_actions.dart';
+import '../../../promises/presentation/widgets/promise_sheet.dart';
 
-/// Call / WhatsApp (polite reminder) / Record ₹X for one overdue loan.
+/// Call / WhatsApp (polite reminder) / Record ₹X / Promise to pay for one
+/// overdue loan.
 class OverdueActions extends ConsumerWidget {
   const OverdueActions({required this.loan, super.key});
 
@@ -65,6 +67,13 @@ class OverdueActions extends ConsumerWidget {
               color: AppColors.onPrimary,
             ),
           ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        OutlinedButton.icon(
+          key: ValueKey<String>('overdue_promise_$id'),
+          onPressed: () => unawaited(showPromiseSheet(context, id)),
+          icon: const Icon(Icons.handshake_outlined),
+          label: const Text('Promise to pay'),
         ),
       ],
     );

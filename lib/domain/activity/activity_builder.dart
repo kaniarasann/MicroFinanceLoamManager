@@ -54,6 +54,15 @@ String activityModeLabel(PaymentMode mode) => switch (mode) {
   PaymentMode.bank => 'Bank',
 };
 
+/// "Not at home" / "Salary/payment delayed" / … (B-1 quick picks).
+String promiseReasonLabel(PromiseReason r) => switch (r) {
+  PromiseReason.notHome => 'Not at home',
+  PromiseReason.paymentDelayed => 'Salary/payment delayed',
+  PromiseReason.sickEmergency => 'Sick / emergency',
+  PromiseReason.travelling => 'Travelling',
+  PromiseReason.other => 'Other',
+};
+
 /// `+919845012890` → `+91 98450 12890`; anything else unchanged.
 String activityPhone(String e164) {
   if (!RegExp(r'^\+91[6-9]\d{9}$').hasMatch(e164)) return e164;
@@ -696,6 +705,72 @@ abstract final class ActivityBuilder {
     );
   }
 
+  // ------------------------------------------- promise to pay (Sprint 12)
+
+  /// A new promise [promise] on [contract]: amount, `meta.promiseId`,
+  /// `meta.promisedOn`, `meta.reasonCode`; the free text (if any) is the
+  /// entry's `reason`. The entry id is [Promise.activityId].
+  static ActivityEvent promiseRecorded({
+    required Contract contract,
+    required Promise promise,
+    required ActivityActor actor,
+    required DateTime now,
+  }) {
+    if (promise.type != PromiseType.promise ||
+        promise.contractId != contract.id) {
+      throw ArgumentError.value(promise.id, 'promise', 'not a promise on it');
+    }
+    return _onContract(
+      id: promise.activityId,
+      type: ActivityType.promiseRecorded,
+      contract: contract,
+      actor: actor,
+      now: now,
+      amount: promise.amount,
+      reason: promise.reasonText,
+      meta: _promiseMeta(promise),
+    );
+  }
+
+  /// [withdrawal] of [original] on [contract]: `meta.promiseId` is the
+  /// withdrawn promise (with its date and reason code), `meta.withdrawalId`
+  /// the new doc; the note (if any) is the entry's `reason`. No amount.
+  static ActivityEvent promiseWithdrawn({
+    required Contract contract,
+    required Promise original,
+    required Promise withdrawal,
+    required ActivityActor actor,
+    required DateTime now,
+  }) {
+    if (withdrawal.type != PromiseType.withdrawal ||
+        withdrawal.withdrawsId != original.id ||
+        withdrawal.contractId != contract.id) {
+      throw ArgumentError.value(
+        withdrawal.id,
+        'withdrawal',
+        'does not withdraw ${original.id}',
+      );
+    }
+    return _onContract(
+      id: withdrawal.activityId,
+      type: ActivityType.promiseWithdrawn,
+      contract: contract,
+      actor: actor,
+      now: now,
+      reason: withdrawal.note,
+      meta: <String, dynamic>{
+        ..._promiseMeta(original),
+        'withdrawalId': withdrawal.id,
+      },
+    );
+  }
+
+  static Map<String, dynamic> _promiseMeta(Promise p) => <String, dynamic>{
+    'promiseId': p.id,
+    if (p.promisedOn != null) 'promisedOn': p.promisedOn.toString(),
+    if (p.reasonCode != null) 'reasonCode': p.reasonCode!.name,
+  };
+
   // ------------------------------------------------- borrowers & schedule
 
   static ActivityEvent _onBorrower({
@@ -1151,6 +1226,9 @@ String activitySummary(ActivityEvent e) {
       reversal
           ? 'Reversed interest deferral on $label'
           : 'Deferred ${interest}interest on $label',
+    ActivityType.promiseRecorded =>
+      'Promise recorded · $amount${_promiseBy(e)} on $label',
+    ActivityType.promiseWithdrawn => 'Promise withdrawn on $label',
   };
 }
 
@@ -1162,4 +1240,11 @@ String _attachmentAddedSummary(ActivityEvent e) {
   return onPayment
       ? 'Added $files to a payment on ${e.subjectLabel}'
       : 'Added $files to ${e.subjectLabel}';
+}
+
+/// " by 16 Dec" from `meta.promisedOn`, or "".
+String _promiseBy(ActivityEvent e) {
+  final v = e.meta?['promisedOn'];
+  final d = v is String ? CivilDate.tryParse(v) : null;
+  return d == null ? '' : ' by ${formatCivilDateDayMonth(d)}';
 }

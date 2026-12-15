@@ -21,12 +21,17 @@ class ActiveContractCard extends StatelessWidget {
     required this.projection,
     required this.onOpen,
     required this.onRecord,
+    this.promise,
     super.key,
   });
 
   final ContractProjection projection;
   final VoidCallback onOpen;
   final VoidCallback onRecord;
+
+  /// The loan's promise overlay (its standing reads Promised while an open
+  /// promise covers its dues); null shows the projection's standing.
+  final PromiseView? promise;
 
   @override
   Widget build(BuildContext context) {
@@ -56,8 +61,9 @@ class ActiveContractCard extends StatelessWidget {
                 icon: Icons.repeat,
               ),
               StandingPill(
-                standing: contractStanding(p),
-                daysOverdue: p.maxDaysOverdue,
+                standing: contractStanding(p, promise),
+                daysOverdue: effectiveMaxDaysOverdue(p, promise),
+                promisedOn: promise?.open?.promisedOn,
               ),
               if (onboarded != null)
                 StatusPill(

@@ -5,6 +5,7 @@ import '../../../../core/errors/app_failure.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/validation/onboarding_validators.dart';
 import '../../../../core/widgets/code_point_limit_formatter.dart';
+import '../../../../core/widgets/form_gate.dart';
 import '../../../company/application/members_providers.dart';
 
 /// Opens the owner's "Company name" editor. Resolves true when the name
@@ -36,8 +37,13 @@ class _CompanyNameDialogState extends ConsumerState<CompanyNameDialog> {
     text: widget.current,
   )..addListener(_changed);
   final GlobalKey<FormState> _form = GlobalKey<FormState>();
-  bool _busy = false;
   String? _error;
+
+  /// The name field's validator is the error source; the gate runs it on
+  /// Save and holds Save while the rename is in flight.
+  final FormGate _gate = FormGate();
+
+  bool get _busy => _gate.saving;
 
   void _changed() => setState(() => _error = null);
 
@@ -50,19 +56,32 @@ class _CompanyNameDialogState extends ConsumerState<CompanyNameDialog> {
   }
 
   Future<void> _save() async {
-    if (_busy || _unchanged) return;
-    if (!(_form.currentState?.validate() ?? false)) return;
-    setState(() => _busy = true);
+    if (_unchanged) return;
+    final ok = _gate.trySubmit(
+      const <FieldError>[],
+      form: _form.currentState,
+      revealIn: context,
+    );
+    setState(() {});
+    if (!ok) return;
     try {
       final changed = await ref
           .read(membersActionsProvider)
           .renameCompany(_name.text);
       if (!mounted) return;
+      setState(_gate.succeeded);
       Navigator.of(context).pop(changed);
     } on AppFailure catch (f) {
-      if (mounted) setState(() => _error = f.userMessage);
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _gate.failed();
+          _error = f.userMessage;
+        });
+      }
+    } on Object {
+      // Not an AppFailure: unfreeze so Save can be pressed again.
+      if (mounted) setState(_gate.failed);
+      rethrow;
     }
   }
 

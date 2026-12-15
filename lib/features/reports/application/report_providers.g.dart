@@ -96,17 +96,17 @@ final class ReportExporterProvider
 
 String _$reportExporterHash() => r'0e0eea67cd0a51713508a8f01a0fe2cc12f8fa9c';
 
-/// This month / Last month / Custom (IST, at most 366 days). Reset when the
+/// Today / This month / Last month / Custom (IST, at most 366 days). Reset when the
 /// Reports screen closes.
 
 @ProviderFor(ReportRangeController)
 final reportRangeControllerProvider = ReportRangeControllerProvider._();
 
-/// This month / Last month / Custom (IST, at most 366 days). Reset when the
+/// Today / This month / Last month / Custom (IST, at most 366 days). Reset when the
 /// Reports screen closes.
 final class ReportRangeControllerProvider
     extends $NotifierProvider<ReportRangeController, ReportRangeState> {
-  /// This month / Last month / Custom (IST, at most 366 days). Reset when the
+  /// Today / This month / Last month / Custom (IST, at most 366 days). Reset when the
   /// Reports screen closes.
   ReportRangeControllerProvider._()
     : super(
@@ -136,9 +136,9 @@ final class ReportRangeControllerProvider
 }
 
 String _$reportRangeControllerHash() =>
-    r'db345a1d211060c3f1ae3b083b6f5bcf93599a46';
+    r'cf95c943dfa72925b1811380d95373f2d2dd6ad1';
 
-/// This month / Last month / Custom (IST, at most 366 days). Reset when the
+/// Today / This month / Last month / Custom (IST, at most 366 days). Reset when the
 /// Reports screen closes.
 
 abstract class _$ReportRangeController extends $Notifier<ReportRangeState> {
@@ -196,7 +196,7 @@ final class ReportSectionsControllerProvider
 }
 
 String _$reportSectionsControllerHash() =>
-    r'9109be886042023de9e052605e6ab816e4d18c64';
+    r'5f89d42f6da329e39999077303baf2f21fda807c';
 
 /// The sections to include; Summary is always on.
 
@@ -309,12 +309,26 @@ final class ReportDataFamily extends $Family
 
 /// The report for the chosen range and sections, or null while the custom
 /// dates are invalid. The preview and both exports render this model.
+///
+/// Promise outcomes are derived as of today. The overdue snapshot's
+/// Promised group ([reportPromisedLoansProvider]) is read only with the
+/// overdue section, and the daily chart's due per day
+/// ([reportDueByDayProvider]) only with the itemised section (both watch
+/// the whole ledger). Due is reliable from the dashboard's history window
+/// start (`chartWindowStart`), which the chart and its caption respect.
 
 @ProviderFor(reportPreview)
 final reportPreviewProvider = ReportPreviewProvider._();
 
 /// The report for the chosen range and sections, or null while the custom
 /// dates are invalid. The preview and both exports render this model.
+///
+/// Promise outcomes are derived as of today. The overdue snapshot's
+/// Promised group ([reportPromisedLoansProvider]) is read only with the
+/// overdue section, and the daily chart's due per day
+/// ([reportDueByDayProvider]) only with the itemised section (both watch
+/// the whole ledger). Due is reliable from the dashboard's history window
+/// start (`chartWindowStart`), which the chart and its caption respect.
 
 final class ReportPreviewProvider
     extends
@@ -326,6 +340,13 @@ final class ReportPreviewProvider
     with $Provider<AsyncValue<ReportModel>?> {
   /// The report for the chosen range and sections, or null while the custom
   /// dates are invalid. The preview and both exports render this model.
+  ///
+  /// Promise outcomes are derived as of today. The overdue snapshot's
+  /// Promised group ([reportPromisedLoansProvider]) is read only with the
+  /// overdue section, and the daily chart's due per day
+  /// ([reportDueByDayProvider]) only with the itemised section (both watch
+  /// the whole ledger). Due is reliable from the dashboard's history window
+  /// start (`chartWindowStart`), which the chart and its caption respect.
   ReportPreviewProvider._()
     : super(
         from: null,
@@ -360,4 +381,157 @@ final class ReportPreviewProvider
   }
 }
 
-String _$reportPreviewHash() => r'26b14db1571de6f9628fd2f00202442cf0fa9772';
+String _$reportPreviewHash() => r'466b431096d1f866606794ea404095e499204083';
+
+/// The overdue tracker's Promised group (loans whose open promise holds
+/// overdue money), for `OverdueSnapshot.promised` (E-3).
+
+@ProviderFor(reportPromisedLoans)
+final reportPromisedLoansProvider = ReportPromisedLoansProvider._();
+
+/// The overdue tracker's Promised group (loans whose open promise holds
+/// overdue money), for `OverdueSnapshot.promised` (E-3).
+
+final class ReportPromisedLoansProvider
+    extends
+        $FunctionalProvider<
+          List<PromisedLoan>,
+          List<PromisedLoan>,
+          List<PromisedLoan>
+        >
+    with $Provider<List<PromisedLoan>> {
+  /// The overdue tracker's Promised group (loans whose open promise holds
+  /// overdue money), for `OverdueSnapshot.promised` (E-3).
+  ReportPromisedLoansProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'reportPromisedLoansProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$reportPromisedLoansHash();
+
+  @$internal
+  @override
+  $ProviderElement<List<PromisedLoan>> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  List<PromisedLoan> create(Ref ref) {
+    return reportPromisedLoans(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(List<PromisedLoan> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<List<PromisedLoan>>(value),
+    );
+  }
+}
+
+String _$reportPromisedLoansHash() =>
+    r'3a6c20458944d297aeb0e1180df877e8afa264d0';
+
+/// Σ effective due per day of [range] (`dueByDayFrom`), for
+/// `buildReport(dueByDay:)` and the daily due-vs-collected chart.
+
+@ProviderFor(reportDueByDay)
+final reportDueByDayProvider = ReportDueByDayFamily._();
+
+/// Σ effective due per day of [range] (`dueByDayFrom`), for
+/// `buildReport(dueByDay:)` and the daily due-vs-collected chart.
+
+final class ReportDueByDayProvider
+    extends
+        $FunctionalProvider<
+          Map<CivilDate, Money>,
+          Map<CivilDate, Money>,
+          Map<CivilDate, Money>
+        >
+    with $Provider<Map<CivilDate, Money>> {
+  /// Σ effective due per day of [range] (`dueByDayFrom`), for
+  /// `buildReport(dueByDay:)` and the daily due-vs-collected chart.
+  ReportDueByDayProvider._({
+    required ReportDueByDayFamily super.from,
+    required ReportRange super.argument,
+  }) : super(
+         retry: null,
+         name: r'reportDueByDayProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$reportDueByDayHash();
+
+  @override
+  String toString() {
+    return r'reportDueByDayProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $ProviderElement<Map<CivilDate, Money>> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  Map<CivilDate, Money> create(Ref ref) {
+    final argument = this.argument as ReportRange;
+    return reportDueByDay(ref, argument);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(Map<CivilDate, Money> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<Map<CivilDate, Money>>(value),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is ReportDueByDayProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$reportDueByDayHash() => r'57f2d668e7b31b5dbb85095daab130f332172ccb';
+
+/// Σ effective due per day of [range] (`dueByDayFrom`), for
+/// `buildReport(dueByDay:)` and the daily due-vs-collected chart.
+
+final class ReportDueByDayFamily extends $Family
+    with $FunctionalFamilyOverride<Map<CivilDate, Money>, ReportRange> {
+  ReportDueByDayFamily._()
+    : super(
+        retry: null,
+        name: r'reportDueByDayProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// Σ effective due per day of [range] (`dueByDayFrom`), for
+  /// `buildReport(dueByDay:)` and the daily due-vs-collected chart.
+
+  ReportDueByDayProvider call(ReportRange range) =>
+      ReportDueByDayProvider._(argument: range, from: this);
+
+  @override
+  String toString() => r'reportDueByDayProvider';
+}

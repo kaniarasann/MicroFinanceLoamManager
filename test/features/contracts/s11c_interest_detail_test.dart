@@ -285,7 +285,10 @@ void main() {
             findsOne,
           );
           await typeInto(t, 'rate_new', '1.5');
-          expect(find.text('Interest from 4 Jan ₹147 instead of ₹196'), findsOne);
+          expect(
+            find.text('Interest from 4 Jan ₹147 instead of ₹196'),
+            findsOne,
+          );
           expect(find.text('Based on principal ₹9,800'), findsOneWidget);
           await _tap(t, 'rate_from_1');
           await typeInto(t, 'rate_note', 'Negotiated');

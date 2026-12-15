@@ -45,7 +45,10 @@ enum ActivityType {
   interestRateChanged,
   interestWaived,
   interestCapitalised,
-  interestDeferred;
+  interestDeferred,
+  // promise to pay (Sprint 12): any member. A withdrawal is its own type.
+  promiseRecorded,
+  promiseWithdrawn;
 
   /// The fixed primary category (the rules check `categories[0]`).
   ActivityCategory get primaryCategory => switch (this) {
@@ -63,7 +66,9 @@ enum ActivityType {
     interestRateChanged ||
     interestWaived ||
     interestCapitalised ||
-    interestDeferred => ActivityCategory.money,
+    interestDeferred ||
+    promiseRecorded ||
+    promiseWithdrawn => ActivityCategory.money,
     borrowerAdded ||
     borrowerEdited ||
     borrowerArchived ||
@@ -85,7 +90,9 @@ enum ActivityType {
       this == paymentRecorded ||
       this == installmentRescheduled ||
       this == attachmentAdded ||
-      this == borrowerLocationSet;
+      this == borrowerLocationSet ||
+      this == promiseRecorded ||
+      this == promiseWithdrawn;
 }
 
 /// Feed filter groups. The first entry of `categories` is the primary one.

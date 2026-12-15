@@ -1,11 +1,13 @@
 import '../../core/money/money.dart';
 import '../../core/time/civil_date.dart';
 import '../ledger/overdue_tracker.dart';
+import '../ledger/portfolio_metrics.dart' show PromisedLoan;
 import '../models/attachment.dart';
 import '../models/contract.dart';
 import '../models/contract_event.dart';
 import '../models/enums.dart';
 import '../models/ledger_transaction.dart';
+import '../models/promise.dart';
 import 'report_range.dart';
 
 /// The sections a report can include. [summary] is always on.
@@ -14,11 +16,19 @@ enum ReportSection {
   loansCreated,
   disbursements,
   collections,
+
+  /// One row per payment and reversal, with day subtotals (E-1).
+  collectionsItemised,
   rollovers,
   cancelled,
+
+  /// Promises recorded in the range, with their outcome (E-4).
+  promises,
   overdue;
 
-  /// The sections on by default: everything but the overdue snapshot.
+  /// The sections on by default: the pre-Sprint 7 set (everything but the
+  /// overdue snapshot and the [added] sections). Task 16 switches the
+  /// picker to [recommended] together with its "New" marks.
   static const Set<ReportSection> defaults = <ReportSection>{
     summary,
     loansCreated,
@@ -28,15 +38,40 @@ enum ReportSection {
     cancelled,
   };
 
+  /// [defaults] plus the [added] sections (on by default once the picker
+  /// shows them).
+  static const Set<ReportSection> recommended = <ReportSection>{
+    ...defaults,
+    ...added,
+  };
+
+  /// Sections added in Sprint 7 (the picker marks them "New").
+  static const Set<ReportSection> added = <ReportSection>{
+    collectionsItemised,
+    promises,
+  };
+
   String get label => switch (this) {
     summary => 'Summary totals',
     loansCreated => 'Loans created · new and onboarded',
     disbursements => 'Disbursements',
     collections => 'Collections by mode',
+    collectionsItemised => 'Collections · itemised',
     rollovers => 'Rollovers',
     cancelled => 'Cancelled loans with reason',
+    promises => 'Promises',
     overdue => 'Overdue snapshot as of today',
   };
+}
+
+/// The name and phone of one borrower, for report rows (Q8).
+final class ReportBorrower {
+  const ReportBorrower({required this.name, required this.phoneE164});
+
+  final String name;
+
+  /// E.164 (`+919845012890`). The renderer formats it (`+91 98450 12890`).
+  final String phoneE164;
 }
 
 /// The raw rows a report is built from (Section 2 §6, Q1–Q4).
@@ -49,6 +84,9 @@ final class ReportData {
     this.interestLoans = const <Contract>[],
     this.interestTransactions = const <LedgerTransaction>[],
     this.contractEvents = const <ContractEvent>[],
+    this.borrowers = const <String, ReportBorrower>{},
+    this.promises = const <Promise>[],
+    this.promiseTransactions = const <LedgerTransaction>[],
     this.complete = true,
   });
 
@@ -77,6 +115,20 @@ final class ReportData {
 
   /// Q6: the company's contract events (owner actions on interest loans).
   final List<ContractEvent> contractEvents;
+
+  /// Q8 (Sprint 7): the company's borrowers by id, for phones (E-1..E-4).
+  final Map<String, ReportBorrower> borrowers;
+
+  /// Q9: every `promises` doc (promises and withdrawals) recorded on or
+  /// after the range's first day. The builder lists the promises recorded
+  /// in the range; later docs only feed their outcomes (a withdrawal).
+  final List<Promise> promises;
+
+  /// Q10: every transaction of the loans with a promise recorded in the
+  /// range that are not already in [interestTransactions], any date, so
+  /// each promise's window cash is complete. Merged with the other lists
+  /// by id.
+  final List<LedgerTransaction> promiseTransactions;
 
   /// False when the server was unreachable and the rows came from the
   /// phone's cache ("may be incomplete").
@@ -122,6 +174,55 @@ enum ReportLoanKind {
   }
 }
 
+/// A loan's terms, as the loan rows show them (E-2).
+final class LoanTerms {
+  const LoanTerms({
+    required this.contractKind,
+    required this.frequency,
+    required this.periodCount,
+    required this.firstDueDate,
+    this.guarantor,
+    this.interestRateBps,
+    this.upfrontInterest,
+  });
+
+  factory LoanTerms.of(Contract c) {
+    final g = c.guarantor?.trim();
+    return LoanTerms(
+      contractKind: c.kind,
+      frequency: c.frequency,
+      periodCount: c.baseInstallmentCount,
+      firstDueDate: c.firstDueDate,
+      guarantor: g == null || g.isEmpty ? null : g,
+      interestRateBps: c.isInterest ? c.interestRateBps : null,
+      upfrontInterest: c.isInterest ? null : c.upfront,
+    );
+  }
+
+  /// Upfront or interest per period.
+  final ContractKind contractKind;
+  final Frequency frequency;
+
+  /// Upfront: the installment count (tenure). Interest: the fixed-style
+  /// period count, 0 when open-ended ([isOpenEnded]).
+  final int periodCount;
+  final CivilDate firstDueDate;
+
+  /// Null when none was entered.
+  final String? guarantor;
+
+  /// Interest loans: the initial rate per period in basis points.
+  final int? interestRateBps;
+
+  /// Upfront loans: the interest taken up front.
+  final Money? upfrontInterest;
+
+  bool get isInterest => contractKind == ContractKind.interest;
+
+  /// An interest loan with no fixed number of periods.
+  bool get isOpenEnded => isInterest && periodCount == 0;
+}
+
 /// One loan entered in the range.
 final class CreatedLoanRow {
   const CreatedLoanRow({
@@ -135,7 +236,16 @@ final class CreatedLoanRow {
     required this.disbursedOn,
     required this.createdBy,
     required this.cancelled,
+    required this.borrowerPhoneE164,
+    required this.terms,
   });
+
+  /// E.164; formatted by the renderer.
+  final String borrowerPhoneE164;
+
+  /// Guarantor, frequency, tenure / periods, rate or upfront interest and
+  /// first due date (E-2).
+  final LoanTerms terms;
 
   /// IST date the loan was entered.
   final CivilDate date;
@@ -163,7 +273,16 @@ final class DisbursementRow {
     required this.kind,
     required this.amount,
     required this.recordedBy,
+    required this.borrowerPhoneE164,
+    this.terms,
   });
+
+  /// E.164 ('' when the borrower is not among the rows read).
+  final String borrowerPhoneE164;
+
+  /// The loan's terms (E-2); null when the loan is not among the rows read
+  /// (a loan entered before the range).
+  final LoanTerms? terms;
 
   final CivilDate date;
   final int loanNo;
@@ -288,6 +407,143 @@ final class CollectionItem {
   bool get hasSplit => interest != null;
 }
 
+/// Short display ref of a transaction id: its first 8 hex digits,
+/// uppercased ("3F2A9C1B"). The app has no receipt numbers; the share
+/// receipt names the loan and date, so the ref identifies the entry.
+String shortTxRef(String txId) {
+  final hex = txId.replaceAll('-', '');
+  return (hex.length > 8 ? hex.substring(0, 8) : hex).toUpperCase();
+}
+
+/// One payment or reversal of a payment in the itemised collections
+/// section (E-1).
+final class CollectionLineRow {
+  const CollectionLineRow({
+    required this.txId,
+    required this.date,
+    required this.dateTime,
+    required this.ref,
+    required this.borrowerName,
+    required this.phoneE164,
+    required this.loanNo,
+    required this.kind,
+    required this.mode,
+    required this.reference,
+    required this.amount,
+    required this.recordedBy,
+    required this.isReversal,
+    required this.onboarding,
+    this.interest,
+    this.principal,
+  });
+
+  final String txId;
+
+  /// The day it counts on (`paidOn`): the day subtotal it belongs to.
+  final CivilDate date;
+
+  /// When it was recorded (`clientRecordedAt`), IST wall clock.
+  final DateTime dateTime;
+
+  /// [shortTxRef] of the transaction.
+  final String ref;
+  final String borrowerName;
+
+  /// E.164 ('' when unknown); formatted by the renderer.
+  final String phoneE164;
+  final int loanNo;
+
+  /// Upfront or interest loan.
+  final ContractKind kind;
+  final PaymentMode? mode;
+
+  /// UPI ref / receipt no. typed with the payment; null when none.
+  final String? reference;
+
+  /// Signed: positive for a payment, negative for a reversal.
+  final Money amount;
+
+  /// Interest loans only: as [CollectionItem.interest] (from the replay).
+  final Money? interest;
+
+  /// Interest loans only: as [CollectionItem.principal].
+  final Money? principal;
+  final String recordedBy;
+  final bool isReversal;
+
+  /// Written by loan onboarding (past cash dated in the range).
+  final bool onboarding;
+
+  bool get hasSplit => interest != null;
+}
+
+/// One day of the itemised collections: its rows and their net subtotal
+/// (equal to that day's [DayTotal.net]).
+final class CollectionLineDay {
+  const CollectionLineDay({required this.date, required this.lines});
+
+  final CivilDate date;
+  final List<CollectionLineRow> lines;
+
+  /// Payments − reversals of the day.
+  Money get subtotal => Money.sum(lines.map((CollectionLineRow l) => l.amount));
+
+  int get paymentCount =>
+      lines.where((CollectionLineRow l) => !l.isReversal).length;
+
+  int get reversalCount => lines.length - paymentCount;
+}
+
+/// Outcome label: "Open", "Kept", "Broken" or "Withdrawn".
+String promiseOutcomeLabel(PromiseOutcome o) => switch (o) {
+  PromiseOutcome.open => 'Open',
+  PromiseOutcome.kept => 'Kept',
+  PromiseOutcome.broken => 'Broken',
+  PromiseOutcome.withdrawn => 'Withdrawn',
+};
+
+/// One promise recorded in the range (E-4). The outcome is derived as of
+/// the report's day by `promiseOutcomesFor`, never stored.
+final class PromiseRow {
+  const PromiseRow({
+    required this.promiseId,
+    required this.contractId,
+    required this.recordedOn,
+    required this.borrowerName,
+    required this.phoneE164,
+    required this.loanNo,
+    required this.promisedOn,
+    required this.amount,
+    required this.reason,
+    required this.recordedBy,
+    required this.outcome,
+    required this.collected,
+  });
+
+  final String promiseId;
+  final String contractId;
+
+  /// IST day it was recorded.
+  final CivilDate recordedOn;
+  final String borrowerName;
+
+  /// E.164 ('' when unknown); formatted by the renderer.
+  final String phoneE164;
+  final int loanNo;
+  final CivilDate promisedOn;
+  final Money amount;
+
+  /// Quick pick and / or free text ("Not at home · back Friday").
+  final String reason;
+  final String recordedBy;
+  final PromiseOutcome outcome;
+
+  /// Net cash collected in the promise's window [recordedOn, promisedOn].
+  final Money collected;
+
+  String get outcomeLabel => promiseOutcomeLabel(outcome);
+}
+
 /// One early-closure waiver (or its reversal). Not cash.
 final class WaiverRow {
   const WaiverRow({
@@ -406,13 +662,109 @@ final class CancelledRow {
 }
 
 /// The overdue position as of one day (not a range figure).
+///
+/// Promised dues are separate (E-3): [loans] are the overdue tracker's
+/// loans (overdue money an open promise does not cover), [promised] the
+/// tracker's Promised group (`PromisedGroup.of`). [total] counts [loans]
+/// only, as before.
 final class OverdueSnapshot {
-  const OverdueSnapshot({required this.asOf, required this.loans});
+  const OverdueSnapshot({
+    required this.asOf,
+    required this.loans,
+    this.promised = const <PromisedLoan>[],
+  });
 
   final CivilDate asOf;
   final List<OverdueLoan> loans;
 
+  /// Loans whose open promise holds overdue money, in promised-date order.
+  final List<PromisedLoan> promised;
+
   Money get total => Money.sum(loans.map((OverdueLoan l) => l.amount));
+
+  /// Σ overdue money the open promises hold (not in [total]).
+  Money get promisedTotal =>
+      Money.sum(promised.map((PromisedLoan l) => l.heldOverdue));
+
+  /// One row per overdue loan, in tracker order. A loan whose open promise
+  /// covers only part of its overdue also shows the promised date and
+  /// reason.
+  List<OverdueReportRow> get rows {
+    final byContract = <String, PromisedLoan>{
+      for (final p in promised) p.contractId: p,
+    };
+    return <OverdueReportRow>[
+      for (final l in loans)
+        OverdueReportRow(
+          contractId: l.contractId,
+          borrowerName: l.borrowerName,
+          phoneE164: l.borrowerPhoneE164,
+          loanNo: l.loanNo,
+          isInterest: l.isInterest,
+          oldestDueDate: l.oldestDueDate,
+          daysOverdue: l.daysOverdue,
+          amount: l.amount,
+          promisedOn: byContract[l.contractId]?.promisedOn,
+          promiseReason: _reasonOf(byContract[l.contractId]),
+        ),
+    ];
+  }
+
+  /// One row per [promised] loan: the overdue money its promise holds.
+  List<OverdueReportRow> get promisedRows => <OverdueReportRow>[
+    for (final p in promised)
+      OverdueReportRow(
+        contractId: p.contractId,
+        borrowerName: p.borrowerName,
+        phoneE164: p.borrowerPhoneE164,
+        loanNo: p.loanNo,
+        isInterest: p.isInterest,
+        oldestDueDate: p.oldestDueDate,
+        daysOverdue: p.daysOverdue,
+        amount: p.heldOverdue,
+        promisedOn: p.promisedOn,
+        promiseReason: _reasonOf(p),
+      ),
+  ];
+
+  static String? _reasonOf(PromisedLoan? p) =>
+      p == null ? null : promiseReasonText(p.reasonCode, p.reasonText);
+}
+
+/// One loan of the overdue snapshot (E-3).
+final class OverdueReportRow {
+  const OverdueReportRow({
+    required this.contractId,
+    required this.borrowerName,
+    required this.phoneE164,
+    required this.loanNo,
+    required this.isInterest,
+    required this.oldestDueDate,
+    required this.daysOverdue,
+    required this.amount,
+    this.promisedOn,
+    this.promiseReason,
+  });
+
+  final String contractId;
+  final String borrowerName;
+
+  /// E.164; formatted by the renderer.
+  final String phoneE164;
+  final int loanNo;
+  final bool isInterest;
+  final CivilDate oldestDueDate;
+  final int daysOverdue;
+
+  /// Overdue (or, in [OverdueSnapshot.promisedRows], promised) amount.
+  final Money amount;
+
+  /// The open promise's date and reason, when one is open.
+  final CivilDate? promisedOn;
+  final String? promiseReason;
+
+  ContractKind get kind =>
+      isInterest ? ContractKind.interest : ContractKind.upfront;
 }
 
 /// The headline figures (always computed, whatever sections are on).
@@ -519,6 +871,10 @@ final class ReportModel {
     required this.cancelled,
     required this.overdue,
     this.interestActions = const <InterestActionRow>[],
+    this.collectionLines = const <CollectionLineRow>[],
+    this.promises = const <PromiseRow>[],
+    this.dueByDay = const <CivilDate, Money>{},
+    this.dueReliableFrom,
   });
 
   final ReportRange range;
@@ -544,6 +900,44 @@ final class ReportModel {
   /// range (interest loans).
   final List<InterestActionRow> interestActions;
 
+  /// Every payment and payment reversal in the range, by (day, time
+  /// recorded, id) (E-1). Σ amount = [ReportSummary.collected].
+  final List<CollectionLineRow> collectionLines;
+
+  /// Promises recorded in the range, by (day, time recorded, id) (E-4).
+  final List<PromiseRow> promises;
+
+  /// Σ effective due per day of the range, from the ledger projections
+  /// (the calendar's "scheduled"), for the daily due-vs-collected chart.
+  /// Empty when not supplied.
+  final Map<CivilDate, Money> dueByDay;
+
+  /// The first day [dueByDay] is reliable from: due per day comes from the
+  /// dashboard ledger, whose closed loans cover only its history window.
+  /// Null when due is reliable for the whole range. The daily chart draws
+  /// due only from this day (`dailyDueVsCollectedOf`).
+  final CivilDate? dueReliableFrom;
+
+  /// [collectionLines] grouped by day, oldest first, each with its
+  /// subtotal (equal to the day's [DayTotal.net]).
+  List<CollectionLineDay> get collectionLineDays {
+    final days = <CivilDate, List<CollectionLineRow>>{};
+    for (final l in collectionLines) {
+      (days[l.date] ??= <CollectionLineRow>[]).add(l);
+    }
+    return <CollectionLineDay>[
+      for (final e in days.entries)
+        CollectionLineDay(
+          date: e.key,
+          lines: List<CollectionLineRow>.unmodifiable(e.value),
+        ),
+    ];
+  }
+
+  /// Grand total of [collectionLines], net of reversals.
+  Money get collectionLinesTotal =>
+      Money.sum(collectionLines.map((CollectionLineRow l) => l.amount));
+
   /// True when the report has interest-loan figures to show.
   bool get hasInterestLoans => summary.hasInterestLoans;
 
@@ -567,6 +961,10 @@ final class ReportModel {
     cancelled: cancelled,
     overdue: overdue,
     interestActions: interestActions,
+    collectionLines: collectionLines,
+    promises: promises,
+    dueByDay: dueByDay,
+    dueReliableFrom: dueReliableFrom,
   );
 
   /// Text printed in the report when [complete] is false.

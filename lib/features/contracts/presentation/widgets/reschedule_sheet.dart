@@ -11,6 +11,7 @@ import '../../../../core/time/civil_date.dart';
 import '../../../../core/time/today_provider.dart';
 import '../../../../core/widgets/adaptive_sheet.dart';
 import '../../../../core/widgets/currency_field.dart';
+import '../../../../core/widgets/form_gate.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../application/contract_providers.dart';
 import '../../data/contract_repository.dart';
@@ -44,8 +45,10 @@ class _RescheduleSheetState extends ConsumerState<RescheduleSheet> {
   late Money? _amount = widget.row.remaining;
   CivilDate? _date;
   final TextEditingController _note = TextEditingController();
-  bool _busy = false;
   String? _error;
+
+  /// Errors show live and disable Save; the same list gates the write.
+  final FormGate _gate = FormGate.immediate();
 
   @override
   void dispose() {
@@ -69,12 +72,24 @@ class _RescheduleSheetState extends ConsumerState<RescheduleSheet> {
     today: today,
   );
 
-  Future<void> _save(CivilDate today) async {
-    if (_errors(today).isNotEmpty) return;
+  void _failed(String message) {
+    if (!mounted) return;
     setState(() {
-      _busy = true;
-      _error = null;
+      _gate.failed();
+      _error = message;
     });
+  }
+
+  Future<void> _save(CivilDate today) async {
+    final ok = _gate.trySubmit(
+      _errors(today),
+      freeze: today,
+      revealIn: context,
+    );
+    setState(() {
+      if (ok) _error = null;
+    });
+    if (!ok) return;
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
@@ -96,24 +111,23 @@ class _RescheduleSheetState extends ConsumerState<RescheduleSheet> {
           ),
         ),
       );
-      if (mounted) navigator.pop(true);
-    } on AppFailure catch (f) {
-      if (mounted) setState(() => _error = f.userMessage);
-    } on Object {
       if (mounted) {
-        setState(() => _error = const UnknownFailure(null).userMessage);
+        setState(_gate.succeeded);
+        navigator.pop(true);
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    } on AppFailure catch (f) {
+      _failed(f.userMessage);
+    } on Object {
+      _failed(const UnknownFailure(null).userMessage);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final today = ref.watch(todayProvider);
+    final today = _gate.frozenOr(ref.watch(todayProvider));
     final errors = _errors(today);
-    String? errorFor(String f) =>
-        errors.where((ValidationError e) => e.field == f).firstOrNull?.message;
+    String? errorFor(String f) => _gate.errorFor(errors, f);
+    final busy = _gate.saving;
     final row = widget.row;
     return Column(
       key: const ValueKey<String>('reschedule_sheet'),
@@ -173,10 +187,10 @@ class _RescheduleSheetState extends ConsumerState<RescheduleSheet> {
         const SizedBox(height: AppSpacing.lg),
         FilledButton(
           key: const ValueKey<String>('reschedule_save'),
-          onPressed: _busy || errors.isNotEmpty
+          onPressed: !_gate.canSave(errors)
               ? null
               : () => unawaited(_save(today)),
-          child: _busy
+          child: busy
               ? const SizedBox.square(
                   dimension: AppSizes.iconSm,
                   child: CircularProgressIndicator(
@@ -188,7 +202,7 @@ class _RescheduleSheetState extends ConsumerState<RescheduleSheet> {
         ),
         const SizedBox(height: AppSpacing.sm),
         TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          onPressed: busy ? null : () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
       ],

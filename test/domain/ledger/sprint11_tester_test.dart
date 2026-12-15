@@ -45,11 +45,10 @@ void main() {
 
     test('30 + 31 collapse to a single 29 Feb 2028 due', () {
       const prefs = SchedulePrefs(monthDays: <int>[30, 31]);
-      expect(_walk(d(2028, 1, 31), Frequency.semiMonthly, prefs, 3), <CivilDate>[
-        d(2028, 1, 31),
-        d(2028, 2, 29),
-        d(2028, 3, 30),
-      ]);
+      expect(
+        _walk(d(2028, 1, 31), Frequency.semiMonthly, prefs, 3),
+        <CivilDate>[d(2028, 1, 31), d(2028, 2, 29), d(2028, 3, 30)],
+      );
     });
 
     test('first due on the 16th itself is kept; on the 17th moves on', () {

@@ -81,7 +81,7 @@ class _DueTodayListState extends State<DueTodayList> {
           )
         else
           for (final item in shown) ...<Widget>[
-            DueRowCard(item: item),
+            DueRowCard(item: item, showPromise: true),
             const SizedBox(height: AppSpacing.sm),
           ],
       ],

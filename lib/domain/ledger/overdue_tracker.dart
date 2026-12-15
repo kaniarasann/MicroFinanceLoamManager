@@ -1,6 +1,8 @@
 import '../../core/money/money.dart';
 import '../../core/time/civil_date.dart';
+import '../activity/activity_builder.dart' show promiseReasonLabel;
 import '../models/enums.dart';
+import '../models/promise.dart';
 import 'portfolio_metrics.dart';
 
 /// Overdue tracker filter chips: All / Critical (> 3 days) / Recent (1–3).
@@ -20,6 +22,7 @@ final class OverdueLoan {
     required this.daysOverdue,
     required this.oldestDueDate,
     required this.installmentCount,
+    this.isInterest = false,
   });
 
   final String contractId;
@@ -38,6 +41,9 @@ final class OverdueLoan {
 
   /// How many overdue rows the loan has.
   final int installmentCount;
+
+  /// An interest-per-period loan (its rows are missed periods).
+  final bool isInterest;
 
   OverdueSeverity get severity => severityFor(daysOverdue);
 }
@@ -82,6 +88,7 @@ OverdueLoan _fold(List<OverdueItem> rows) {
     daysOverdue: days,
     oldestDueDate: oldest,
     installmentCount: rows.length,
+    isInterest: first.isInterest,
   );
 }
 
@@ -140,4 +147,44 @@ final class OverdueSummary {
   final int criticalCount;
   final int recentCount;
   final int allCount;
+}
+
+/// The overdue tracker's separate "Promised" group (B-4): loans whose open
+/// promise holds money. Shown, labelled, never counted as overdue.
+final class PromisedGroup {
+  const PromisedGroup({required this.loans, required this.total});
+
+  /// [loans] in promised-date order (as `PortfolioMetrics.promisedLoans`),
+  /// keeping only those that hold some overdue money: a promise that only
+  /// covers money due today is not an overdue-tracker entry.
+  factory PromisedGroup.of(Iterable<PromisedLoan> loans) {
+    final shown = <PromisedLoan>[
+      for (final l in loans)
+        if (l.heldOverdue.isPositive) l,
+    ];
+    return PromisedGroup(
+      loans: List<PromisedLoan>.unmodifiable(shown),
+      total: Money.sum(shown.map((PromisedLoan l) => l.heldOverdue)),
+    );
+  }
+
+  final List<PromisedLoan> loans;
+
+  /// Σ overdue money the promises hold.
+  final Money total;
+
+  bool get isEmpty => loans.isEmpty;
+  int get count => loans.length;
+}
+
+/// The promise's reason for display: the quick pick ("Not at home"), with
+/// the free text after it when there is one ("Other" shows the text only).
+String promiseReasonText(PromiseReason? code, String? text) {
+  final note = text?.trim() ?? '';
+  final hasNote = note.isNotEmpty;
+  if (code == null || code == PromiseReason.other) {
+    return hasNote ? note : promiseReasonLabel(PromiseReason.other);
+  }
+  final label = promiseReasonLabel(code);
+  return hasNote ? '$label · $note' : label;
 }

@@ -32,7 +32,12 @@ final class PdfReportTheme {
     required this.headline,
     required this.regularDigitEm,
     required this.semiBoldDigitEm,
+    this.textScale = 1,
   });
+
+  /// Multiplies every font size (1.3 = the 1.3× check of E-5). Tables
+  /// wrap, so a larger scale makes rows taller, never cuts text.
+  final double textScale;
 
   final pw.Font regular;
   final pw.Font semiBold;
@@ -51,6 +56,7 @@ final class PdfReportTheme {
     pw.TextStyle style,
     double digitEm, {
     bool alignEnd = false,
+    bool wrap = false,
   }) {
     final slot = style.fontSize! * digitEm;
     final parts = <pw.Widget>[];
@@ -79,6 +85,12 @@ final class PdfReportTheme {
       }
     }
     flush();
+    if (wrap) {
+      return pw.Wrap(
+        alignment: alignEnd ? pw.WrapAlignment.end : pw.WrapAlignment.start,
+        children: parts,
+      );
+    }
     return pw.Row(
       mainAxisSize: alignEnd ? pw.MainAxisSize.max : pw.MainAxisSize.min,
       mainAxisAlignment: alignEnd
@@ -89,6 +101,13 @@ final class PdfReportTheme {
   }
 
   static PdfColor _c(Color c) => PdfColor.fromInt(c.toARGB32());
+
+  // Chart colours (G-3): the neutral due bar, sage collected, and the
+  // status hues for promise outcomes, each always beside its label.
+  static final PdfColor chartDue = _c(AppColors.chartDue);
+  static final PdfColor upcoming = _c(AppColors.upcoming);
+  static final PdfColor neutral = _c(AppColors.textTertiary);
+  static final PdfColor track = _c(AppColors.track);
 
   static final PdfColor primary = _c(AppColors.primary);
   static final PdfColor surface = _c(AppColors.surface);
@@ -116,23 +135,55 @@ final class PdfReportTheme {
   static const double sizeCompany = 13;
   static const double sizeFigure = 15;
 
-  pw.TextStyle get brand =>
-      pw.TextStyle(font: headline, fontSize: sizeBrand, color: primary);
-  pw.TextStyle get company =>
-      pw.TextStyle(font: headline, fontSize: sizeCompany, color: primary);
+  pw.TextStyle get brand => pw.TextStyle(
+    font: headline,
+    fontSize: sizeBrand * textScale,
+    color: primary,
+  );
+  pw.TextStyle get company => pw.TextStyle(
+    font: headline,
+    fontSize: sizeCompany * textScale,
+    color: primary,
+  );
 
   /// Inter, which has the `₹` glyph, for every amount and count.
-  pw.TextStyle get figure => pw.TextStyle(font: semiBold, fontSize: sizeFigure);
-  pw.TextStyle get bodyStrong =>
-      pw.TextStyle(font: semiBold, fontSize: sizeBody, color: textPrimary);
-  pw.TextStyle get muted =>
-      pw.TextStyle(font: regular, fontSize: sizeMuted, color: textSecondary);
-  pw.TextStyle get sectionTitle =>
-      pw.TextStyle(font: semiBold, fontSize: sizeSection, color: textSecondary);
-  pw.TextStyle get tableHeader =>
-      pw.TextStyle(font: semiBold, fontSize: sizeBody, color: textSecondary);
-  pw.TextStyle get tableCell =>
-      pw.TextStyle(font: regular, fontSize: sizeBody, color: textPrimary);
-  pw.TextStyle get tableTotal =>
-      pw.TextStyle(font: semiBold, fontSize: sizeBody, color: textPrimary);
+  pw.TextStyle get figure =>
+      pw.TextStyle(font: semiBold, fontSize: sizeFigure * textScale);
+  pw.TextStyle get bodyStrong => pw.TextStyle(
+    font: semiBold,
+    fontSize: sizeBody * textScale,
+    color: textPrimary,
+  );
+  pw.TextStyle get muted => pw.TextStyle(
+    font: regular,
+    fontSize: sizeMuted * textScale,
+    color: textSecondary,
+  );
+  pw.TextStyle get sectionTitle => pw.TextStyle(
+    font: semiBold,
+    fontSize: sizeSection * textScale,
+    color: textSecondary,
+  );
+  pw.TextStyle get tableHeader => pw.TextStyle(
+    font: semiBold,
+    fontSize: sizeBody * textScale,
+    color: textSecondary,
+  );
+  pw.TextStyle get tableCell => pw.TextStyle(
+    font: regular,
+    fontSize: sizeBody * textScale,
+    color: textPrimary,
+  );
+  pw.TextStyle get tableTotal => pw.TextStyle(
+    font: semiBold,
+    fontSize: sizeBody * textScale,
+    color: textPrimary,
+  );
+
+  /// Chart axis labels: muted, tabular slots not needed (short ₹ form).
+  pw.TextStyle get axis => pw.TextStyle(
+    font: regular,
+    fontSize: sizeMuted * textScale,
+    color: textSecondary,
+  );
 }

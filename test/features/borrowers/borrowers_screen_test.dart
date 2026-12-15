@@ -22,11 +22,14 @@ Future<FakeFirebaseFirestore> pumpBorrowers(
   LedgerSeed? seed,
   LaunchLog? launches,
   double textScale = 1,
+  FakeFirebaseFirestore? firestore,
 }) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = Size(width, 1600);
+  // 2400 tall: the profile's Reliability card (Sprint 6 Task 13) sits above
+  // the tabs, and the lazy list must still build the loan cards.
+  tester.view.physicalSize = Size(width, 2400);
   addTearDown(tester.view.reset);
-  final db = FakeFirebaseFirestore();
+  final db = firestore ?? FakeFirebaseFirestore();
   if (seed != null) await tester.runAsync(() => seed.writeTo(db));
   final router = GoRouter(
     routes: <RouteBase>[

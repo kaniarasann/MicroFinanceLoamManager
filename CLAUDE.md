@@ -1,7 +1,7 @@
 # Nordic Ledger: Project Rules
 
 Flutter (Android phones + tablets) money-lending ledger for small lending companies.
-Firebase Auth (Google) + Cloud Firestore, **offline-first**, no Cloud Functions (Spark plan).
+Firebase Auth (Google) + Cloud Firestore, **offline-first**, on the **Blaze** plan with no Cloud Functions in use (ledger maths stays on the device).
 Design source of truth: Stitch project `7509627548686012595` ("Micro-Finance Loan Manager UI", design system "Nordic Ledger").
 Requirements and design history: `docs/kani/runs/2026-11-20-nordic-ledger-multi-company-money-lending-app-architecture-schema-claudemd.md`.
 
@@ -119,6 +119,13 @@ Breakpoints in `core/theme/app_breakpoints.dart`, consumed only via `AdaptiveSca
   - The attachment metadata doc is written in the **same `WriteBatch`** as the action it belongs to (a payment with files carries the count in `meta.attachments` on its activity entry).
   - Attachments are soft-removed (`removed: true`), never deleted. `transactions` stay immutable: attachments are separate docs, never a field on the transaction.
   - `storage.rules` lives in `firebase/` and is deployed with the Firestore rules (`firebase deploy --only firestore:rules,firestore:indexes,storage`), before any build that depends on it.
+- **Promises** (`companies/{cid}/promises`, `type` promise | withdrawal):
+  - Docs are **append-only and immutable**. A withdrawal is a new doc, never an edit.
+  - Open / kept / broken / withdrawn are **derived** by `domain/ledger/promise_overlay.dart` (`promiseViewFor` / `promiseOutcomesFor`), never stored.
+  - Every overdue figure (standing, dashboard KPI, overdue tracker, calendar, notifications, reports) uses `PromiseView.effectiveOverdue`. Record Payment and onboarding keep the raw figures.
+  - The 7-day window and the one-open-promise rule are enforced in the client / repository, not in the rules.
+  - Any member may record a promise. Only its recorder or an owner may withdraw it.
+- **Reliability score** is computed on the device (`domain/ledger/reliability_score.dart`), per company, advisory only, and never stored.
 
 ## Roles
 
@@ -131,6 +138,7 @@ Gate UI with `currentRoleProvider`, and mirror every gate in `firestore.rules`.
 - Dart 3, `flutter_lints` + `very_good_analysis`-style strictness; `flutter analyze` must be clean.
 - Immutable models with `freezed`. Enums are serialized as lowercase strings.
 - File names `snake_case.dart`. One public widget per file in `presentation/widgets/`.
+- **Forms:** every form uses `FormGate` (`core/widgets/form_gate.dart`): one error list drives both the display and the Save gate, and validation is frozen against a snapshot while a save is in flight (a write lands in the local cache before the server ack).
 - Copy follows Stitch except these known mock errors, which must **not** be reproduced:
   - "daily interest accruals" (the model is upfront interest only);
   - "Local SQLite encrypted";

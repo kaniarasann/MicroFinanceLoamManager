@@ -138,13 +138,12 @@ void main() {
         ],
       );
       expect(p, hasLength(2)); // digest + reminder for "in" only
-      expect(p.every((PlannedNotification n) => n.date == t0.addDays(13)),
-          isTrue);
-      expect(ofKind(p, NotificationKind.digest).single.id, digestIdBase + 13);
       expect(
-        p.any((PlannedNotification n) => n.contractId == 'out'),
-        isFalse,
+        p.every((PlannedNotification n) => n.date == t0.addDays(13)),
+        isTrue,
       );
+      expect(ofKind(p, NotificationKind.digest).single.id, digestIdBase + 13);
+      expect(p.any((PlannedNotification n) => n.contractId == 'out'), isFalse);
     });
 
     test('S8-P5 a past-dated open row is not a reminder (nudge only)', () {
@@ -182,10 +181,14 @@ void main() {
         ],
       );
       final rem = ofKind(p, NotificationKind.installment).toList();
-      expect(rem.map((PlannedNotification n) => n.contractId), <String>['part']);
+      expect(rem.map((PlannedNotification n) => n.contractId), <String>[
+        'part',
+      ]);
       expect(rem.single.body, contains('₹2,500 due today'));
-      expect(ofKind(p, NotificationKind.digest).single.body,
-          '1 collection due today · ₹2,500');
+      expect(
+        ofKind(p, NotificationKind.digest).single.body,
+        '1 collection due today · ₹2,500',
+      );
     });
 
     test('S8-P8 auto-extension rows are excluded from every kind', () {
@@ -251,7 +254,9 @@ void main() {
           digestEnabled: false,
           overdueNudgeEnabled: false,
         ),
-        rows: <DueRowItem>[for (var i = 0; i < 14; i++) due('c$i', t0.addDays(i), 100)],
+        rows: <DueRowItem>[
+          for (var i = 0; i < 14; i++) due('c$i', t0.addDays(i), 100),
+        ],
         overdue: <OverdueItem>[od('o', 100, 3)],
       );
       expect(p, isEmpty);
@@ -264,30 +269,32 @@ void main() {
     });
   });
 
-  test('S8-P15 the 300 cap: reminders stop at 300, digests still count all',
-      () {
-    final rows = <DueRowItem>[
-      for (var i = 0; i < 301; i++) due('c$i', t0.addDays(i % 14), 100),
-    ];
-    final p = plan(
-      prefs: allOn.copyWith(overdueNudgeEnabled: false),
-      rows: rows,
-    );
-    final rem = ofKind(p, NotificationKind.installment).toList();
-    expect(rem, hasLength(maxInstallmentReminders));
-    expect(rem.first.id, installmentIdBase);
-    expect(rem.last.id, installmentIdBase + maxInstallmentReminders - 1);
-    final ids = p.map((PlannedNotification n) => n.id).toSet();
-    expect(ids, hasLength(p.length), reason: 'ids are unique');
-    final digests = ofKind(p, NotificationKind.digest).toList();
-    var counted = 0;
-    for (final dg in digests) {
-      counted += int.parse(dg.body.split(' ').first);
-    }
-    expect(counted, 301);
-    // Under Android's 500 limit with digests and nudges included.
-    expect(p.length + notificationWindowDays, lessThan(500));
-  });
+  test(
+    'S8-P15 the 300 cap: reminders stop at 300, digests still count all',
+    () {
+      final rows = <DueRowItem>[
+        for (var i = 0; i < 301; i++) due('c$i', t0.addDays(i % 14), 100),
+      ];
+      final p = plan(
+        prefs: allOn.copyWith(overdueNudgeEnabled: false),
+        rows: rows,
+      );
+      final rem = ofKind(p, NotificationKind.installment).toList();
+      expect(rem, hasLength(maxInstallmentReminders));
+      expect(rem.first.id, installmentIdBase);
+      expect(rem.last.id, installmentIdBase + maxInstallmentReminders - 1);
+      final ids = p.map((PlannedNotification n) => n.id).toSet();
+      expect(ids, hasLength(p.length), reason: 'ids are unique');
+      final digests = ofKind(p, NotificationKind.digest).toList();
+      var counted = 0;
+      for (final dg in digests) {
+        counted += int.parse(dg.body.split(' ').first);
+      }
+      expect(counted, 301);
+      // Under Android's 500 limit with digests and nudges included.
+      expect(p.length + notificationWindowDays, lessThan(500));
+    },
+  );
 
   group('ids', () {
     test('S8-P16 stable across re-plans with the same inputs', () {
@@ -325,8 +332,10 @@ void main() {
       final b = plan(rows: rows, company: 'B Co');
       // By design ids are per plan (the scheduler replaces the whole set on
       // a switch); only the title tells the companies apart.
-      expect(a.map((PlannedNotification n) => n.id),
-          b.map((PlannedNotification n) => n.id));
+      expect(
+        a.map((PlannedNotification n) => n.id),
+        b.map((PlannedNotification n) => n.id),
+      );
       expect(b.every((PlannedNotification n) => n.title == 'B Co'), isTrue);
     });
 
@@ -361,10 +370,10 @@ void main() {
 
   group('midnight IST and passed digest time', () {
     test("S8-P20 23:59: today's slot skipped, first slot is tomorrow", () {
-      final p = plan(now: 23 * 60 + 59, rows: <DueRowItem>[
-        due('a', t0, 100),
-        due('b', t0.addDays(1), 200),
-      ]);
+      final p = plan(
+        now: 23 * 60 + 59,
+        rows: <DueRowItem>[due('a', t0, 100), due('b', t0.addDays(1), 200)],
+      );
       final dg = ofKind(p, NotificationKind.digest).toList();
       expect(dg.single.date, t0.addDays(1));
       expect(dg.single.id, digestIdBase + 1);
@@ -372,9 +381,11 @@ void main() {
 
     test('S8-P21 00:00 next day: the new today is planned as day 0', () {
       final tomorrow = t0.addDays(1);
-      final p = plan(today: tomorrow, now: 0, rows: <DueRowItem>[
-        due('b', tomorrow, 200),
-      ]);
+      final p = plan(
+        today: tomorrow,
+        now: 0,
+        rows: <DueRowItem>[due('b', tomorrow, 200)],
+      );
       final dg = ofKind(p, NotificationKind.digest).single;
       expect(dg.date, tomorrow);
       expect(dg.id, digestIdBase);
@@ -400,10 +411,7 @@ void main() {
     });
 
     test('S8-P24 digest time already passed: today has no nudge either', () {
-      final p = plan(
-        now: 8 * 60,
-        overdue: <OverdueItem>[od('o', 100, 4)],
-      );
+      final p = plan(now: 8 * 60, overdue: <OverdueItem>[od('o', 100, 4)]);
       final n = ofKind(p, NotificationKind.overdue).toList();
       expect(n.first.date, t0.addDays(1));
       expect(n.first.body, '1 overdue · ₹100 · highest 5 days');

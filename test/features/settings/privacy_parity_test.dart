@@ -18,10 +18,10 @@ void main() {
       .trim();
 
   test('privacySections headings equal the hosted page <h2> headings', () {
-    final h2 = RegExp(r'<h2[^>]*>(.*?)</h2>', dotAll: true)
-        .allMatches(html)
-        .map((m) => unescape(m.group(1)!))
-        .toList();
+    final h2 = RegExp(
+      r'<h2[^>]*>(.*?)</h2>',
+      dotAll: true,
+    ).allMatches(html).map((m) => unescape(m.group(1)!)).toList();
     expect(h2, isNotEmpty);
     expect(privacySections.map((s) => s.heading).toList(), h2);
   });

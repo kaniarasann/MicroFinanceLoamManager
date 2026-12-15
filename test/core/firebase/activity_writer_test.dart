@@ -97,18 +97,20 @@ void main() {
     Future<ActivityEvent> readBack(String id) async =>
         (await TypedRefs(db).activity('co-1').doc(id).get()).data()!;
 
-    test('addTo writes one doc in the batch, readable through the codec',
-        () async {
-      final b = db.batch();
-      writer.addTo(b, 'co-1', _created());
-      await b.commit();
-      final back = await readBack('act-1');
-      expect(back.type, ActivityType.loanCreated);
-      expect(back.subjectLabel, 'Loan #07 · Anita Sharma');
-      expect(back.occurredAt, _now);
-      expect(back.recordedAt, isNotNull);
-      expect(back.amount, makeContract().netDisbursed);
-    });
+    test(
+      'addTo writes one doc in the batch, readable through the codec',
+      () async {
+        final b = db.batch();
+        writer.addTo(b, 'co-1', _created());
+        await b.commit();
+        final back = await readBack('act-1');
+        expect(back.type, ActivityType.loanCreated);
+        expect(back.subjectLabel, 'Loan #07 · Anita Sharma');
+        expect(back.occurredAt, _now);
+        expect(back.recordedAt, isNotNull);
+        expect(back.amount, makeContract().netDisbursed);
+      },
+    );
 
     test('asOp adds the same write', () async {
       final b = db.batch();

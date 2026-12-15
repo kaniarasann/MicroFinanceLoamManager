@@ -9,7 +9,7 @@ import '../../../../core/platform/contact_picker.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/validation/borrower_validators.dart';
 import '../../../../core/widgets/adaptive_sheet.dart';
-import '../../../../core/widgets/form_reveal.dart';
+import '../../../../core/widgets/form_gate.dart';
 import '../../../../core/widgets/phone_field.dart';
 import '../../../../domain/models/models.dart';
 import '../../application/borrower_providers.dart';
@@ -57,14 +57,27 @@ class BorrowerForm extends ConsumerStatefulWidget {
   ConsumerState<BorrowerForm> createState() => _BorrowerFormState();
 }
 
+/// FormGate field id of the mobile number.
+const String _phoneField = 'phone';
+
 class _BorrowerFormState extends ConsumerState<BorrowerForm> {
   final GlobalKey<FormState> _form = GlobalKey<FormState>();
   late final TextEditingController _name;
   late final TextEditingController _phone;
   late final TextEditingController _locality;
   late final TextEditingController _notes;
-  bool _busy = false;
   String? _error;
+
+  /// Name / phone validators, the duplicate-number check and Save share
+  /// this gate. While saving it freezes the borrower list the duplicate
+  /// check reads (the new borrower lands in the local cache before the
+  /// server ack).
+  final FormGate _gate = FormGate();
+
+  /// This borrower's id: the stored one, or (adding) the id the new
+  /// borrower will be created with, so its own number is never flagged as
+  /// a duplicate of itself.
+  late final String _selfId;
 
   /// The location to save (null = none); starts as the stored one.
   BorrowerLocation? _location;
@@ -76,6 +89,10 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
   void initState() {
     super.initState();
     final b = widget.existing;
+    _selfId = b?.id ?? ref.read(borrowerActionsProvider).newBorrowerId();
+    // The duplicate-number warning shows as soon as it applies (it also
+    // disables Save, so it must never be hidden).
+    _gate.touch(_phoneField);
     _location = b?.location;
     _name = TextEditingController(text: b?.name ?? '');
     _phone = TextEditingController(
@@ -134,17 +151,40 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
     final id = BorrowerValidators.duplicateOf(
       _phone.text,
       phones,
-      selfId: widget.existing?.id,
+      selfId: _selfId,
     );
     if (id == null) return null;
     return all.firstWhere((Borrower b) => b.id == id);
   }
 
-  Future<void> _save(List<Borrower> all) async {
+  /// The duplicate-number error. The name / phone format errors are the
+  /// fields' own validators, checked by the same gate through the [Form].
+  List<FieldError> _errors(Borrower? duplicate) => <FieldError>[
+    if (duplicate != null)
+      FieldError(
+        _phoneField,
+        BorrowerValidators.duplicatePhone(duplicate.name),
+      ),
+  ];
+
+  /// The write failed: unfreeze and keep the form, showing [message].
+  void _failed(String message) {
+    if (!mounted) return;
+    setState(() {
+      _gate.failed();
+      _error = message;
+    });
+  }
+
+  Future<void> _save(List<Borrower> all, List<FieldError> errors) async {
+    final ok = _gate.trySubmit(
+      errors,
+      form: _form.currentState,
+      freeze: all,
+      revealIn: context,
+    );
     setState(() => _error = null);
-    if (!validateAndRevealFirstError(_form.currentState)) return;
-    if (_duplicate(all) != null) return;
-    setState(() => _busy = true);
+    if (!ok) return;
     final actions = ref.read(borrowerActionsProvider);
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
@@ -154,6 +194,7 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
       final String text;
       if (existing == null) {
         final created = await actions.create(
+          id: _selfId,
           name: _name.text,
           phone: _phone.text,
           locality: _locality.text,
@@ -176,22 +217,26 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
         text = BorrowerCopy.saved(outcome, BorrowerCopy.updated);
       }
       messenger?.showSnackBar(SnackBar(content: Text(text)));
-      if (mounted) navigator.pop(id);
-    } on AppFailure catch (f) {
-      if (mounted) setState(() => _error = f.userMessage);
-    } on Object {
       if (mounted) {
-        setState(() => _error = const UnknownFailure(null).userMessage);
+        setState(_gate.succeeded);
+        navigator.pop(id);
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    } on AppFailure catch (f) {
+      _failed(f.userMessage);
+    } on Object {
+      _failed(const UnknownFailure(null).userMessage);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final all = ref.watch(borrowersProvider).value ?? const <Borrower>[];
-    final duplicate = _duplicate(all);
+    // Frozen while saving: never re-check against our own pending write.
+    final all = _gate.frozenOr(
+      ref.watch(borrowersProvider).value ?? const <Borrower>[],
+    );
+    final errors = _errors(_duplicate(all));
+    final duplicateError = _gate.errorFor(errors, _phoneField);
+    final busy = _gate.saving;
     final editing = widget.existing != null;
     return Form(
       key: _form,
@@ -226,9 +271,9 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
             label: 'Mobile number',
             required: true,
             autovalidateMode: _phoneAutovalidate,
-            onPickContact: _busy ? null : () => unawaited(_pickContact()),
+            onPickContact: busy ? null : () => unawaited(_pickContact()),
           ),
-          if (duplicate != null) ...<Widget>[
+          if (duplicateError != null) ...<Widget>[
             const SizedBox(height: AppSpacing.xs),
             Row(
               key: const ValueKey<String>('borrower_phone_duplicate'),
@@ -241,7 +286,7 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
                 const SizedBox(width: AppSpacing.xs),
                 Expanded(
                   child: Text(
-                    BorrowerValidators.duplicatePhone(duplicate.name),
+                    duplicateError,
                     style: AppTextStyles.bodySm.copyWith(
                       color: AppColors.overdue,
                     ),
@@ -279,7 +324,7 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
           const SizedBox(height: AppSpacing.md),
           LocationCaptureField(
             initial: widget.existing?.location,
-            enabled: !_busy,
+            enabled: !busy,
             onChanged: (BorrowerLocation? l) => _location = l,
           ),
           if (_error != null) ...<Widget>[
@@ -293,10 +338,10 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
           const SizedBox(height: AppSpacing.lg),
           FilledButton(
             key: const ValueKey<String>('borrower_save'),
-            onPressed: _busy || duplicate != null
+            onPressed: !_gate.canSave(errors)
                 ? null
-                : () => unawaited(_save(all)),
-            child: _busy
+                : () => unawaited(_save(all, errors)),
+            child: busy
                 ? const SizedBox.square(
                     dimension: AppSizes.iconSm,
                     child: CircularProgressIndicator(
@@ -308,7 +353,7 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
           ),
           const SizedBox(height: AppSpacing.sm),
           TextButton(
-            onPressed: _busy ? null : () => Navigator.of(context).pop(),
+            onPressed: busy ? null : () => Navigator.of(context).pop(),
             child: const Text('Cancel'),
           ),
         ],

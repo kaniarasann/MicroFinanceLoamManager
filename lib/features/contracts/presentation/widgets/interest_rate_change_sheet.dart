@@ -11,6 +11,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/civil_date.dart';
 import '../../../../core/time/today_provider.dart';
 import '../../../../core/widgets/adaptive_sheet.dart';
+import '../../../../core/widgets/form_gate.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../application/contract_providers.dart';
 import '../../application/interest_labels.dart';
@@ -37,14 +38,24 @@ class InterestRateChangeSheet extends ConsumerStatefulWidget {
       _InterestRateChangeSheetState();
 }
 
+/// FormGate field id of the new rate.
+const String _rateField = 'rate';
+
 class _InterestRateChangeSheetState
     extends ConsumerState<InterestRateChangeSheet> {
   final TextEditingController _rate = TextEditingController();
   final TextEditingController _note = TextEditingController();
   CivilDate? _from;
-  bool _touched = false;
-  bool _busy = false;
   String? _error;
+
+  /// One error source for the new rate and Confirm. While saving it freezes
+  /// "today" (the effective-from choices and the baseline rate read it).
+  final FormGate _gate = FormGate();
+
+  List<FieldError> _errors(int? bps, int currentBps) => <FieldError>[
+    if (rateChangeError(bps, currentBps: currentBps) case final String e)
+      FieldError(_rateField, e),
+  ];
 
   @override
   void dispose() {
@@ -53,11 +64,17 @@ class _InterestRateChangeSheetState
     super.dispose();
   }
 
-  Future<void> _confirm(CivilDate from, int bps) async {
+  Future<void> _confirm(
+    CivilDate from,
+    int bps,
+    CivilDate today,
+    List<FieldError> errors,
+  ) async {
+    final ok = _gate.trySubmit(errors, freeze: today, revealIn: context);
     setState(() {
-      _busy = true;
-      _error = null;
+      if (ok) _error = null;
     });
+    if (!ok) return;
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final note = _note.text.trim();
@@ -79,21 +96,29 @@ class _InterestRateChangeSheetState
           ),
         ),
       );
-      if (mounted) navigator.pop(true);
-    } on AppFailure catch (f) {
-      if (mounted) setState(() => _error = f.userMessage);
-    } on Object {
       if (mounted) {
-        setState(() => _error = const UnknownFailure(null).userMessage);
+        setState(_gate.succeeded);
+        navigator.pop(true);
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    } on AppFailure catch (f) {
+      _failed(f.userMessage);
+    } on Object {
+      _failed(const UnknownFailure(null).userMessage);
     }
+  }
+
+  /// The write failed: unfreeze and keep the form, showing [message].
+  void _failed(String message) {
+    if (!mounted) return;
+    setState(() {
+      _gate.failed();
+      _error = message;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final today = ref.watch(todayProvider);
+    final today = _gate.frozenOr(ref.watch(todayProvider));
     final view = widget.view;
     final c = view.contract;
     final ip = view.interest;
@@ -114,9 +139,10 @@ class _InterestRateChangeSheetState
         '${upcoming == null ? '' : ' · ${ratePercentFixed(upcoming.$2)} '
                   'from ${formatCivilDateDayMonth(upcoming.$1)}'}';
     final bps = parseRateBps(_rate.text);
-    final error = rateChangeError(bps, currentBps: current);
+    final errors = _errors(bps, current);
     final principal = ip?.principalOutstanding ?? c.sanctioned;
-    final canSubmit = !_busy && error == null && ip != null;
+    final canSubmit = _gate.canSave(errors) && ip != null;
+    final busy = _gate.saving;
     return Column(
       key: const ValueKey<String>('rate_change_sheet'),
       mainAxisSize: MainAxisSize.min,
@@ -163,12 +189,12 @@ class _InterestRateChangeSheetState
           autofocus: true,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           style: AppTextStyles.bodyLgTabular,
-          onChanged: (String _) => setState(() => _touched = true),
+          onChanged: (String _) => setState(() => _gate.touch(_rateField)),
           decoration: InputDecoration(
             labelText: 'New rate per $per',
             hintText: '1.50',
             suffixText: '%',
-            errorText: _touched ? error : null,
+            errorText: _gate.errorFor(errors, _rateField),
           ),
         ),
         const SizedBox(height: AppSpacing.md),
@@ -190,13 +216,11 @@ class _InterestRateChangeSheetState
                   style: AppTextStyles.labelMdTabular,
                 ),
                 selected: d == from,
-                onSelected: _busy
-                    ? null
-                    : (bool _) => setState(() => _from = d),
+                onSelected: busy ? null : (bool _) => setState(() => _from = d),
               ),
           ],
         ),
-        if (bps != null && error == null) ...<Widget>[
+        if (bps != null && errors.isEmpty) ...<Widget>[
           const SizedBox(height: AppSpacing.md),
           _Preview(
             from: from,
@@ -245,8 +269,10 @@ class _InterestRateChangeSheetState
         const SizedBox(height: AppSpacing.md),
         FilledButton(
           key: const ValueKey<String>('rate_confirm'),
-          onPressed: canSubmit ? () => unawaited(_confirm(from, bps!)) : null,
-          child: _busy
+          onPressed: canSubmit
+              ? () => unawaited(_confirm(from, bps!, today, errors))
+              : null,
+          child: busy
               ? const SizedBox.square(
                   dimension: AppSizes.iconSm,
                   child: CircularProgressIndicator(

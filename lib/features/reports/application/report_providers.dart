@@ -1,11 +1,15 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/firebase/firebase_providers.dart';
+import '../../../core/money/money.dart';
 import '../../../core/time/clock_provider.dart';
 import '../../../core/time/civil_date.dart';
 import '../../../core/time/today_provider.dart';
+import '../../../domain/ledger/overdue_tracker.dart';
+import '../../../domain/ledger/portfolio_metrics.dart';
 import '../../../domain/models/models.dart';
 import '../../../domain/reports/report_builder.dart';
+import '../../../domain/reports/report_charts.dart';
 import '../../../domain/reports/report_model.dart';
 import '../../../domain/reports/report_range.dart';
 import '../../company/application/company_providers.dart';
@@ -46,7 +50,7 @@ final class ReportRangeState {
   final String? error;
 }
 
-/// This month / Last month / Custom (IST, at most 366 days). Reset when the
+/// Today / This month / Last month / Custom (IST, at most 366 days). Reset when the
 /// Reports screen closes.
 @riverpod
 class ReportRangeController extends _$ReportRangeController {
@@ -60,6 +64,8 @@ class ReportRangeController extends _$ReportRangeController {
   void select(ReportRangeKind kind) {
     final today = ref.read(todayProvider);
     switch (kind) {
+      case ReportRangeKind.today:
+        state = _of(ReportRange.today(today));
       case ReportRangeKind.thisMonth:
         state = _of(ReportRange.thisMonth(today));
       case ReportRangeKind.lastMonth:
@@ -89,7 +95,7 @@ class ReportRangeController extends _$ReportRangeController {
 @riverpod
 class ReportSectionsController extends _$ReportSectionsController {
   @override
-  Set<ReportSection> build() => ReportSection.defaults;
+  Set<ReportSection> build() => ReportSection.recommended;
 
   void set(ReportSection section, {required bool on}) {
     if (section == ReportSection.summary) return;
@@ -112,6 +118,13 @@ Future<ReportData> reportData(Ref ref, ReportRange range) async {
 
 /// The report for the chosen range and sections, or null while the custom
 /// dates are invalid. The preview and both exports render this model.
+///
+/// Promise outcomes are derived as of today. The overdue snapshot's
+/// Promised group ([reportPromisedLoansProvider]) is read only with the
+/// overdue section, and the daily chart's due per day
+/// ([reportDueByDayProvider]) only with the itemised section (both watch
+/// the whole ledger). Due is reliable from the dashboard's history window
+/// start (`chartWindowStart`), which the chart and its caption respect.
 @riverpod
 AsyncValue<ReportModel>? reportPreview(Ref ref) {
   final range = ref.watch(reportRangeControllerProvider).range;
@@ -119,9 +132,14 @@ AsyncValue<ReportModel>? reportPreview(Ref ref) {
   final sections = ref.watch(reportSectionsControllerProvider);
   final data = ref.watch(reportDataProvider(range));
   final members = ref.watch(companyMembersProvider).value ?? const <Member>[];
-  final overdueLoans = sections.contains(ReportSection.overdue)
-      ? ref.watch(overdueLoansProvider)
-      : null;
+  final withOverdue = sections.contains(ReportSection.overdue);
+  final overdueLoans = withOverdue ? ref.watch(overdueLoansProvider) : null;
+  final promised = withOverdue
+      ? ref.watch(reportPromisedLoansProvider)
+      : const <PromisedLoan>[];
+  final dueByDay = sections.contains(ReportSection.collectionsItemised)
+      ? ref.watch(reportDueByDayProvider(range))
+      : const <CivilDate, Money>{};
   final today = ref.watch(todayProvider);
   final company = ref.watch(activeCompanyNameProvider) ?? '';
   final author = ref.watch(ledgerActorNameProvider);
@@ -140,7 +158,32 @@ AsyncValue<ReportModel>? reportPreview(Ref ref) {
       },
       overdue: overdueLoans == null
           ? null
-          : OverdueSnapshot(asOf: today, loans: overdueLoans),
+          : OverdueSnapshot(
+              asOf: today,
+              loans: overdueLoans,
+              promised: promised,
+            ),
+      today: today,
+      dueByDay: dueByDay,
+      dueReliableFrom: chartWindowStart(today),
     ),
   );
+}
+
+/// The overdue tracker's Promised group (loans whose open promise holds
+/// overdue money), for `OverdueSnapshot.promised` (E-3).
+@riverpod
+List<PromisedLoan> reportPromisedLoans(Ref ref) {
+  final m = ref.watch(portfolioProvider).value;
+  return m == null
+      ? const <PromisedLoan>[]
+      : PromisedGroup.of(m.promisedLoans).loans;
+}
+
+/// Σ effective due per day of [range] (`dueByDayFrom`), for
+/// `buildReport(dueByDay:)` and the daily due-vs-collected chart.
+@riverpod
+Map<CivilDate, Money> reportDueByDay(Ref ref, ReportRange range) {
+  final m = ref.watch(portfolioProvider).value;
+  return m == null ? const <CivilDate, Money>{} : dueByDayFrom(m, range);
 }

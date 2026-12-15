@@ -13,6 +13,7 @@ import '../../../../core/time/civil_date.dart';
 import '../../../../core/time/today_provider.dart';
 import '../../../../core/widgets/adaptive_sheet.dart';
 import '../../../../core/widgets/currency_field.dart';
+import '../../../../core/widgets/form_gate.dart';
 import '../../../../core/widgets/segmented_toggle.dart';
 import '../../../../core/widgets/status_pill.dart';
 import '../../../../domain/ledger/ledger.dart'
@@ -39,6 +40,10 @@ enum _Chip { full, partial, advance, close, interestOnly, withPrincipal }
 
 enum _Tab { record, rollover }
 
+/// FormGate field ids.
+const String _amountField = 'amount';
+const String _reasonField = 'waiveReason';
+
 /// `/contracts/{id}/pay` (Stitch "6. Record Payment & Rollover"): a bottom
 /// sheet on phones, a dialog on wider windows (see `AdaptiveSheetPage`).
 /// Owners and collectors record; only owners see the Rollover entry points.
@@ -59,7 +64,6 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
   final TextEditingController _waiveReason = TextEditingController();
   Money? _amount;
   bool _prefilled = false;
-  bool _touched = false;
   bool _partialPicked = false;
 
   /// The "Close loan" chip was tapped (kept while the owner edits the cash
@@ -68,10 +72,14 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
 
   /// Owner: "Settle for less (waive the rest)" is on.
   bool _waive = false;
-  bool _reasonTouched = false;
   CivilDate? _date;
   PaymentMode _mode = PaymentMode.upi;
-  bool _busy = false;
+
+  /// One error source for the amount / reason and Confirm. While a save is
+  /// in flight it freezes the [ContractView] the errors are checked against:
+  /// the payment lands in the local cache before the server ack, and the
+  /// live outstanding / payoff would already include it.
+  final FormGate _gate = FormGate();
   String? _error;
   _Saved? _saved;
 
@@ -101,7 +109,7 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
     _amountText.text = m.isPositive ? formatInrPlain(m) : '';
     setState(() {
       _amount = m.isPositive ? m : null;
-      _touched = true;
+      _gate.touch(_amountField);
       _partialPicked = false;
       _closePicked = close;
       _waive = false;
@@ -116,7 +124,7 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
       setState(() {
         _waive = true;
         _amount = null;
-        _touched = true;
+        _gate.touch(_amountField);
       });
       _amountFocus.requestFocus();
     } else {
@@ -124,15 +132,41 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
     }
   }
 
+  /// Save was pressed: false (first error revealed) when blocked; else the
+  /// gate is saving against the frozen [view].
+  bool _submit(ContractView view, List<FieldError> errors) {
+    final ok = _gate.trySubmit(errors, freeze: view, revealIn: context);
+    setState(() {
+      if (ok) _error = null;
+    });
+    return ok;
+  }
+
+  /// The write failed: unfreeze and keep the sheet, showing [message].
+  void _failed(String message) {
+    if (!mounted) return;
+    setState(() {
+      _gate.failed();
+      _error = message;
+    });
+  }
+
+  /// The write went through: the receipt replaces the form.
+  void _done(_Saved saved) {
+    if (!mounted) return;
+    setState(() {
+      _gate.succeeded();
+      _saved = saved;
+    });
+  }
+
   Future<void> _confirmWaiver(
     ContractView view,
     CivilDate paidOn,
     WaiverSplit split,
+    List<FieldError> errors,
   ) async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
+    if (!_submit(view, errors)) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     final cash = split.cash;
     final mode = cash.isPositive ? _mode : null;
@@ -154,8 +188,8 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
       );
       final c = view.contract;
       if (mounted) {
-        setState(
-          () => _saved = _Saved(
+        _done(
+          _Saved(
             amount: cash,
             balance: Money.zero,
             closed: true,
@@ -176,15 +210,21 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
         );
       }
     } on AppFailure catch (f) {
-      if (mounted) setState(() => _error = f.userMessage);
+      _failed(f.userMessage);
     } on Object {
-      if (mounted) {
-        setState(() => _error = const UnknownFailure(null).userMessage);
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      _failed(const UnknownFailure(null).userMessage);
     }
   }
+
+  /// The single error list of the sheet: the amount (or waiver cash)
+  /// errors, then the waiver reason. Both the field texts and Confirm read
+  /// it.
+  List<FieldError> _errors(List<String> amount, {required bool waiving}) =>
+      <FieldError>[
+        for (final m in amount) FieldError(_amountField, m),
+        if (waiving && _waiveReason.text.trim().isEmpty)
+          const FieldError(_reasonField, 'Enter a reason for the waiver.'),
+      ];
 
   void _close() {
     if (context.canPop()) {
@@ -211,15 +251,13 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
   /// receipt text.
   Future<void> _confirm(
     ContractView view,
-    CivilDate paidOn, {
+    CivilDate paidOn,
+    List<FieldError> errors, {
     InterestPaymentPreview? split,
   }) async {
     final amount = _amount;
     if (amount == null) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
+    if (!_submit(view, errors)) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
       final r = await ref
@@ -241,8 +279,8 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
       _files = const <PreparedAttachment>[];
       final c = view.contract;
       if (mounted) {
-        setState(
-          () => _saved = _Saved(
+        _done(
+          _Saved(
             amount: amount,
             balance: r.balanceAfter,
             closed: r.closed,
@@ -272,13 +310,9 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
         );
       }
     } on AppFailure catch (f) {
-      if (mounted) setState(() => _error = f.userMessage);
+      _failed(f.userMessage);
     } on Object {
-      if (mounted) {
-        setState(() => _error = const UnknownFailure(null).userMessage);
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      _failed(const UnknownFailure(null).userMessage);
     }
   }
 
@@ -299,7 +333,8 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
       );
     }
     final async = ref.watch(contractViewProvider(widget.contractId));
-    final view = async.value;
+    // Frozen while saving: never re-validate against our own pending write.
+    final view = _gate.frozenOr<ContractView?>(async.value);
     if (view == null) {
       return SizedBox(
         key: const ValueKey<String>('record_payment_loading'),
@@ -353,19 +388,17 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
     final showWaive = isOwner && chip == _Chip.close;
     final waiving = showWaive && _waive;
     final split = WaiverSplit(cash: amount, outstanding: p.outstanding);
-    final reasonMissing = _waiveReason.text.trim().isEmpty;
-    final errors = waiving
+    final amountErrors = waiving
         ? <String>[if (split.error != null) split.error!]
         : <String>[
             for (final e in validateRecordAmount(_amount, c, p.outstanding))
               e.message,
           ];
-    final amountError = _touched && errors.isNotEmpty ? errors.first : null;
+    final errors = _errors(amountErrors, waiving: waiving);
     final after = late ? Money.zero : p.outstanding - amount;
     final closesLoan = waiving || (!late && canClose && after.isZero);
     final paidOn = _date ?? today;
-    final canSubmit =
-        !closed && errors.isEmpty && !_busy && !(waiving && reasonMissing);
+    final canSubmit = !closed && _gate.canSave(errors);
     return Column(
       key: const ValueKey<String>('record_payment_sheet'),
       mainAxisSize: MainAxisSize.min,
@@ -450,11 +483,11 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
           focusNode: _amountFocus,
           large: true,
           label: waiving ? 'Cash received' : 'Amount received',
-          errorText: amountError,
+          errorText: _gate.errorFor(errors, _amountField),
           enabled: !closed,
           onChanged: (Money? m) => setState(() {
             _amount = m;
-            _touched = true;
+            _gate.touch(_amountField);
             _partialPicked = false;
             if (!waiving) _closePicked = false;
           }),
@@ -537,14 +570,13 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
               controller: _waiveReason,
               maxLength: 200,
               textCapitalization: TextCapitalization.sentences,
-              onChanged: (String _) => setState(() => _reasonTouched = true),
+              onChanged: (String _) =>
+                  setState(() => _gate.touch(_reasonField)),
               decoration: InputDecoration(
                 labelText: 'Reason for waiver',
                 hintText: 'e.g. Early closure discount',
                 counterText: '',
-                errorText: _reasonTouched && reasonMissing
-                    ? 'Enter a reason for the waiver.'
-                    : null,
+                errorText: _gate.errorFor(errors, _reasonField),
               ),
             ),
           ],
@@ -610,9 +642,9 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
           onPressed: !canSubmit
               ? null
               : waiving
-              ? () => unawaited(_confirmWaiver(view, paidOn, split))
-              : () => unawaited(_confirm(view, paidOn)),
-          child: _busy
+              ? () => unawaited(_confirmWaiver(view, paidOn, split, errors))
+              : () => unawaited(_confirm(view, paidOn, errors)),
+          child: _gate.saving
               ? const SizedBox.square(
                   dimension: AppSizes.iconSm,
                   child: CircularProgressIndicator(
@@ -621,9 +653,9 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
                   ),
                 )
               : Text(
-                  closesLoan && errors.isEmpty
+                  closesLoan && amountErrors.isEmpty
                       ? 'Confirm & close loan'
-                      : errors.isEmpty
+                      : amountErrors.isEmpty
                       ? 'Confirm & record ${formatInr(amount)} '
                             '(${paymentModeLabel(_mode)})'
                       : 'Confirm & record',
@@ -708,7 +740,7 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
       const SizedBox(height: AppSpacing.md),
       PendingAttachmentsField(
         files: _files,
-        enabled: !_busy,
+        enabled: !_gate.saving,
         onChanged: (List<PreparedAttachment> f) => setState(() => _files = f),
       ),
     ],
@@ -752,8 +784,7 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
     final showWaive = isOwner && chip == _Chip.close;
     final waiving = showWaive && _waive;
     final waiver = WaiverSplit(cash: amount, outstanding: payoff);
-    final reasonMissing = _waiveReason.text.trim().isEmpty;
-    final errors = waiving
+    final amountErrors = waiving
         ? <String>[if (waiver.error != null) waiver.error!]
         : <String>[
             if (!amount.isPositive) 'Amount must be more than ₹0.',
@@ -761,13 +792,12 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
               'The most this loan can take on this date is '
                   '${formatInr(payoff)} (payoff).',
           ];
-    final amountError = _touched && errors.isNotEmpty ? errors.first : null;
-    final preview = !closed && !waiving && errors.isEmpty
+    final errors = _errors(amountErrors, waiving: waiving);
+    final preview = !closed && !waiving && amountErrors.isEmpty
         ? ip.previewAllocation(amount, paidOn)
         : null;
     final closesLoan = waiving || (preview?.closesLoan ?? false);
-    final canSubmit =
-        !closed && errors.isEmpty && !_busy && !(waiving && reasonMissing);
+    final canSubmit = !closed && _gate.canSave(errors);
     final rateBps = ip.rateBpsFor(ip.nextDue?.date ?? paidOn);
     final waived = waiver.waiver.isNegative ? Money.zero : waiver.waiver;
 
@@ -822,11 +852,11 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
           focusNode: _amountFocus,
           large: true,
           label: waiving ? 'Cash received' : 'Amount received',
-          errorText: amountError,
+          errorText: _gate.errorFor(errors, _amountField),
           enabled: !closed,
           onChanged: (Money? m) => setState(() {
             _amount = m;
-            _touched = true;
+            _gate.touch(_amountField);
             _partialPicked = false;
             if (!waiving) _closePicked = false;
           }),
@@ -896,14 +926,13 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
               controller: _waiveReason,
               maxLength: 200,
               textCapitalization: TextCapitalization.sentences,
-              onChanged: (String _) => setState(() => _reasonTouched = true),
+              onChanged: (String _) =>
+                  setState(() => _gate.touch(_reasonField)),
               decoration: InputDecoration(
                 labelText: 'Reason for waiver',
                 hintText: 'e.g. Early closure discount',
                 counterText: '',
-                errorText: _reasonTouched && reasonMissing
-                    ? 'Enter a reason for the waiver.'
-                    : null,
+                errorText: _gate.errorFor(errors, _reasonField),
               ),
             ),
           ],
@@ -941,11 +970,11 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
           onPressed: !canSubmit
               ? null
               : waiving
-              ? () => unawaited(_confirmWaiver(view, paidOn, waiver))
-              : () => unawaited(_confirm(view, paidOn, split: preview)),
-          label: closesLoan && errors.isEmpty
+              ? () => unawaited(_confirmWaiver(view, paidOn, waiver, errors))
+              : () => unawaited(_confirm(view, paidOn, errors, split: preview)),
+          label: closesLoan && amountErrors.isEmpty
               ? 'Confirm & close loan'
-              : errors.isEmpty
+              : amountErrors.isEmpty
               ? 'Confirm & record ${formatInr(amount)} '
                     '(${paymentModeLabel(_mode)})'
               : 'Confirm & record',
@@ -971,7 +1000,7 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
     FilledButton(
       key: const ValueKey<String>('pay_confirm'),
       onPressed: onPressed,
-      child: _busy
+      child: _gate.saving
           ? const SizedBox.square(
               dimension: AppSizes.iconSm,
               child: CircularProgressIndicator(

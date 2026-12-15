@@ -14,7 +14,7 @@ const int notificationWindowDays = 14;
 /// daily digest still covers those rows).
 const int maxInstallmentReminders = 300;
 
-/// The three kinds of collection notification.
+/// The kinds of collection notification.
 enum NotificationKind {
   /// "5 collections due today · ₹42,500" → Dashboard, Due Today.
   digest,
@@ -22,8 +22,14 @@ enum NotificationKind {
   /// "Suresh Verma · Loan #04 · ₹3,500 due today" → Record Payment.
   installment,
 
-  /// "3 overdue · ₹25,500 · highest 5 days" → Overdue tracker.
+  /// "3 overdue · ₹25,500 · highest 5 days" → Overdue tracker. Money an
+  /// open promise holds is left out until its promised date has passed.
   overdue,
+
+  /// "Suresh Verma promised ₹3,500 today · Loan #04" on the promised date
+  /// → Record Payment for that loan (B-6). Follows the overdue-nudge
+  /// setting.
+  promise,
 }
 
 /// A wall-clock time of day in IST.
@@ -86,7 +92,7 @@ final class PlannedNotification {
   });
 
   /// Stable within a plan: digests 100+day, nudges 200+day, reminders
-  /// 1000+n. The scheduler cancels everything before re-scheduling.
+  /// 1000+n, promise reminders 2000+n. The scheduler cancels everything before re-scheduling.
   final int id;
   final NotificationKind kind;
   final CivilDate date;
@@ -94,7 +100,8 @@ final class PlannedNotification {
   final String title;
   final String body;
 
-  /// [NotificationKind.installment] only: the loan to collect on.
+  /// [NotificationKind.installment] and [NotificationKind.promise]: the loan
+  /// to collect on.
   final String? contractId;
 
   /// The company the plan was made for (deep links carry it, so a tapped
@@ -126,6 +133,7 @@ final class PlannedNotification {
 const int digestIdBase = 100;
 const int overdueIdBase = 200;
 const int installmentIdBase = 1000;
+const int promiseIdBase = 2000;
 
 /// Builds the local-notification plan for the active company.
 ///
@@ -136,7 +144,14 @@ const int installmentIdBase = 1000;
 ///   (`PortfolioMetrics.dueItemsBetween`). History rows, auto-extension rows
 ///   (they re-plan money that is already overdue) and fully paid rows never
 ///   notify.
-/// - [overdue]: today's overdue rows (`PortfolioMetrics.overdueList`).
+/// - [overdue]: today's overdue rows (`PortfolioMetrics.overdueList`), less
+///   what open promises hold.
+/// - [promised]: loans whose open promise holds money
+///   (`PortfolioMetrics.promisedLoans`). Each gets one reminder on its
+///   promised date (overdue-nudge setting); its held overdue money joins
+///   the nudge only after that date (the plan assumes it is broken). Kept
+///   or withdrawn promises drop out of the inputs, so the re-run plan
+///   cancels their reminder.
 /// - [companyId]: carried on every entry (deep links name their company).
 ///   Ids are per plan, not per company: the scheduler cancels every pending
 ///   and delivered notification when the active company changes.
@@ -153,6 +168,7 @@ List<PlannedNotification> planCollectionNotifications({
   required int nowMinuteOfDay,
   required List<DueRowItem> rows,
   required List<OverdueItem> overdue,
+  List<PromisedLoan> promised = const <PromisedLoan>[],
   required String companyName,
   String? companyId,
   int windowDays = notificationWindowDays,
@@ -172,6 +188,7 @@ List<PlannedNotification> planCollectionNotifications({
 
   final out = <PlannedNotification>[];
   var reminders = 0;
+  var promiseReminders = 0;
   for (var d = 0; d < windowDays; d++) {
     if (d == 0 && nowMinuteOfDay >= time.minuteOfDay) continue;
     final date = today.addDays(d);
@@ -219,6 +236,27 @@ List<PlannedNotification> planCollectionNotifications({
     }
 
     if (prefs.overdueNudgeEnabled) {
+      for (final l in promised) {
+        if (l.promisedOn != date) continue;
+        out.add(
+          PlannedNotification(
+            id: promiseIdBase + promiseReminders,
+            kind: NotificationKind.promise,
+            date: date,
+            time: time,
+            title: companyName,
+            companyId: companyId,
+            body:
+                '${l.borrowerName} promised ${formatInr(l.toCollect)} today · '
+                'Loan ${_loanNo(l.loanNo)}',
+            contractId: l.contractId,
+          ),
+        );
+        promiseReminders++;
+      }
+    }
+
+    if (prefs.overdueNudgeEnabled) {
       var count = 0;
       var amount = 0;
       var maxDays = 0;
@@ -230,9 +268,27 @@ List<PlannedNotification> planCollectionNotifications({
       }
       for (final r in open) {
         if (!r.dueDate.isBefore(date)) continue;
+        // Held money stays out while its promise is open (through the
+        // promised date).
+        final held = r.promisedOn != null && !date.isAfter(r.promisedOn!)
+            ? r.held
+            : Money.zero;
+        final left = r.remaining - held;
+        if (!left.isPositive) continue;
         count++;
-        amount += r.remaining.paise;
+        amount += left.paise;
         final days = r.dueDate.daysBetween(date);
+        if (days > maxDays) maxDays = days;
+      }
+      for (final l in promised) {
+        // From the day after the promised date the plan assumes it broken:
+        // its held overdue money is overdue again.
+        if (!date.isAfter(l.promisedOn) || !l.heldOverdue.isPositive) {
+          continue;
+        }
+        count += l.heldOverdueRows;
+        amount += l.heldOverdue.paise;
+        final days = l.daysOverdue + d;
         if (days > maxDays) maxDays = days;
       }
       if (count > 0) {

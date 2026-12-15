@@ -166,23 +166,23 @@ void main() {
       );
     });
 
-    test(
-      'payment, reschedule, attachment-added and location are any-member',
-      () {
-        expect(
-          <ActivityType>[
-            for (final t in ActivityType.values)
-              if (t.anyMember) t,
-          ],
-          <ActivityType>[
-            ActivityType.paymentRecorded,
-            ActivityType.installmentRescheduled,
-            ActivityType.attachmentAdded,
-            ActivityType.borrowerLocationSet,
-          ],
-        );
-      },
-    );
+    test('payment, reschedule, attachment-added, location and promises are '
+        'any-member', () {
+      expect(
+        <ActivityType>[
+          for (final t in ActivityType.values)
+            if (t.anyMember) t,
+        ],
+        <ActivityType>[
+          ActivityType.paymentRecorded,
+          ActivityType.installmentRescheduled,
+          ActivityType.attachmentAdded,
+          ActivityType.borrowerLocationSet,
+          ActivityType.promiseRecorded,
+          ActivityType.promiseWithdrawn,
+        ],
+      );
+    });
   });
 
   group('loan factories', () {

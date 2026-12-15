@@ -1,0 +1,518 @@
+{
+  "generatedBy": "test/features/promises/s12_promise_rules_fixture_test.dart",
+  "ownerUid": "uid-owner",
+  "collectorUids": [
+    "col",
+    "col2"
+  ],
+  "contracts": [
+    {
+      "id": "c-up",
+      "borrowerId": "b1",
+      "borrowerName": "Anita Sharma",
+      "loanNo": 4,
+      "kind": "upfront"
+    },
+    {
+      "id": "c-int",
+      "borrowerId": "b2",
+      "borrowerName": "Suresh Verma",
+      "loanNo": 5,
+      "kind": "interest"
+    }
+  ],
+  "steps": [
+    {
+      "name": "collector records a promise (notHome, no text)",
+      "uid": "col",
+      "promiseId": "s12-0",
+      "batch": [
+        {
+          "op": "set",
+          "path": "activity/s12-1",
+          "data": {
+            "type": "promiseRecorded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "col",
+            "actorName": "Suresh",
+            "actorRole": "collector",
+            "occurredAt": {
+              "__ts": [
+                1797226200,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-col",
+            "subjectKind": "contract",
+            "subjectId": "c-up",
+            "subjectLabel": "Loan #04 · Anita Sharma",
+            "contractId": "c-up",
+            "borrowerId": "b1",
+            "loanNo": 4,
+            "amountPaise": 350000,
+            "meta": {
+              "promiseId": "s12-0",
+              "promisedOn": "2026-12-16",
+              "reasonCode": "notHome"
+            },
+            "schemaVersion": 1
+          }
+        },
+        {
+          "op": "set",
+          "path": "promises/s12-0",
+          "data": {
+            "type": "promise",
+            "contractId": "c-up",
+            "borrowerId": "b1",
+            "loanNo": 4,
+            "promisedOn": "2026-12-16",
+            "amountPaise": 350000,
+            "reasonCode": "notHome",
+            "recordedOnDate": "2026-12-14",
+            "activityId": "s12-1",
+            "recordedBy": "col",
+            "recordedByName": "Suresh",
+            "clientRecordedAt": {
+              "__ts": [
+                1797226200,
+                0
+              ]
+            },
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "owner records a promise (other + text, interest loan)",
+      "uid": "uid-owner",
+      "promiseId": "s12-2",
+      "batch": [
+        {
+          "op": "set",
+          "path": "activity/s12-3",
+          "data": {
+            "type": "promiseRecorded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797226200,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-uid-owner",
+            "subjectKind": "contract",
+            "subjectId": "c-int",
+            "subjectLabel": "Loan #05 · Suresh Verma",
+            "contractId": "c-int",
+            "borrowerId": "b2",
+            "loanNo": 5,
+            "amountPaise": 19600,
+            "reason": "Shop closed for a wedding",
+            "meta": {
+              "promiseId": "s12-2",
+              "promisedOn": "2026-12-16",
+              "reasonCode": "other"
+            },
+            "schemaVersion": 1
+          }
+        },
+        {
+          "op": "set",
+          "path": "promises/s12-2",
+          "data": {
+            "type": "promise",
+            "contractId": "c-int",
+            "borrowerId": "b2",
+            "loanNo": 5,
+            "promisedOn": "2026-12-16",
+            "amountPaise": 19600,
+            "reasonCode": "other",
+            "reasonText": "Shop closed for a wedding",
+            "recordedOnDate": "2026-12-14",
+            "activityId": "s12-3",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797226200,
+                0
+              ]
+            },
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "collector withdraws own promise (no note)",
+      "uid": "col",
+      "promiseId": "s12-4",
+      "batch": [
+        {
+          "op": "set",
+          "path": "activity/s12-5",
+          "data": {
+            "type": "promiseWithdrawn",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "col",
+            "actorName": "Suresh",
+            "actorRole": "collector",
+            "occurredAt": {
+              "__ts": [
+                1797226200,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-col",
+            "subjectKind": "contract",
+            "subjectId": "c-up",
+            "subjectLabel": "Loan #04 · Anita Sharma",
+            "contractId": "c-up",
+            "borrowerId": "b1",
+            "loanNo": 4,
+            "meta": {
+              "promiseId": "s12-0",
+              "promisedOn": "2026-12-16",
+              "reasonCode": "notHome",
+              "withdrawalId": "s12-4"
+            },
+            "schemaVersion": 1
+          }
+        },
+        {
+          "op": "set",
+          "path": "promises/s12-4",
+          "data": {
+            "type": "withdrawal",
+            "contractId": "c-up",
+            "borrowerId": "b1",
+            "loanNo": 4,
+            "recordedOnDate": "2026-12-14",
+            "withdrawsId": "s12-0",
+            "activityId": "s12-5",
+            "recordedBy": "col",
+            "recordedByName": "Suresh",
+            "clientRecordedAt": {
+              "__ts": [
+                1797226200,
+                0
+              ]
+            },
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "collector records a promise (paymentDelayed + text)",
+      "uid": "col",
+      "promiseId": "s12-6",
+      "batch": [
+        {
+          "op": "set",
+          "path": "activity/s12-7",
+          "data": {
+            "type": "promiseRecorded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "col",
+            "actorName": "Suresh",
+            "actorRole": "collector",
+            "occurredAt": {
+              "__ts": [
+                1797226200,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-col",
+            "subjectKind": "contract",
+            "subjectId": "c-up",
+            "subjectLabel": "Loan #04 · Anita Sharma",
+            "contractId": "c-up",
+            "borrowerId": "b1",
+            "loanNo": 4,
+            "amountPaise": 350000,
+            "reason": "Salary on Wednesday",
+            "meta": {
+              "promiseId": "s12-6",
+              "promisedOn": "2026-12-21",
+              "reasonCode": "paymentDelayed"
+            },
+            "schemaVersion": 1
+          }
+        },
+        {
+          "op": "set",
+          "path": "promises/s12-6",
+          "data": {
+            "type": "promise",
+            "contractId": "c-up",
+            "borrowerId": "b1",
+            "loanNo": 4,
+            "promisedOn": "2026-12-21",
+            "amountPaise": 350000,
+            "reasonCode": "paymentDelayed",
+            "reasonText": "Salary on Wednesday",
+            "recordedOnDate": "2026-12-14",
+            "activityId": "s12-7",
+            "recordedBy": "col",
+            "recordedByName": "Suresh",
+            "clientRecordedAt": {
+              "__ts": [
+                1797226200,
+                0
+              ]
+            },
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "owner withdraws the collector promise (with note)",
+      "uid": "uid-owner",
+      "promiseId": "s12-8",
+      "batch": [
+        {
+          "op": "set",
+          "path": "activity/s12-9",
+          "data": {
+            "type": "promiseWithdrawn",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797226200,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-uid-owner",
+            "subjectKind": "contract",
+            "subjectId": "c-up",
+            "subjectLabel": "Loan #04 · Anita Sharma",
+            "contractId": "c-up",
+            "borrowerId": "b1",
+            "loanNo": 4,
+            "reason": "Borrower paid at office",
+            "meta": {
+              "promiseId": "s12-6",
+              "promisedOn": "2026-12-21",
+              "reasonCode": "paymentDelayed",
+              "withdrawalId": "s12-8"
+            },
+            "schemaVersion": 1
+          }
+        },
+        {
+          "op": "set",
+          "path": "promises/s12-8",
+          "data": {
+            "type": "withdrawal",
+            "contractId": "c-up",
+            "borrowerId": "b1",
+            "loanNo": 4,
+            "recordedOnDate": "2026-12-14",
+            "withdrawsId": "s12-6",
+            "note": "Borrower paid at office",
+            "activityId": "s12-9",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797226200,
+                0
+              ]
+            },
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "second collector records a promise (sickEmergency)",
+      "uid": "col2",
+      "promiseId": "s12-10",
+      "batch": [
+        {
+          "op": "set",
+          "path": "activity/s12-11",
+          "data": {
+            "type": "promiseRecorded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "col2",
+            "actorName": "Meena",
+            "actorRole": "collector",
+            "occurredAt": {
+              "__ts": [
+                1797226200,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-col2",
+            "subjectKind": "contract",
+            "subjectId": "c-int",
+            "subjectLabel": "Loan #05 · Suresh Verma",
+            "contractId": "c-int",
+            "borrowerId": "b2",
+            "loanNo": 5,
+            "amountPaise": 1,
+            "meta": {
+              "promiseId": "s12-10",
+              "promisedOn": "2026-12-16",
+              "reasonCode": "sickEmergency"
+            },
+            "schemaVersion": 1
+          }
+        },
+        {
+          "op": "set",
+          "path": "promises/s12-10",
+          "data": {
+            "type": "promise",
+            "contractId": "c-int",
+            "borrowerId": "b2",
+            "loanNo": 5,
+            "promisedOn": "2026-12-16",
+            "amountPaise": 1,
+            "reasonCode": "sickEmergency",
+            "recordedOnDate": "2026-12-14",
+            "activityId": "s12-11",
+            "recordedBy": "col2",
+            "recordedByName": "Meena",
+            "clientRecordedAt": {
+              "__ts": [
+                1797226200,
+                0
+              ]
+            },
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "second collector withdraws own promise",
+      "uid": "col2",
+      "promiseId": "s12-12",
+      "batch": [
+        {
+          "op": "set",
+          "path": "activity/s12-13",
+          "data": {
+            "type": "promiseWithdrawn",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "col2",
+            "actorName": "Meena",
+            "actorRole": "collector",
+            "occurredAt": {
+              "__ts": [
+                1797226200,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-col2",
+            "subjectKind": "contract",
+            "subjectId": "c-int",
+            "subjectLabel": "Loan #05 · Suresh Verma",
+            "contractId": "c-int",
+            "borrowerId": "b2",
+            "loanNo": 5,
+            "reason": "Wrong amount",
+            "meta": {
+              "promiseId": "s12-10",
+              "promisedOn": "2026-12-16",
+              "reasonCode": "sickEmergency",
+              "withdrawalId": "s12-12"
+            },
+            "schemaVersion": 1
+          }
+        },
+        {
+          "op": "set",
+          "path": "promises/s12-12",
+          "data": {
+            "type": "withdrawal",
+            "contractId": "c-int",
+            "borrowerId": "b2",
+            "loanNo": 5,
+            "recordedOnDate": "2026-12-14",
+            "withdrawsId": "s12-10",
+            "note": "Wrong amount",
+            "activityId": "s12-13",
+            "recordedBy": "col2",
+            "recordedByName": "Meena",
+            "clientRecordedAt": {
+              "__ts": [
+                1797226200,
+                0
+              ]
+            },
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

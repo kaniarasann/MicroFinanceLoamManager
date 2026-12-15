@@ -8,6 +8,7 @@ import '../../../domain/models/models.dart';
 import '../../company/application/company_providers.dart'
     show activeCompanyIdProvider, watchCompanyScoped;
 import '../../contracts/application/ledger_providers.dart';
+import '../../promises/application/promise_providers.dart';
 
 part 'portfolio_providers.g.dart';
 
@@ -166,6 +167,8 @@ AsyncValue<PortfolioMetrics> portfolio(Ref ref) {
   final historyInterest = ref.watch(historyInterestProjectionsProvider);
   final today = ref.watch(todayProvider);
   final holder = ref.watch(portfolioHolderProvider);
+  // Never blocks: no promises (the raw figures) until the views are ready.
+  final promiseViews = ref.watch(activePromiseViewsProvider).value;
 
   for (final AsyncValue<Object?> v in <AsyncValue<Object?>>[
     projections,
@@ -223,6 +226,7 @@ AsyncValue<PortfolioMetrics> portfolio(Ref ref) {
     historyInstallments: <String, Installment>{
       for (final i in historyInst.requireValue) i.id: i,
     }.values,
+    promiseViews: promiseViews,
   );
   holder.last = metrics;
   return AsyncData<PortfolioMetrics>(metrics);

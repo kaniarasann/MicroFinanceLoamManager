@@ -5,12 +5,20 @@ import '../models/enums.dart';
 import '../models/ledger_transaction.dart';
 import 'contract_projection.dart';
 import 'interest_projection.dart';
+import 'promise_overlay.dart';
 import 'tx_order.dart';
 
 /// How a borrower (or one contract) stands today. Derived, never stored.
+///
+/// Precedence: overdue > promised > dueToday > onTrack.
 enum Standing {
-  /// At least one installment is past due and not fully paid.
+  /// At least one installment is past due and not fully paid (after any
+  /// open promise's hold).
   overdue,
+
+  /// Nothing overdue once the open promise's hold is applied, and the
+  /// promise covers some overdue or due-today money (B-4).
+  promised,
 
   /// Nothing overdue, but an installment is due today.
   dueToday,
@@ -22,8 +30,12 @@ enum Standing {
   none,
 }
 
-/// The standing of one active contract.
-Standing contractStanding(ContractProjection p) {
+/// The standing of one active contract. [view] is its promise overlay;
+/// without one (or with no open promise) the standing is the projection's.
+Standing contractStanding(ContractProjection p, [PromiseView? view]) {
+  if (view != null && view.isHolding) {
+    return view.hasEffectiveOverdue ? Standing.overdue : Standing.promised;
+  }
   if (p.hasOverdue) return Standing.overdue;
   final dueToday = p.rows.any(
     (ProjectedRow r) => r.status == RowStatus.dueToday && r.isOpen,
@@ -49,6 +61,8 @@ final class BorrowerListStats {
     required this.standing,
     required this.maxDaysOverdue,
     required this.dueThisWeek,
+    this.promisedCount = 0,
+    this.promisedOn,
   });
 
   static const BorrowerListStats empty = BorrowerListStats(
@@ -65,29 +79,50 @@ final class BorrowerListStats {
   final Money outstanding;
   final Standing standing;
 
-  /// Highest days overdue across the active contracts (0 when none).
+  /// Highest days overdue across the active contracts (0 when none), after
+  /// any open promise's hold.
   final int maxDaysOverdue;
   final bool dueThisWeek;
+
+  /// Active contracts whose standing is [Standing.promised], counted apart
+  /// from the overdue ones.
+  final int promisedCount;
+
+  /// The earliest promised date among those contracts (null when none).
+  final CivilDate? promisedOn;
 }
 
 /// Folds one borrower's active projections into [BorrowerListStats].
+/// [views] are the promise overlays by contract id; a contract without one
+/// stands on its projection alone.
 BorrowerListStats borrowerListStats(
   Iterable<ContractProjection> active,
-  CivilDate today,
-) {
+  CivilDate today, {
+  Map<String, PromiseView>? views,
+}) {
   var count = 0;
   var outstanding = Money.zero;
   var maxDays = 0;
   var anyDueToday = false;
   var anyOverdue = false;
+  var promised = 0;
+  CivilDate? promisedOn;
   var week = false;
   for (final p in active) {
     count++;
     outstanding += p.outstanding;
-    switch (contractStanding(p)) {
+    final view = views?[p.contract.id];
+    switch (contractStanding(p, view)) {
       case Standing.overdue:
         anyOverdue = true;
-        if (p.maxDaysOverdue > maxDays) maxDays = p.maxDaysOverdue;
+        final days = effectiveMaxDaysOverdue(p, view);
+        if (days > maxDays) maxDays = days;
+      case Standing.promised:
+        promised++;
+        final on = view!.open!.promisedOn;
+        if (on != null && (promisedOn == null || on.isBefore(promisedOn))) {
+          promisedOn = on;
+        }
       case Standing.dueToday:
         anyDueToday = true;
       case Standing.onTrack:
@@ -101,6 +136,8 @@ BorrowerListStats borrowerListStats(
     standing = Standing.none;
   } else if (anyOverdue) {
     standing = Standing.overdue;
+  } else if (promised > 0) {
+    standing = Standing.promised;
   } else if (anyDueToday) {
     standing = Standing.dueToday;
   } else {
@@ -112,6 +149,8 @@ BorrowerListStats borrowerListStats(
     standing: standing,
     maxDaysOverdue: maxDays,
     dueThisWeek: week,
+    promisedCount: promised,
+    promisedOn: promisedOn,
   );
 }
 
@@ -189,6 +228,7 @@ BorrowerSummary summarizeBorrower({
   required List<Contract> contracts,
   required List<LedgerTransaction> transactions,
   required CivilDate today,
+  Map<String, PromiseView>? views,
 }) {
   final byId = <String, Contract>{
     for (final c in contracts) c.id: c,
@@ -301,7 +341,7 @@ BorrowerSummary summarizeBorrower({
         .where((LedgerEntry e) => e.tx.type == TxType.payment)
         .take(BorrowerSummary.recentReceiptsLimit)
         .toList(growable: false),
-    stats: borrowerListStats(active, today),
+    stats: borrowerListStats(active, today, views: views),
     contractsById: Map<String, Contract>.unmodifiable(byId),
   );
 }

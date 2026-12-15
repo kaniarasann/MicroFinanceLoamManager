@@ -9,7 +9,7 @@ import '../../../../core/platform/contact_picker.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/validation/onboarding_validators.dart';
 import '../../../../core/widgets/app_card.dart';
-import '../../../../core/widgets/form_reveal.dart';
+import '../../../../core/widgets/form_gate.dart';
 import '../../../../core/widgets/phone_field.dart';
 import '../../../../core/widgets/segmented_toggle.dart';
 import '../../../../domain/models/models.dart';
@@ -49,6 +49,11 @@ class _InviteFormCardState extends ConsumerState<InviteFormCard> {
   AutovalidateMode? _phoneAutovalidate;
   InviteChannel? _busy;
   Invite? _created;
+
+  /// The fields' validators are the error source; the gate runs them on
+  /// Send (revealing the first invalid field) and blocks a second send
+  /// while one is in flight.
+  final FormGate _gate = FormGate();
   String? _createdFor;
 
   String get _fingerprint =>
@@ -83,7 +88,12 @@ class _InviteFormCardState extends ConsumerState<InviteFormCard> {
   }
 
   Future<void> _send(InviteChannel channel) async {
-    if (!validateAndRevealFirstError(_formKey.currentState)) return;
+    final ok = _gate.trySubmit(
+      const <FieldError>[],
+      form: _formKey.currentState,
+      revealIn: context,
+    );
+    if (!ok) return;
     setState(() => _busy = channel);
     try {
       var invite = _created;
@@ -102,13 +112,18 @@ class _InviteFormCardState extends ConsumerState<InviteFormCard> {
         });
       }
       await sendInvite(context, ref, invite, channel);
+      _gate.succeeded();
     } on AppFailure catch (f) {
+      _gate.failed();
       if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(f.userMessage)));
       }
     } finally {
+      // The card stays open (the invite can be sent again on another
+      // channel), so the gate never stays in "saving".
+      if (_gate.saving) _gate.failed();
       if (mounted) setState(() => _busy = null);
     }
   }
@@ -143,6 +158,7 @@ class _InviteFormCardState extends ConsumerState<InviteFormCard> {
 
   void _reset() {
     _formKey.currentState?.reset();
+    _gate.reset();
     _name.clear();
     _phone.clear();
     setState(() {

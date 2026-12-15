@@ -34,6 +34,8 @@ IconData activityTypeIcon(ActivityType t) => switch (t) {
   ActivityType.interestWaived => Icons.money_off_outlined,
   ActivityType.interestCapitalised => Icons.add_circle_outline,
   ActivityType.interestDeferred => Icons.update,
+  ActivityType.promiseRecorded => Icons.handshake_outlined,
+  ActivityType.promiseWithdrawn => Icons.event_busy_outlined,
 };
 
 /// Token colours of a tone: navy (neutral), sage (money in), terracotta

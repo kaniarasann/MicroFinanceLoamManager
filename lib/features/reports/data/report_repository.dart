@@ -39,6 +39,9 @@ class ReportRepository {
         interestLoans: cached.interestLoans,
         interestTransactions: cached.interestTransactions,
         contractEvents: cached.contractEvents,
+        borrowers: cached.borrowers,
+        promises: cached.promises,
+        promiseTransactions: cached.promiseTransactions,
         complete: false,
       );
     }
@@ -59,6 +62,13 @@ class ReportRepository {
   /// - Q7: every transaction of the interest loans with a Q1 row or an
   ///   owner event recorded in the range (`contractId in [...]`, 30 ids per
   ///   query), so the builder can replay their whole history.
+  /// - Q8 (Sprint 7): the whole `borrowers` collection (name + phone).
+  /// - Q9: `promises` with `recordedOnDate >= from` (single-field range):
+  ///   the promises recorded in the range plus any later withdrawal of
+  ///   them.
+  /// - Q10: every transaction of the loans with a promise recorded in the
+  ///   range, except the interest loans Q7 already read (`contractId in`,
+  ///   30 ids per query), so each outcome sees the whole window.
   @visibleForTesting
   Future<ReportData> fetch(String cid, ReportRange range, Source source) async {
     final options = GetOptions(source: source);
@@ -94,9 +104,15 @@ class ReportRepository {
         .where('kind', isEqualTo: ContractKind.interest.name)
         .get(options);
     final q6 = _refs.contractEvents(cid).get(options);
+    final q8 = _refs.borrowers(cid).get(options);
+    final q9 = _refs
+        .promises(cid)
+        .where('recordedOnDate', isGreaterThanOrEqualTo: range.from.toString())
+        .get(options);
     // In parallel; the first failure is rethrown as-is.
-    await Future.wait(<Future<Object?>>[q1, q2, q3, q4, q5, q6]);
+    await Future.wait(<Future<Object?>>[q1, q2, q3, q4, q5, q6, q8, q9]);
     final transactions = _docs(await q1);
+    final promises = _docs(await q9);
     final events = _docs(await q6);
     final touched = <String>{
       for (final t in transactions) t.contractId,
@@ -108,31 +124,56 @@ class ReportRepository {
         if (touched.contains(c.id)) c,
     ];
     final ids = <String>[for (final c in interestLoans) c.id];
-    final chunks = <Future<QuerySnapshot<LedgerTransaction>>>[
-      for (var i = 0; i < ids.length; i += _inLimit)
-        _refs
-            .transactions(cid)
-            .where(
-              'contractId',
-              whereIn: ids.sublist(i, min(i + _inLimit, ids.length)),
-            )
-            .get(options),
-    ];
-    final q7 = await Future.wait(chunks);
+    final promiseIds = <String>{
+      for (final p in promises)
+        if (!p.isWithdrawal && range.contains(p.recordedOnDate)) p.contractId,
+    }.difference(ids.toSet()).toList();
+    final q7q10 = await Future.wait(<Future<List<LedgerTransaction>>>[
+      _transactionsOf(cid, ids, options),
+      _transactionsOf(cid, promiseIds, options),
+    ]);
+    final borrowers = _docs(await q8);
     return ReportData(
       transactions: transactions,
       createdContracts: _docs(await q2),
       cancelledContracts: _docs(await q3),
       transactionAttachments: _docs(await q4),
       interestLoans: interestLoans,
-      interestTransactions: <LedgerTransaction>[
-        for (final s in q7) ..._docs(s),
-      ],
+      interestTransactions: q7q10[0],
       contractEvents: <ContractEvent>[
         for (final e in events)
           if (ids.contains(e.contractId)) e,
       ],
+      borrowers: <String, ReportBorrower>{
+        for (final b in borrowers)
+          b.id: ReportBorrower(name: b.name, phoneE164: b.phoneE164),
+      },
+      promises: promises,
+      promiseTransactions: q7q10[1],
     );
+  }
+
+  /// Every transaction of [contractIds] (`contractId in`, [_inLimit] ids
+  /// per query, in parallel).
+  Future<List<LedgerTransaction>> _transactionsOf(
+    String cid,
+    List<String> contractIds,
+    GetOptions options,
+  ) async {
+    final chunks = await Future.wait(<Future<QuerySnapshot<LedgerTransaction>>>[
+      for (var i = 0; i < contractIds.length; i += _inLimit)
+        _refs
+            .transactions(cid)
+            .where(
+              'contractId',
+              whereIn: contractIds.sublist(
+                i,
+                min(i + _inLimit, contractIds.length),
+              ),
+            )
+            .get(options),
+    ]);
+    return <LedgerTransaction>[for (final s in chunks) ..._docs(s)];
   }
 
   /// Most values a Firestore `whereIn` takes.

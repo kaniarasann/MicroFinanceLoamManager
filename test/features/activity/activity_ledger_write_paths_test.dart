@@ -169,33 +169,39 @@ void main() {
         db,
         old,
         txs: <LedgerTransaction>[
-          tx('c1', rs(93000), d(2023, 10, 24), type: TxType.disbursement,
-              id: 'tx-d'),
+          tx(
+            'c1',
+            rs(93000),
+            d(2023, 10, 24),
+            type: TxType.disbursement,
+            id: 'tx-d',
+          ),
           tx('c1', rs(82000), d(2023, 11, 28), id: 'tx-p1'),
         ],
       );
       final snap = await readSnapshot(db, 'c1');
       final from = db.batches.length;
-      final r = await RolloverRepository(
-        firestore: db,
-        clock: clockAt(d(2023, 12, 5)),
-        commitGrace: const Duration(milliseconds: 50),
-      ).rollover(
-        RolloverCommand(
-          cid: kCid,
-          old: snap,
-          sanctioned: rs(100000),
-          upfrontMode: UpfrontMode.flat,
-          upfrontInput: rs(7000).paise,
-          installmentAmount: rs(10000),
-          frequency: Frequency.weekly,
-          preferredWeekday: 2,
-          firstDueDate: d(2023, 12, 12),
-          disbursedOn: d(2023, 12, 5),
-          cachedNextLoanNo: 3,
-          actor: kActor,
-        ),
-      );
+      final r =
+          await RolloverRepository(
+            firestore: db,
+            clock: clockAt(d(2023, 12, 5)),
+            commitGrace: const Duration(milliseconds: 50),
+          ).rollover(
+            RolloverCommand(
+              cid: kCid,
+              old: snap,
+              sanctioned: rs(100000),
+              upfrontMode: UpfrontMode.flat,
+              upfrontInput: rs(7000).paise,
+              installmentAmount: rs(10000),
+              frequency: Frequency.weekly,
+              preferredWeekday: 2,
+              firstDueDate: d(2023, 12, 12),
+              disbursedOn: d(2023, 12, 5),
+              cachedNextLoanNo: 3,
+              actor: kActor,
+            ),
+          );
       final a = await expectOneActivity(db, from, 'contracts/c1');
       expect(db.since(from).first.writes('contracts/${r.id}'), isTrue);
       expect(a['type'], 'loanRolledOver');
@@ -275,26 +281,28 @@ void main() {
       expect((a['meta'] as Map<String, dynamic>)['closesLoan'], true);
     });
 
-    test('an offline payment queues its activity doc in the same batch',
-        () async {
-      final l = smallLoan();
-      await seedLoan(db, l.contract, txs: l.txs);
-      db.offline = true;
-      final from = db.batches.length;
-      final r = await payments(d(2023, 11, 7)).recordPayment(
-        RecordPaymentCommand(
-          cid: kCid,
-          snapshot: await readSnapshot(db, 'c1'),
-          amount: rs(1000),
-          paidOn: d(2023, 11, 7),
-          mode: PaymentMode.cash,
-          actor: kActor,
-        ),
-      );
-      expect(r.outcome, WriteOutcome.queued);
-      final a = await expectOneActivity(db, from, 'transactions/${r.id}');
-      expect(a['type'], 'paymentRecorded');
-    });
+    test(
+      'an offline payment queues its activity doc in the same batch',
+      () async {
+        final l = smallLoan();
+        await seedLoan(db, l.contract, txs: l.txs);
+        db.offline = true;
+        final from = db.batches.length;
+        final r = await payments(d(2023, 11, 7)).recordPayment(
+          RecordPaymentCommand(
+            cid: kCid,
+            snapshot: await readSnapshot(db, 'c1'),
+            amount: rs(1000),
+            paidOn: d(2023, 11, 7),
+            mode: PaymentMode.cash,
+            actor: kActor,
+          ),
+        );
+        expect(r.outcome, WriteOutcome.queued);
+        final a = await expectOneActivity(db, from, 'transactions/${r.id}');
+        expect(a['type'], 'paymentRecorded');
+      },
+    );
 
     test('reversal: one paymentReversed with the reason and mode', () async {
       final l = smallLoan(paidRs: 10000);
@@ -318,31 +326,37 @@ void main() {
       expect((a['meta'] as Map<String, dynamic>)['reversesTxId'], 'tx-p1');
     });
 
-    test('waiver: one waiverRecorded (money + loans) with the reason',
-        () async {
-      final l = smallLoan(paidRs: 20000);
-      await seedLoan(db, l.contract, txs: l.txs);
-      final from = db.batches.length;
-      final r = await payments(d(2023, 11, 7)).closeWithWaiver(
-        CloseWithWaiverCommand(
-          cid: kCid,
-          snapshot: await readSnapshot(db, 'c1'),
-          cashAmount: rs(8000),
-          waiverAmount: rs(2000),
-          reason: 'Hardship',
-          paidOn: d(2023, 11, 7),
-          mode: PaymentMode.cash,
-          actor: kActor,
-          role: Role.owner,
-        ),
-      );
-      final a = await expectOneActivity(db, from, 'transactions/${r.waiverId}');
-      expect(a['type'], 'waiverRecorded');
-      expect(a['categories'], <String>['money', 'loans']);
-      expect(a['amountPaise'], 200000);
-      expect(a['reason'], 'Hardship');
-      expect((a['meta'] as Map<String, dynamic>)['cashPaise'], 800000);
-    });
+    test(
+      'waiver: one waiverRecorded (money + loans) with the reason',
+      () async {
+        final l = smallLoan(paidRs: 20000);
+        await seedLoan(db, l.contract, txs: l.txs);
+        final from = db.batches.length;
+        final r = await payments(d(2023, 11, 7)).closeWithWaiver(
+          CloseWithWaiverCommand(
+            cid: kCid,
+            snapshot: await readSnapshot(db, 'c1'),
+            cashAmount: rs(8000),
+            waiverAmount: rs(2000),
+            reason: 'Hardship',
+            paidOn: d(2023, 11, 7),
+            mode: PaymentMode.cash,
+            actor: kActor,
+            role: Role.owner,
+          ),
+        );
+        final a = await expectOneActivity(
+          db,
+          from,
+          'transactions/${r.waiverId}',
+        );
+        expect(a['type'], 'waiverRecorded');
+        expect(a['categories'], <String>['money', 'loans']);
+        expect(a['amountPaise'], 200000);
+        expect(a['reason'], 'Hardship');
+        expect((a['meta'] as Map<String, dynamic>)['cashPaise'], 800000);
+      },
+    );
   });
 
   group('onboarded money and cancel', () {
@@ -524,4 +538,3 @@ void main() {
     ]);
   });
 }
-

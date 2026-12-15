@@ -11,7 +11,7 @@ import '../../core/money/inr_format.dart';
 import '../../core/money/money.dart';
 import '../../core/time/civil_date.dart';
 import '../models/models.dart';
-import 'activity_builder.dart' show activityRatePercent;
+import 'activity_builder.dart' show activityRatePercent, promiseReasonLabel;
 
 /// India has no DST: IST is always UTC+05:30.
 const Duration istOffset = Duration(hours: 5, minutes: 30);
@@ -342,7 +342,8 @@ ActivityTone activityTone(ActivityType t) => switch (t) {
   ActivityType.attachmentRemoved ||
   ActivityType.interestWaived => ActivityTone.destructive,
   ActivityType.installmentRescheduled ||
-  ActivityType.interestDeferred => ActivityTone.schedule,
+  ActivityType.interestDeferred ||
+  ActivityType.promiseRecorded => ActivityTone.schedule,
   _ => ActivityTone.neutral,
 };
 
@@ -376,6 +377,8 @@ String activityTypeLabel(ActivityType t) => switch (t) {
   ActivityType.interestWaived => 'Interest waived',
   ActivityType.interestCapitalised => 'Interest added to principal',
   ActivityType.interestDeferred => 'Interest deferred',
+  ActivityType.promiseRecorded => 'Promise recorded',
+  ActivityType.promiseWithdrawn => 'Promise withdrawn',
 };
 
 /// "1 field updated" / "3 fields updated", or null without changes.
@@ -501,6 +504,13 @@ List<ActivityDetailLine> activityInterestDetails(ActivityEvent e) {
           ActivityDetailLine('Deferred interest', money: Money(deferred)),
         );
       }
+    case ActivityType.promiseRecorded || ActivityType.promiseWithdrawn:
+      final by = _metaDate(e, 'promisedOn');
+      if (by != null) {
+        lines.add(ActivityDetailLine('Promised by', text: formatCivilDate(by)));
+      }
+      final reason = activityPromiseReason(e);
+      if (reason != null) lines.add(ActivityDetailLine('Reason', text: reason));
     default:
       break;
   }
@@ -509,7 +519,9 @@ List<ActivityDetailLine> activityInterestDetails(ActivityEvent e) {
 
 /// The one-line interest brief of a feed row, or null:
 /// "2% → 1.5% from 22 Dec", "Period due 15 Dec",
-/// "Interest ₹200 · Principal ₹0 · Deferred ₹50".
+/// "Interest ₹200 · Principal ₹0 · Deferred ₹50"; for promises the
+/// quick-pick reason ("Not at home"), and for a withdrawal
+/// "Was due by 16 Dec · Not at home".
 String? activityInterestBrief(ActivityEvent e) {
   switch (e.type) {
     case ActivityType.interestRateChanged:
@@ -533,7 +545,33 @@ String? activityInterestBrief(ActivityEvent e) {
               '${formatInr(l.money!)}',
       ];
       return parts.isEmpty ? null : parts.join(' · ');
+    case ActivityType.promiseRecorded:
+      return activityPromiseReason(e);
+    case ActivityType.promiseWithdrawn:
+      final by = _metaDate(e, 'promisedOn');
+      final reason = activityPromiseReason(e);
+      final parts = <String>[
+        if (by != null) 'Was due by ${formatCivilDateDayMonth(by)}',
+        ?reason,
+      ];
+      return parts.isEmpty ? null : parts.join(' · ');
     default:
       return null;
   }
+}
+
+// ------------------------------------------- promise to pay (Sprint 12)
+
+/// The quick-pick reason of a promise entry ("Not at home"), from
+/// `meta.reasonCode`, or null when absent or "other" (its free text is the
+/// entry's `reason`, shown as "Reason: …").
+String? activityPromiseReason(ActivityEvent e) {
+  final code = e.meta?['reasonCode'];
+  if (code is! String) return null;
+  for (final r in PromiseReason.values) {
+    if (r.name == code) {
+      return r == PromiseReason.other ? null : promiseReasonLabel(r);
+    }
+  }
+  return null;
 }

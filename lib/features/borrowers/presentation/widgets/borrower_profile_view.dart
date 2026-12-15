@@ -21,6 +21,7 @@ import '../../../attachments/application/attachment_providers.dart';
 import '../../../attachments/presentation/widgets/attachment_strip.dart';
 import '../../../company/application/company_providers.dart';
 import '../../../company/presentation/widgets/member_avatar.dart';
+import '../../../promises/application/promise_providers.dart';
 import '../../application/borrower_providers.dart';
 import '../../application/reminder_message.dart';
 import 'active_contract_card.dart';
@@ -28,6 +29,7 @@ import 'borrower_form.dart';
 import 'borrower_location_row.dart';
 import 'closed_contract_card.dart';
 import 'ledger_entry_tile.dart';
+import 'reliability_card.dart';
 import 'standing_pill.dart';
 
 /// Profile tabs.
@@ -134,6 +136,8 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
           const SizedBox(height: AppSpacing.md),
           _Actions(borrower: borrower, summary: summary, isOwner: isOwner),
           const SizedBox(height: AppSpacing.lg),
+          ReliabilityCard(borrowerId: borrower.id, borrowerName: borrower.name),
+          const SizedBox(height: AppSpacing.lg),
           SegmentedToggle<ProfileTab>(
             key: const ValueKey<String>('profile_tabs'),
             expand: true,
@@ -189,10 +193,12 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
         if (summary.active.isEmpty) {
           return const <Widget>[_InlineEmpty(text: 'No active loans.')];
         }
+        final promiseViews = ref.watch(activePromiseViewsProvider).value;
         return <Widget>[
           for (final p in summary.active) ...<Widget>[
             ActiveContractCard(
               projection: p,
+              promise: promiseViews?[p.contract.id],
               onOpen: () => unawaited(
                 context.push<void>(AppRoutes.contract(p.contract.id)),
               ),

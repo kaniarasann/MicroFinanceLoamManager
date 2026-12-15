@@ -7,7 +7,7 @@ import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/validation/onboarding_validators.dart';
 import '../../../../core/widgets/app_card.dart';
-import '../../../../core/widgets/form_reveal.dart';
+import '../../../../core/widgets/form_gate.dart';
 import '../../../../core/widgets/phone_field.dart';
 import '../../../auth/application/session_controller.dart';
 import '../../../auth/presentation/widgets/inline_error.dart';
@@ -35,8 +35,14 @@ class _RegisterCompanyScreenState extends ConsumerState<RegisterCompanyScreen> {
   );
   final TextEditingController _mobile = TextEditingController();
 
-  bool _busy = false;
   String? _error;
+
+  /// The fields' validators are the error source; the gate runs them on
+  /// Save (revealing the first invalid field) and holds Save while the
+  /// register is in flight.
+  final FormGate _gate = FormGate();
+
+  bool get _busy => _gate.saving;
 
   /// The company this form already created. Re-submitting never creates a
   /// second one; it just continues to home.
@@ -58,16 +64,17 @@ class _RegisterCompanyScreenState extends ConsumerState<RegisterCompanyScreen> {
       context.go(AppRoutes.home);
       return;
     }
-    setState(() {
-      _error = null;
-      _busy = true; // before any await, so a second tap is a no-op
-    });
-    // Scrolls to and focuses the first invalid field (it can be below the
-    // fold on a tablet, where Create then looked like it did nothing).
-    if (!validateAndRevealFirstError(_form.currentState)) {
-      setState(() => _busy = false);
-      return;
-    }
+    // Saving from here, before any await, so a second tap is a no-op. A
+    // failed check scrolls to and focuses the first invalid field (it can
+    // be below the fold on a tablet, where Create then looked like it did
+    // nothing).
+    final ok = _gate.trySubmit(
+      const <FieldError>[],
+      form: _form.currentState,
+      revealIn: context,
+    );
+    setState(() => _error = null);
+    if (!ok) return;
     try {
       _createdCid = await ref
           .read(companyActionsProvider)
@@ -79,11 +86,18 @@ class _RegisterCompanyScreenState extends ConsumerState<RegisterCompanyScreen> {
             ownerPhone: _mobile.text,
           );
       if (!mounted) return;
+      setState(_gate.succeeded);
       context.go(AppRoutes.home);
     } on AppFailure catch (f) {
-      if (mounted) setState(() => _error = f.userMessage);
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _gate.failed();
+          _error = f.userMessage;
+        });
+      }
+    } on Object {
+      if (mounted) setState(_gate.failed);
+      rethrow;
     }
   }
 

@@ -96,11 +96,12 @@ Future<FakeFirebaseFirestore> pumpInterest(
   Role role = Role.owner,
   double textScale = 1,
   FakeEventActions? actions,
+  FakeFirebaseFirestore? firestore,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, height);
   addTearDown(tester.view.reset);
-  final db = FakeFirebaseFirestore();
+  final db = firestore ?? FakeFirebaseFirestore();
   await tester.runAsync(
     () => seedInterest(db, contract, txs: txs, events: events),
   );

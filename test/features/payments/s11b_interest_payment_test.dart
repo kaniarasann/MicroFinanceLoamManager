@@ -277,11 +277,7 @@ void main() {
     // payment is already recorded: accepting ₹10,200 would overpay.
     await expectLater(
       repo.recordPayment(
-        pay(
-          await readInterestSnapshot(db, 'c1'),
-          10200,
-          on: day(2026, 12, 10),
-        ),
+        pay(await readInterestSnapshot(db, 'c1'), 10200, on: day(2026, 12, 10)),
       ),
       throwsA(isA<ValidationFailure>()),
     );

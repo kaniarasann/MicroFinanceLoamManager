@@ -2,6 +2,7 @@ import '../../core/money/inr_format.dart';
 import '../../core/money/money.dart';
 import '../../core/time/civil_date.dart';
 import '../models/enums.dart';
+import '../models/promise.dart';
 import 'schedule_generator.dart';
 import 'upfront.dart';
 
@@ -38,6 +39,11 @@ abstract final class LedgerFields {
   static const String amount = 'amount';
   static const String newDueDate = 'newDueDate';
   static const String paidOn = 'paidOn';
+
+  // Sprint 12: promise to pay.
+  static const String promisedOn = 'promisedOn';
+  static const String reasonText = 'reasonText';
+  static const String note = 'note';
 
   // Sprint 11: interest loans and the new frequencies.
   static const String interestRateBps = 'interestRateBps';
@@ -364,4 +370,75 @@ List<ValidationError> validatePrincipalPerPeriod(
     ];
   }
   return const <ValidationError>[];
+}
+
+/// Longest promise `reasonText` / withdrawal `note` (rules: ≤ 200).
+const int maxPromiseText = 200;
+
+/// Furthest promised date, in days after today (B-1).
+const int maxPromiseDays = 7;
+
+/// Validates a new promise to pay (B-1). [due] is what the promise may
+/// cover: overdue + due today (`promisableAmount`). Returns every failure
+/// (empty = valid); the promise form and `PromiseRepository.record` both
+/// use it, so a shown error and a blocked save always agree.
+List<ValidationError> validatePromise({
+  required CivilDate promisedOn,
+  required Money amount,
+  required Money due,
+  required PromiseReason? reasonCode,
+  required String? reasonText,
+  required CivilDate today,
+}) {
+  final errors = <ValidationError>[];
+  if (promisedOn.isBefore(today) ||
+      promisedOn.isAfter(today.addDays(maxPromiseDays))) {
+    errors.add(
+      const ValidationError(
+        LedgerFields.promisedOn,
+        'Promise date must be within $maxPromiseDays days.',
+      ),
+    );
+  }
+  if (!amount.isPositive) {
+    errors.add(
+      const ValidationError(
+        LedgerFields.amount,
+        'Amount must be more than ₹0.',
+      ),
+    );
+  } else if (amount > due) {
+    errors.add(
+      const ValidationError(
+        LedgerFields.amount,
+        "Amount is more than what's due.",
+      ),
+    );
+  }
+  final text = reasonText?.trim() ?? '';
+  if (reasonCode == null ||
+      (reasonCode == PromiseReason.other && text.isEmpty)) {
+    errors.add(const ValidationError(LedgerFields.reasonText, 'Add a reason.'));
+  } else if (text.length > maxPromiseText) {
+    errors.add(
+      const ValidationError(
+        LedgerFields.reasonText,
+        'Keep the reason within $maxPromiseText characters.',
+      ),
+    );
+  }
+  return errors;
+}
+
+/// Validates a withdrawal note (optional, ≤ 200).
+List<ValidationError> validatePromiseNote(String? note) {
+  final text = note?.trim() ?? '';
+  return text.length > maxPromiseText
+      ? const <ValidationError>[
+          ValidationError(
+            LedgerFields.note,
+            'Keep the note within $maxPromiseText characters.',
+          ),
+        ]
+      : const <ValidationError>[];
 }

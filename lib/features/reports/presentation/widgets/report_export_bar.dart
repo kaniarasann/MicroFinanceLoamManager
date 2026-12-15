@@ -53,8 +53,24 @@ class ReportExportBar extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
+                  if (busy != null) ...<Widget>[
+                    LinearProgressIndicator(
+                      key: const ValueKey<String>('report_export_progress'),
+                      semanticsLabel: busy == ReportFormat.pdf
+                          ? 'Creating the PDF'
+                          : 'Creating the Excel file',
+                      color: AppColors.primary,
+                      backgroundColor: AppColors.track,
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
                   Text(
-                    'Opens the Android share sheet · nothing is uploaded',
+                    busy == null
+                        ? 'Opens the Android share sheet · nothing is uploaded'
+                        : busy == ReportFormat.pdf
+                        ? 'Creating the PDF…'
+                        : 'Creating the Excel file…',
+                    key: const ValueKey<String>('report_export_status'),
                     textAlign: TextAlign.center,
                     style: AppTextStyles.bodySm.copyWith(
                       color: AppColors.textSecondary,

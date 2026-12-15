@@ -5,6 +5,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../company/presentation/widgets/member_avatar.dart';
 import '../../application/borrower_providers.dart';
+import 'reliability_pill.dart';
 import 'standing_pill.dart';
 
 /// One borrower in the list: initials avatar, name, phone, active-loan
@@ -70,11 +71,19 @@ class BorrowerRow extends StatelessWidget {
                         style: AppTextStyles.bodySmTabular,
                         maxLines: 1,
                       ),
-                      Text(
-                        loansLabel(s.activeCount),
-                        style: AppTextStyles.bodySmTabular,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      Row(
+                        children: <Widget>[
+                          Flexible(
+                            child: Text(
+                              loansLabel(s.activeCount),
+                              style: AppTextStyles.bodySmTabular,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          ReliabilityPill(borrowerId: b.id),
+                        ],
                       ),
                     ],
                   ),
@@ -90,6 +99,7 @@ class BorrowerRow extends StatelessWidget {
                       StandingPill(
                         standing: s.standing,
                         daysOverdue: s.maxDaysOverdue,
+                        promisedOn: s.promisedOn,
                       ),
                     ],
                   ),

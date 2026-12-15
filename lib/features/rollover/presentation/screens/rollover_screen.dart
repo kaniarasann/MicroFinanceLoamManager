@@ -12,6 +12,7 @@ import '../../../../core/theme/app_breakpoints.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/today_provider.dart';
 import '../../../../core/widgets/empty_state.dart';
+import '../../../../core/widgets/form_gate.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../../../domain/models/models.dart';
 import '../../../company/application/company_providers.dart';
@@ -40,11 +41,17 @@ class RolloverScreen extends ConsumerStatefulWidget {
   ConsumerState<RolloverScreen> createState() => _RolloverScreenState();
 }
 
+/// FormGate field id of the settlement (net cash) check.
+const String _netField = 'netCash';
+
 class _RolloverScreenState extends ConsumerState<RolloverScreen> {
   LoanTermsController? _terms;
-  bool _submitted = false;
-  bool _busy = false;
   bool _leaving = false;
+
+  /// One error source for the new terms / settlement and Confirm. While
+  /// saving it freezes the [ContractView] (the old loan turns rolled over
+  /// in the local cache before the server ack).
+  final FormGate _gate = FormGate();
   String? _error;
 
   @override
@@ -85,17 +92,33 @@ class _RolloverScreenState extends ConsumerState<RolloverScreen> {
     });
   }
 
+  /// The single error list: the new terms, then the settlement.
+  List<FieldError> _errors(ContractDraft draft, RolloverQuote quote) =>
+      <FieldError>[
+        ...draft.errors,
+        if (!quote.isValid) FieldError(_netField, quote.error ?? ''),
+      ];
+
+  void _failed(String message) {
+    if (!mounted) return;
+    setState(() {
+      _gate.failed();
+      _error = message;
+    });
+  }
+
   Future<void> _confirm(
     ContractView view,
     ContractDraft draft,
     RolloverQuote quote,
   ) async {
-    setState(() {
-      _submitted = true;
-      _error = null;
-    });
-    if (draft.errors.isNotEmpty || !quote.isValid) return;
-    setState(() => _busy = true);
+    final ok = _gate.trySubmit(
+      _errors(draft, quote),
+      freeze: view,
+      revealIn: context,
+    );
+    setState(() => _error = null);
+    if (!ok) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     final router = GoRouter.of(context);
     try {
@@ -111,15 +134,14 @@ class _RolloverScreenState extends ConsumerState<RolloverScreen> {
           ),
         ),
       );
-      if (mounted) unawaited(router.pushReplacement(AppRoutes.contract(r.id)));
-    } on AppFailure catch (f) {
-      if (mounted) setState(() => _error = f.userMessage);
-    } on Object {
       if (mounted) {
-        setState(() => _error = const UnknownFailure(null).userMessage);
+        setState(_gate.succeeded);
+        unawaited(router.pushReplacement(AppRoutes.contract(r.id)));
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    } on AppFailure catch (f) {
+      _failed(f.userMessage);
+    } on Object {
+      _failed(const UnknownFailure(null).userMessage);
     }
   }
 
@@ -133,7 +155,8 @@ class _RolloverScreenState extends ConsumerState<RolloverScreen> {
     // inputs) loaded for the submit.
     ref.watch(nextLoanNoPreviewBaseProvider);
     final async = ref.watch(contractViewProvider(widget.contractId));
-    final view = async.value;
+    // Frozen while saving: never re-validate against our own pending write.
+    final view = _gate.frozenOr<ContractView?>(async.value);
     if (view == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Rollover')),
@@ -174,8 +197,11 @@ class _RolloverScreenState extends ConsumerState<RolloverScreen> {
       upfrontInput: draft.upfrontInput ?? 0,
     );
     final margin = WindowSize.of(context).margin;
-    final showNetError =
-        quote.netCash.isNegative || (_submitted && !quote.isValid);
+    // A negative handover shows at once; any other settlement error once
+    // Save was pressed.
+    final netError = quote.netCash.isNegative
+        ? quote.error
+        : _gate.errorFor(_errors(draft, quote), _netField);
     return Scaffold(
       appBar: AppBar(title: Text('Roll over ${loanLabel(c.loanNo)}')),
       body: SafeArea(
@@ -200,7 +226,7 @@ class _RolloverScreenState extends ConsumerState<RolloverScreen> {
                 LoanAmountFields(
                   terms: terms,
                   draft: draft,
-                  showAllErrors: _submitted,
+                  showAllErrors: _gate.submitted,
                   sanctionedLabel: 'New sanctioned amount',
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -209,14 +235,14 @@ class _RolloverScreenState extends ConsumerState<RolloverScreen> {
                   upfront: quote.newUpfront,
                   oldOutstanding: quote.settledOldOutstanding,
                   oldLoanNo: c.loanNo,
-                  error: showNetError ? quote.error : null,
+                  error: netError,
                 ),
                 _heading('New schedule'),
                 LoanScheduleFields(
                   terms: terms,
                   draft: draft,
                   today: today,
-                  showAllErrors: _submitted,
+                  showAllErrors: _gate.submitted,
                 ),
               ],
             ),
@@ -270,10 +296,10 @@ class _RolloverScreenState extends ConsumerState<RolloverScreen> {
               const SizedBox(height: AppSpacing.sm),
               FilledButton(
                 key: const ValueKey<String>('rollover_confirm'),
-                onPressed: _busy || !quote.isValid
+                onPressed: _gate.saving || !quote.isValid
                     ? null
                     : () => unawaited(_confirm(view, draft, quote)),
-                child: _busy
+                child: _gate.saving
                     ? const SizedBox.square(
                         dimension: AppSizes.iconSm,
                         child: CircularProgressIndicator(

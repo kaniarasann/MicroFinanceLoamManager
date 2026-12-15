@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/money/inr_format.dart';
+import '../../../../core/money/money.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/civil_date.dart';
 import '../../../../core/widgets/app_card.dart';
@@ -10,6 +11,7 @@ import '../../../../domain/ledger/ledger.dart';
 import '../../../../domain/models/enums.dart';
 import '../../application/contract_providers.dart';
 import '../../application/loan_label.dart';
+import '../../../dashboard/presentation/due_row_status.dart' show promisedLabel;
 import 'dashed_border_card.dart';
 
 /// One timeline row of the contract schedule: paid, partial, overdue, due
@@ -23,6 +25,8 @@ class InstallmentRowCard extends StatelessWidget {
     this.isLast = false,
     this.onCollect,
     this.onReschedule,
+    this.held = Money.zero,
+    this.promisedOn,
     super.key,
   });
 
@@ -32,6 +36,13 @@ class InstallmentRowCard extends StatelessWidget {
   final VoidCallback? onCollect;
   final VoidCallback? onReschedule;
 
+  /// The part of the row an open promise covers (`PromiseView.heldOn`);
+  /// zero when none. A fully covered row shows Promised, not Overdue.
+  final Money held;
+
+  /// The covering promise's date (with [held]).
+  final CivilDate? promisedOn;
+
   @override
   Widget build(BuildContext context) {
     final content = _Content(
@@ -40,6 +51,8 @@ class InstallmentRowCard extends StatelessWidget {
       isLast: isLast,
       onCollect: onCollect,
       onReschedule: onReschedule,
+      held: held,
+      promisedOn: promisedOn,
     );
     // A cancelled loan collects nothing: every row is neutral (no overdue
     // colour, icon, "Overdue by" text, Paid tick or actions).
@@ -50,7 +63,7 @@ class InstallmentRowCard extends StatelessWidget {
       );
     }
     if (row.isExtension) return DashedBorderCard(child: content);
-    if (row.status == RowStatus.overdue) {
+    if (row.status == RowStatus.overdue && !_fullyHeld(row, held)) {
       return DecoratedBox(
         decoration: const BoxDecoration(
           color: AppColors.surface,
@@ -93,6 +106,8 @@ class _Content extends StatelessWidget {
     required this.isLast,
     required this.onCollect,
     required this.onReschedule,
+    required this.held,
+    required this.promisedOn,
   });
 
   final ProjectedRow row;
@@ -100,6 +115,10 @@ class _Content extends StatelessWidget {
   final bool isLast;
   final VoidCallback? onCollect;
   final VoidCallback? onReschedule;
+  final Money held;
+  final CivilDate? promisedOn;
+
+  bool get _promised => _fullyHeld(row, held);
 
   String get _title {
     if (row.isExtension) return 'Installment ${row.seq} · Added';
@@ -109,17 +128,19 @@ class _Content extends StatelessWidget {
     return 'Installment ${row.seq}';
   }
 
-  (IconData, Color) get _icon => switch (row.status) {
-    RowStatus.paid => (Icons.check_circle, AppColors.collected),
-    RowStatus.overdue => (Icons.error_outline, AppColors.overdue),
-    RowStatus.dueToday => (Icons.schedule, AppColors.upcoming),
-    RowStatus.upcoming => (Icons.event, AppColors.upcoming),
-    RowStatus.planned =>
-      row.isExtension
-          ? (Icons.add_circle_outline, AppColors.textSecondary)
-          : (Icons.event_outlined, AppColors.textTertiary),
-    RowStatus.rescheduled => (Icons.redo, AppColors.textSecondary),
-  };
+  (IconData, Color) get _icon => _promised
+      ? (Icons.handshake_outlined, AppColors.upcoming)
+      : switch (row.status) {
+          RowStatus.paid => (Icons.check_circle, AppColors.collected),
+          RowStatus.overdue => (Icons.error_outline, AppColors.overdue),
+          RowStatus.dueToday => (Icons.schedule, AppColors.upcoming),
+          RowStatus.upcoming => (Icons.event, AppColors.upcoming),
+          RowStatus.planned =>
+            row.isExtension
+                ? (Icons.add_circle_outline, AppColors.textSecondary)
+                : (Icons.event_outlined, AppColors.textTertiary),
+          RowStatus.rescheduled => (Icons.redo, AppColors.textSecondary),
+        };
 
   @override
   Widget build(BuildContext context) {
@@ -209,7 +230,11 @@ class _Content extends StatelessWidget {
         }
         if (s != null) lines.add('Cleared ${formatCivilDate(s.clearedOn)}');
       case RowStatus.overdue:
-        lines.add('Overdue by ${_days(row.daysOverdue)}');
+        lines.add(
+          _promised
+              ? 'Was due ${_days(row.daysOverdue)} ago'
+              : 'Overdue by ${_days(row.daysOverdue)}',
+        );
       case RowStatus.dueToday:
         pills.add(
           const StatusPill(label: 'Due today', kind: StatusKind.upcoming),
@@ -226,6 +251,18 @@ class _Content extends StatelessWidget {
         pills.add(const StatusPill(label: 'Planned', kind: StatusKind.neutral));
       case RowStatus.rescheduled:
         lines.add(_movedTo(row.installmentId) ?? 'Rescheduled');
+    }
+    if (held.isPositive) {
+      pills.insert(
+        0,
+        StatusPill(
+          key: ValueKey<String>('promised_pill_${row.seq}'),
+          label: promisedLabel(promisedOn),
+          kind: StatusKind.upcoming,
+          icon: Icons.handshake_outlined,
+        ),
+      );
+      if (!_promised) lines.add('Promised ${formatInr(held)} of it');
     }
     if (row.isPartial) {
       pills.insert(
@@ -293,6 +330,10 @@ class _Content extends StatelessWidget {
 
   static String _days(int n) => n == 1 ? '1 day' : '$n days';
 }
+
+/// Whether an open promise covers all of [row]'s unpaid money.
+bool _fullyHeld(ProjectedRow row, Money held) =>
+    held.isPositive && held >= row.remaining;
 
 /// A row of a cancelled loan: title, date, the scheduled amount (muted),
 /// a neutral "Cancelled" pill and "Not collected · loan cancelled".

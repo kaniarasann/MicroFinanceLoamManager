@@ -85,7 +85,9 @@ void main() {
         sampleModel(),
         _fonts(),
       );
-      expect(_pageCount(one), lessThanOrEqualTo(2));
+      // Sprint 7: the by-mode chart, the richer loan rows (E-2) and the
+      // Promised table add about a page.
+      expect(_pageCount(one), lessThanOrEqualTo(3));
     });
 
     test(

@@ -176,6 +176,15 @@ abstract final class ModelCodecs {
         serverTimestampFields: const <String>{'recordedAt'},
       );
 
+  /// Promises to pay (Sprint 12). `recordedAt` is always the server time
+  /// (rules: `== request.time`).
+  static final ModelCodec<Promise> promise = ModelCodec<Promise>(
+    fromJson: Promise.fromJson,
+    toJson: (Promise v) => v.toJson(),
+    timestampFields: const <String>{'recordedAt', 'clientRecordedAt'},
+    serverTimestampFields: const <String>{'recordedAt'},
+  );
+
   /// Attachment metadata (Sprint 10). `createdAt` is the server time;
   /// `uploadedAt` / `removedAt` are set later by raw updates with
   /// `serverTimestamp()`, so they are only converted here.
@@ -267,6 +276,11 @@ final class TypedRefs {
       _col(FirestorePaths.contractEvents(cid), ModelCodecs.contractEvent);
   DocumentReference<ContractEvent> contractEvent(String cid, String id) =>
       _doc(FirestorePaths.contractEvent(cid, id), ModelCodecs.contractEvent);
+
+  CollectionReference<Promise> promises(String cid) =>
+      _col(FirestorePaths.promises(cid), ModelCodecs.promise);
+  DocumentReference<Promise> promise(String cid, String id) =>
+      _doc(FirestorePaths.promise(cid, id), ModelCodecs.promise);
 
   CollectionReference<ActivityEvent> activity(String cid) =>
       _col(FirestorePaths.activity(cid), ModelCodecs.activity);

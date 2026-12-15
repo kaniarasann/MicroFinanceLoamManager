@@ -7,6 +7,7 @@ import '../../../../core/errors/app_failure.dart';
 import '../../../../core/money/inr_format.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/civil_date.dart';
+import '../../../../core/widgets/form_gate.dart';
 import '../../../../domain/models/models.dart';
 import '../../../attachments/application/attachment_providers.dart'
     show AttachmentActions, PreparedAttachment, attachmentActionsProvider;
@@ -43,8 +44,16 @@ class ReversePaymentDialog extends ConsumerStatefulWidget {
 
 class _ReversePaymentDialogState extends ConsumerState<ReversePaymentDialog> {
   final TextEditingController _reason = TextEditingController();
-  bool _busy = false;
   String? _error;
+
+  /// The required reason gates Reverse (the button stays disabled while it
+  /// is missing, next to the "Reason (required)" label).
+  final FormGate _gate = FormGate.immediate();
+
+  List<FieldError> get _errors => <FieldError>[
+    if (_reason.text.trim().isEmpty)
+      const FieldError('reason', 'Enter a reason.'),
+  ];
 
   /// The reversal's own files (a reversal can carry attachments).
   List<PreparedAttachment> _files = const <PreparedAttachment>[];
@@ -64,10 +73,11 @@ class _ReversePaymentDialogState extends ConsumerState<ReversePaymentDialog> {
   }
 
   Future<void> _reverse() async {
+    final ok = _gate.trySubmit(_errors, revealIn: context);
     setState(() {
-      _busy = true;
-      _error = null;
+      if (ok) _error = null;
     });
+    if (!ok) return;
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
@@ -91,22 +101,31 @@ class _ReversePaymentDialogState extends ConsumerState<ReversePaymentDialog> {
         ),
       );
       _files = const <PreparedAttachment>[];
-      if (mounted) navigator.pop(true);
-    } on AppFailure catch (f) {
-      if (mounted) setState(() => _error = f.userMessage);
-    } on Object {
       if (mounted) {
-        setState(() => _error = const UnknownFailure(null).userMessage);
+        setState(_gate.succeeded);
+        navigator.pop(true);
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    } on AppFailure catch (f) {
+      _failed(f.userMessage);
+    } on Object {
+      _failed(const UnknownFailure(null).userMessage);
     }
+  }
+
+  /// The write failed: unfreeze and keep the form, showing [message].
+  void _failed(String message) {
+    if (!mounted) return;
+    setState(() {
+      _gate.failed();
+      _error = message;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final isOwner = ref.watch(currentRoleProvider) == Role.owner;
-    final hasReason = _reason.text.trim().isNotEmpty;
+    final errors = _errors;
+    final busy = _gate.saving;
     final tx = widget.tx;
     final waiver = tx.type == TxType.waiver;
     return AlertDialog(
@@ -147,7 +166,7 @@ class _ReversePaymentDialogState extends ConsumerState<ReversePaymentDialog> {
               const SizedBox(height: AppSpacing.sm),
               PendingAttachmentsField(
                 files: _files,
-                enabled: !_busy,
+                enabled: !busy,
                 onChanged: (List<PreparedAttachment> f) =>
                     setState(() => _files = f),
               ),
@@ -165,14 +184,16 @@ class _ReversePaymentDialogState extends ConsumerState<ReversePaymentDialog> {
       ),
       actions: <Widget>[
         TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+          onPressed: busy ? null : () => Navigator.of(context).pop(false),
           child: const Text('Cancel'),
         ),
         if (isOwner)
           FilledButton(
             key: const ValueKey<String>('reverse_confirm'),
             style: FilledButton.styleFrom(backgroundColor: AppColors.overdue),
-            onPressed: _busy || !hasReason ? null : () => unawaited(_reverse()),
+            onPressed: !_gate.canSave(errors)
+                ? null
+                : () => unawaited(_reverse()),
             child: const Text('Reverse'),
           ),
       ],
