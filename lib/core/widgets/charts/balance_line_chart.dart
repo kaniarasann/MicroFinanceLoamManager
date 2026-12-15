@@ -181,6 +181,11 @@ class BalanceLineChart extends StatelessWidget {
           FlSpot(pointX[p], points[p].value.paise / 100),
       ],
       isStepLineChart: true,
+      // Hold each balance until the next event, then drop on that day (the
+      // default "middle" step drew drops days before the payment).
+      lineChartStepData: const LineChartStepData(
+        stepDirection: LineChartStepData.stepDirectionForward,
+      ),
       color: AppColors.primary,
       barWidth: AppSizes.chartLineWidth,
       dotData: const FlDotData(show: false),
@@ -254,6 +259,7 @@ class BalanceLineChart extends StatelessWidget {
                     (v == v.roundToDouble() && meta.max - v >= xInterval * 0.5);
                 return SideTitleWidget(
                   meta: meta,
+                  fitInside: SideTitleFitInsideData.fromTitleMeta(meta),
                   child: Text(
                     show
                         ? formatCivilDateDayMonth(start.addDays(v.floor()))
