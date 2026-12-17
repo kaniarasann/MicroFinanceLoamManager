@@ -70,6 +70,39 @@ String activityPhone(String e164) {
   return '+91 ${n.substring(0, 5)} ${n.substring(5)}';
 }
 
+/// One loan's share in a `combinedPaymentRecorded` entry
+/// (`meta.parts[i]`: `{contractId, loanNo, amountPaise, closes}`, plus
+/// `interestPaise` / `principalPaise` / `deferredPaise` (when > 0) for an
+/// interest-loan share, the same informational snapshot `paymentRecorded`
+/// carries).
+final class CombinedActivityPart {
+  const CombinedActivityPart({
+    required this.contractId,
+    required this.loanNo,
+    required this.amount,
+    required this.closes,
+    this.split,
+  });
+
+  final String contractId;
+  final int loanNo;
+  final Money amount;
+
+  /// This share closed its loan.
+  final bool closes;
+
+  /// The engine's split of an interest-loan share (null for upfront).
+  final InterestSplit? split;
+
+  Map<String, dynamic> toMeta() => <String, dynamic>{
+    'contractId': contractId,
+    'loanNo': loanNo,
+    'amountPaise': amount.paise,
+    'closes': closes,
+    ...?split?.meta,
+  };
+}
+
 String? _blankToNull(String? v) {
   final t = v?.trim();
   return (t == null || t.isEmpty) ? null : t;
@@ -131,7 +164,24 @@ List<ActivityChange> borrowerDiff(Borrower before, Borrower after) =>
       ?activityChange('Locality', before.locality, after.locality),
       ?activityChange('Notes', before.notes, after.notes),
       ?borrowerLocationChange(before.location, after.location),
+      ?activityChange(
+        'Other numbers',
+        otherPhonesLabel(before.otherPhones),
+        otherPhonesLabel(after.otherPhones),
+      ),
     ];
+
+/// Extra numbers as activity text: `+91 98450 12890 (Shop), +91 …`, or
+/// `None` when there are none.
+String otherPhonesLabel(List<BorrowerPhone>? phones) {
+  if (phones == null || phones.isEmpty) return 'None';
+  return <String>[
+    for (final p in phones)
+      p.label == null || p.label!.trim().isEmpty
+          ? activityPhone(p.e164)
+          : '${activityPhone(p.e164)} (${p.label!.trim()})',
+  ].join(', ');
+}
 
 /// A rate in basis points as a percent without trailing zeros:
 /// 200 → `2%`, 150 → `1.5%`, 125 → `1.25%`, 5 → `0.05%`.
@@ -365,6 +415,38 @@ abstract final class ActivityBuilder {
     },
   );
 
+  /// The owner renamed [contract] from [before] to [after] (display
+  /// names: the default "Loan #04 · ₹1,50,000" stands in for no name).
+  /// Null when they are the same: a rename that changes nothing writes no
+  /// entry.
+  static ActivityEvent? loanRenamed({
+    required String id,
+    required Contract contract,
+    required String before,
+    required String after,
+    required ActivityActor actor,
+    required DateTime now,
+  }) {
+    final change = activityChange('Name', before, after);
+    if (change == null) return null;
+    return _event(
+      id: id,
+      type: ActivityType.loanRenamed,
+      actor: actor,
+      now: now,
+      subjectKind: ActivitySubjectKind.contract,
+      subjectId: contract.id,
+      subjectLabel: activityContractLabel(
+        contract.loanNo,
+        contract.borrowerName,
+      ),
+      contractId: contract.id,
+      borrowerId: contract.borrowerId,
+      loanNo: contract.loanNo,
+      changes: <ActivityChange>[change],
+    );
+  }
+
   // ------------------------------------------------------------- money
 
   /// A payment; when it [closes] the loan the entry is also a loans event
@@ -397,6 +479,45 @@ abstract final class ActivityBuilder {
       if (closes) 'closesLoan': true,
       if (attachments > 0) 'attachments': attachments,
       ...?split?.meta,
+    },
+  );
+
+  /// One payment split across several of a borrower's loans: ONE entry on
+  /// the borrower (the parts' transactions are ordinary payments sharing
+  /// [groupId]). `amountPaise` is the total; `meta.parts` lists each
+  /// loan's share in the given order. When any part [CombinedActivityPart.closes]
+  /// its loan the entry is also a loans event. [attachments] is the number
+  /// of files added in the same batch (`meta.attachments`, omitted when 0).
+  static ActivityEvent combinedPaymentRecorded({
+    required String id,
+    required String borrowerId,
+    required String borrowerName,
+    required List<CombinedActivityPart> parts,
+    required PaymentMode mode,
+    required CivilDate paidOn,
+    required String groupId,
+    required ActivityActor actor,
+    required DateTime now,
+    int attachments = 0,
+  }) => _event(
+    id: id,
+    type: ActivityType.combinedPaymentRecorded,
+    actor: actor,
+    now: now,
+    subjectKind: ActivitySubjectKind.borrower,
+    subjectId: borrowerId,
+    subjectLabel: borrowerName,
+    extraCategories: parts.any((CombinedActivityPart p) => p.closes)
+        ? const <ActivityCategory>[ActivityCategory.loans]
+        : const <ActivityCategory>[],
+    borrowerId: borrowerId,
+    amount: Money.sum(parts.map((CombinedActivityPart p) => p.amount)),
+    mode: mode,
+    meta: <String, dynamic>{
+      'parts': <Map<String, dynamic>>[for (final p in parts) p.toMeta()],
+      'groupId': groupId,
+      'paidOn': paidOn.toString(),
+      if (attachments > 0) 'attachments': attachments,
     },
   );
 
@@ -1174,6 +1295,7 @@ String activitySummary(ActivityEvent e) {
           '${activityLoanNumber((e.meta?['newLoanNo'] as int?) ?? 0)}'
           ' · $amount net cash',
     ActivityType.loanCancelled => 'Cancelled $label',
+    ActivityType.loanRenamed => 'Renamed $label',
     ActivityType.paymentRecorded =>
       closes
           ? 'Recorded $amount$mode payment · $label closed'
@@ -1229,7 +1351,26 @@ String activitySummary(ActivityEvent e) {
     ActivityType.promiseRecorded =>
       'Promise recorded · $amount${_promiseBy(e)} on $label',
     ActivityType.promiseWithdrawn => 'Promise withdrawn on $label',
+    ActivityType.combinedPaymentRecorded => _combinedSummary(e, amount),
   };
+}
+
+/// "₹45,000 across 3 loans · Anita Sharma", plus " · 1 loan closed" when
+/// a share closed its loan.
+String _combinedSummary(ActivityEvent e, String amount) {
+  final parts = e.meta?['parts'];
+  final list = parts is List ? parts : const <Object?>[];
+  final n = list.length;
+  final closed = list
+      .where((Object? p) => p is Map && p['closes'] == true)
+      .length;
+  final loans = n == 1 ? '1 loan' : '$n loans';
+  final closedText = closed == 0
+      ? ''
+      : closed == 1
+      ? ' · 1 loan closed'
+      : ' · $closed loans closed';
+  return '$amount across $loans · ${e.subjectLabel}$closedText';
 }
 
 String _attachmentAddedSummary(ActivityEvent e) {

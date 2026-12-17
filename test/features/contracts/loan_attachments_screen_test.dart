@@ -112,6 +112,12 @@ void main() {
             extraOverrides: fakes(),
           );
           final field = find.byKey(k('pending_attachments'));
+          // The form is a lazy list: scroll until the field is built.
+          await t.scrollUntilVisible(
+            field,
+            200,
+            scrollable: find.byType(Scrollable).first,
+          );
           await t.ensureVisible(field);
           await t.pumpAndSettle();
           expect(field, findsOneWidget);

@@ -22,6 +22,8 @@ class OverdueActions extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = loan;
     final id = l.contractId;
+    // Extra numbers: Call / WhatsApp offer a picker when there are any.
+    final others = watchOtherPhones(ref, l.borrowerId);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -30,8 +32,14 @@ class OverdueActions extends ConsumerWidget {
             Expanded(
               child: OutlinedButton.icon(
                 key: ValueKey<String>('overdue_call_$id'),
-                onPressed: () =>
-                    unawaited(callBorrower(context, ref, l.borrowerPhoneE164)),
+                onPressed: () => unawaited(
+                  callBorrower(
+                    context,
+                    ref,
+                    l.borrowerPhoneE164,
+                    others: others,
+                  ),
+                ),
                 icon: const Icon(Icons.call_outlined),
                 label: const Text('Call'),
               ),
@@ -47,6 +55,7 @@ class OverdueActions extends ConsumerWidget {
                     phoneE164: l.borrowerPhoneE164,
                     borrowerName: l.borrowerName,
                     contractId: id,
+                    others: others,
                   ),
                 ),
                 icon: const Icon(Icons.chat_outlined),

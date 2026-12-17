@@ -195,7 +195,7 @@ void main() {
       expect(find.text('₹45,000'), findsWidgets);
       expect(find.text('Active (2)'), findsOneWidget);
       expect(find.text('Closed (1)'), findsOneWidget);
-      expect(find.text('Loan #04'), findsOneWidget);
+      expect(find.textContaining(RegExp('^Loan #04 · ₹')), findsOneWidget);
       expect(find.text('Due today'), findsOneWidget);
       expect(find.text('1/10 cycles'), findsOneWidget);
       expect(find.text('10% cleared'), findsNWidgets(2)); // c1 and c2
@@ -221,7 +221,7 @@ void main() {
 
       await tester.tap(find.text('Closed (1)'));
       await tester.pumpAndSettle();
-      expect(find.text('Loan #02'), findsOneWidget);
+      expect(find.textContaining(RegExp('^Loan #02 · ₹')), findsOneWidget);
       expect(find.text('Rolled over → #04'), findsOneWidget);
       await tester.tap(find.byKey(k('rolled_link_c3')));
       await tester.pumpAndSettle();

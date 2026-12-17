@@ -62,8 +62,10 @@ export const TYPES = {
   installmentRescheduled: 'borrowers',
   companyCreated: 'team', memberJoined: 'team', memberRoleChanged: 'team', memberRemoved: 'team',
   memberLeft: 'team', inviteSent: 'team', inviteRevoked: 'team', companySettingsChanged: 'team',
+  // Task 9 (multi-loan payment): any member.
+  combinedPaymentRecorded: 'money',
 };
-const ANY_MEMBER = ['paymentRecorded', 'installmentRescheduled'];
+const ANY_MEMBER = ['paymentRecorded', 'installmentRescheduled', 'combinedPaymentRecorded'];
 const SELF = ['companyCreated', 'memberJoined', 'memberLeft'];
 const OWNER_ONLY = Object.keys(TYPES).filter(
   (t) => !ANY_MEMBER.includes(t) && !SELF.includes(t) && t !== 'companySettingsChanged',

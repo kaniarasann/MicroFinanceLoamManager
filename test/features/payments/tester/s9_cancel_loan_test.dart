@@ -482,17 +482,17 @@ void main() {
         expect(find.text('Active (2)'), findsOneWidget);
         expect(find.text('Closed (1)'), findsOneWidget);
         expect(find.text('Cancelled (1)'), findsOneWidget);
-        expect(find.text('Loan #09'), findsNothing);
+        expect(find.textContaining(RegExp('^Loan #09 · ₹')), findsNothing);
         await tester.ensureVisible(find.text('Closed (1)'));
         await tester.tap(find.text('Closed (1)'));
         await tester.pumpAndSettle();
-        expect(find.text('Loan #09'), findsNothing);
+        expect(find.textContaining(RegExp('^Loan #09 · ₹')), findsNothing);
         await tester.ensureVisible(find.text('Cancelled (1)'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Cancelled (1)'));
         await tester.pumpAndSettle();
         expect(find.byKey(k('cancelled_card_c9')), findsOneWidget);
-        expect(find.text('Loan #09'), findsOneWidget);
+        expect(find.textContaining(RegExp('^Loan #09 · ₹')), findsOneWidget);
         expect(tester.takeException(), isNull);
         // Back to Active: the cancelled card leaves again.
         await tester.ensureVisible(find.text('Active (2)'));

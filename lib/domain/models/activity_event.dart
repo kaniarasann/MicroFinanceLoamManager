@@ -16,6 +16,9 @@ enum ActivityType {
   loanOnboarded,
   loanRolledOver,
   loanCancelled,
+
+  /// The owner named or renamed a loan (`changes`: Name before → after).
+  loanRenamed,
   // money
   paymentRecorded,
   paymentReversed,
@@ -48,14 +51,19 @@ enum ActivityType {
   interestDeferred,
   // promise to pay (Sprint 12): any member. A withdrawal is its own type.
   promiseRecorded,
-  promiseWithdrawn;
+  promiseWithdrawn,
+
+  /// One payment split across several of a borrower's loans (any member):
+  /// one entry on the borrower; `meta.parts` lists each loan's share.
+  combinedPaymentRecorded;
 
   /// The fixed primary category (the rules check `categories[0]`).
   ActivityCategory get primaryCategory => switch (this) {
     loanCreated ||
     loanOnboarded ||
     loanRolledOver ||
-    loanCancelled => ActivityCategory.loans,
+    loanCancelled ||
+    loanRenamed => ActivityCategory.loans,
     paymentRecorded ||
     paymentReversed ||
     waiverRecorded ||
@@ -68,7 +76,8 @@ enum ActivityType {
     interestCapitalised ||
     interestDeferred ||
     promiseRecorded ||
-    promiseWithdrawn => ActivityCategory.money,
+    promiseWithdrawn ||
+    combinedPaymentRecorded => ActivityCategory.money,
     borrowerAdded ||
     borrowerEdited ||
     borrowerArchived ||
@@ -92,7 +101,8 @@ enum ActivityType {
       this == attachmentAdded ||
       this == borrowerLocationSet ||
       this == promiseRecorded ||
-      this == promiseWithdrawn;
+      this == promiseWithdrawn ||
+      this == combinedPaymentRecorded;
 }
 
 /// Feed filter groups. The first entry of `categories` is the primary one.

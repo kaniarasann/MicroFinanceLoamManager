@@ -332,6 +332,7 @@ enum ActivityTone {
 /// The tint of [t].
 ActivityTone activityTone(ActivityType t) => switch (t) {
   ActivityType.paymentRecorded ||
+  ActivityType.combinedPaymentRecorded ||
   ActivityType.onboardingRepaired => ActivityTone.moneyIn,
   ActivityType.loanCancelled ||
   ActivityType.paymentReversed ||
@@ -353,6 +354,7 @@ String activityTypeLabel(ActivityType t) => switch (t) {
   ActivityType.loanOnboarded => 'Loan onboarded',
   ActivityType.loanRolledOver => 'Rolled over',
   ActivityType.loanCancelled => 'Loan cancelled',
+  ActivityType.loanRenamed => 'Loan renamed',
   ActivityType.paymentRecorded => 'Payment',
   ActivityType.paymentReversed => 'Payment reversed',
   ActivityType.waiverRecorded => 'Waiver',
@@ -379,6 +381,7 @@ String activityTypeLabel(ActivityType t) => switch (t) {
   ActivityType.interestDeferred => 'Interest deferred',
   ActivityType.promiseRecorded => 'Promise recorded',
   ActivityType.promiseWithdrawn => 'Promise withdrawn',
+  ActivityType.combinedPaymentRecorded => 'Combined payment',
 };
 
 /// "1 field updated" / "3 fields updated", or null without changes.

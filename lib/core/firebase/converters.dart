@@ -139,7 +139,12 @@ abstract final class ModelCodecs {
   static final ModelCodec<Contract> contract = ModelCodec<Contract>(
     fromJson: Contract.fromJson,
     toJson: (Contract v) => v.toJson(),
-    timestampFields: const <String>{'createdAt', 'updatedAt', 'closedAt'},
+    timestampFields: const <String>{
+      'createdAt',
+      'updatedAt',
+      'closedAt',
+      'renamedAt',
+    },
   );
 
   static final ModelCodec<Installment> installment = ModelCodec<Installment>(

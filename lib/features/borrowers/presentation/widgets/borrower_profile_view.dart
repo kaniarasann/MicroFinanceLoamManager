@@ -21,12 +21,16 @@ import '../../../attachments/application/attachment_providers.dart';
 import '../../../attachments/presentation/widgets/attachment_strip.dart';
 import '../../../company/application/company_providers.dart';
 import '../../../company/presentation/widgets/member_avatar.dart';
+import '../../../payments/application/combined_payment_providers.dart'
+    show combinedEligible;
+import '../../../payments/presentation/screens/combined_payment_sheet.dart';
 import '../../../promises/application/promise_providers.dart';
 import '../../application/borrower_providers.dart';
 import '../../application/reminder_message.dart';
 import 'active_contract_card.dart';
 import 'borrower_form.dart';
 import 'borrower_location_row.dart';
+import 'borrower_number_picker.dart';
 import 'closed_contract_card.dart';
 import 'ledger_entry_tile.dart';
 import 'reliability_card.dart';
@@ -39,6 +43,14 @@ enum ProfileTab { active, ledger, closed, cancelled }
 abstract final class ContactCopy {
   static const String callUnavailable = "Couldn't open the dialer.";
   static const String whatsAppUnavailable = "Couldn't open WhatsApp.";
+}
+
+/// A profile line for an extra number: `+91 98450 12890 · Shop` (just the
+/// number when it has no label).
+String otherPhoneLine(BorrowerPhone phone) {
+  final number = IndianPhone.format(phone.e164);
+  final label = phone.label?.trim() ?? '';
+  return label.isEmpty ? number : '$number · $label';
 }
 
 /// Borrower profile: header, Active exposure / Lifetime lent / Collected,
@@ -329,6 +341,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final stats = summary?.stats;
     final locality = borrower.locality;
+    final others = borrower.otherPhones ?? const <BorrowerPhone>[];
     return AppCard(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -352,6 +365,14 @@ class _Header extends StatelessWidget {
                     color: AppColors.textSecondary,
                   ),
                 ),
+                for (final (i, p) in others.indexed)
+                  Text(
+                    otherPhoneLine(p),
+                    key: ValueKey<String>('profile_other_phone_$i'),
+                    style: AppTextStyles.bodyMdTabular.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
                 if (locality != null)
                   Row(
                     children: <Widget>[
@@ -468,7 +489,15 @@ class _Actions extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     Future<void> call() async {
       final messenger = ScaffoldMessenger.maybeOf(context);
-      if (!await ref.read(contactLauncherProvider).call(borrower.phoneE164)) {
+      final launcher = ref.read(contactLauncherProvider);
+      final number = await pickBorrowerNumber(
+        context,
+        primaryE164: borrower.phoneE164,
+        others: borrower.otherPhones,
+        actionLabel: 'Call',
+      );
+      if (number == null) return;
+      if (!await launcher.call(number)) {
         messenger?.showSnackBar(
           const SnackBar(content: Text(ContactCopy.callUnavailable)),
         );
@@ -483,9 +512,15 @@ class _Actions extends ConsumerWidget {
         active: summary.active,
         today: ref.read(todayProvider),
       );
-      if (!await ref
-          .read(contactLauncherProvider)
-          .whatsApp(borrower.phoneE164, text)) {
+      final launcher = ref.read(contactLauncherProvider);
+      final number = await pickBorrowerNumber(
+        context,
+        primaryE164: borrower.phoneE164,
+        others: borrower.otherPhones,
+        actionLabel: 'WhatsApp',
+      );
+      if (number == null) return;
+      if (!await launcher.whatsApp(number, text)) {
         messenger?.showSnackBar(
           const SnackBar(content: Text(ContactCopy.whatsAppUnavailable)),
         );
@@ -508,6 +543,19 @@ class _Actions extends ConsumerWidget {
           icon: const Icon(Icons.chat_outlined),
           label: const Text('WhatsApp'),
         ),
+        // Owners and collectors: one payment split across 2+ active loans.
+        if (summary.active
+                .where((ContractProjection p) => combinedEligible(p.contract))
+                .length >=
+            2)
+          OutlinedButton.icon(
+            key: const ValueKey<String>('combined_payment_button'),
+            onPressed: () => unawaited(
+              showCombinedPaymentSheet(context, borrowerId: borrower.id),
+            ),
+            icon: const Icon(Icons.call_split),
+            label: const Text('Record combined payment'),
+          ),
         if (isOwner)
           FilledButton.icon(
             key: const ValueKey<String>('borrower_new_loan'),

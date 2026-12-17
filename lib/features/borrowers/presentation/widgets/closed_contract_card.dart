@@ -36,17 +36,14 @@ class ClosedContractCard extends StatelessWidget {
         cancelled ? 'cancelled_card_${c.id}' : 'closed_card_${c.id}',
       ),
       onTap: onOpen,
-      semanticLabel: loanLabel(c.loanNo),
+      semanticLabel: loanName(c),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Row(
             children: <Widget>[
               Expanded(
-                child: Text(
-                  loanLabel(c.loanNo),
-                  style: AppTextStyles.titleMdTabular,
-                ),
+                child: Text(loanName(c), style: AppTextStyles.titleMdTabular),
               ),
               StatusPill(
                 label: cancelled

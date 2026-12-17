@@ -166,6 +166,47 @@ class PaymentActions {
     );
   }
 
+  /// One amount from [borrower] split across several of their loans (owner
+  /// or collector). [parts] pairs each loan's view with its share; zero
+  /// shares are left out of the command. The repository re-validates every
+  /// share against the live snapshot and throws a `ValidationFailure`
+  /// (nothing written) when one no longer fits.
+  Future<CombinedPaymentResult> recordCombined({
+    required Borrower borrower,
+    required List<(ContractView, Money)> parts,
+    required CivilDate paidOn,
+    required PaymentMode mode,
+    String? reference,
+    String? note,
+    List<PreparedAttachment> attachments = const <PreparedAttachment>[],
+  }) async {
+    final actor = await readLedgerActor(_ref);
+    final cid = requireActiveCid(_ref);
+    return runWithAttachments<CombinedPaymentResult>(
+      _ref,
+      cid: cid,
+      files: attachments,
+      commit: () => _ref
+          .read(paymentRepositoryProvider)
+          .recordCombinedPayment(
+            RecordCombinedPaymentCommand(
+              cid: cid,
+              borrower: borrower,
+              parts: <(ContractSnapshot, Money)>[
+                for (final (view, amount) in parts)
+                  if (amount.isPositive) (view.snapshot, amount),
+              ],
+              paidOn: paidOn,
+              mode: mode,
+              reference: reference,
+              note: note,
+              actor: actor,
+              attachments: attachments,
+            ),
+          ),
+    );
+  }
+
   /// Owner only: close the loan for [cash] plus a [waiver] discount.
   Future<WaiverWriteResult> closeWithWaiver({
     required ContractView view,

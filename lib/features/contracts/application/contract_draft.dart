@@ -1,3 +1,4 @@
+import '../../../core/money/inr_format.dart';
 import '../../../core/money/money.dart';
 import '../../../core/time/civil_date.dart';
 import '../../../domain/ledger/ledger.dart';
@@ -19,6 +20,7 @@ final class ContractDraft {
     this.monthDay,
     this.monthDays,
     this.everyNWeeks,
+    this.tenure,
   });
 
   final Money? sanctioned;
@@ -36,6 +38,10 @@ final class ContractDraft {
 
   /// Custom: every N weeks on [weekday].
   final int? everyNWeeks;
+
+  /// Optional fixed number of installments (upfront New loan only); the
+  /// leftover goes on the last one. Null = ⌈sanctioned ÷ installment⌉.
+  final int? tenure;
 
   /// Only the anchors [frequency] uses.
   SchedulePrefs get anchors => SchedulePrefs.only(
@@ -59,12 +65,31 @@ final class ContractDraft {
   /// Upfront as basis points of sanctioned.
   int get effectiveBps => effectiveBpsOf(upfront, _sanctioned);
 
-  /// ⌈sanctioned / installment⌉ when both are positive.
+  /// The number of installments: [tenure] when it is in range, else
+  /// ⌈sanctioned / installment⌉; null unless both amounts are positive.
   int? get cycles {
+    final blank = blankCycles;
+    if (blank == null) return null;
+    final t = tenure;
+    final max = maxTenure(sanctioned!, installmentAmount!);
+    return t != null && t >= 1 && t <= max ? t : blank;
+  }
+
+  /// ⌈sanctioned / installment⌉ (the count with a blank tenure) when both
+  /// amounts are positive.
+  int? get blankCycles {
     final s = sanctioned;
     final i = installmentAmount;
     if (s == null || i == null || !s.isPositive || !i.isPositive) return null;
     return installmentCount(s, i);
+  }
+
+  /// The last installment with a blank tenure (the smaller remainder, or a
+  /// full installment on an exact multiple); null like [blankCycles].
+  Money? get blankLastInstallment {
+    final n = blankCycles;
+    if (n == null) return null;
+    return Money(sanctioned!.paise - installmentAmount!.paise * (n - 1));
   }
 
   List<ValidationError> get errors => validateContractTerms(
@@ -79,6 +104,7 @@ final class ContractDraft {
     everyNWeeks: anchors.everyNWeeks,
     firstDueDate: firstDueDate,
     disbursedOn: disbursedOn,
+    tenure: tenure,
   );
 
   /// First error message for [field], if any.
@@ -101,6 +127,7 @@ final class ContractDraft {
       preferredMonthDay: anchors.monthDay,
       scheduleMonthDays: anchors.monthDays,
       everyNWeeks: anchors.everyNWeeks,
+      tenure: tenure,
     );
   }
 }
@@ -156,4 +183,17 @@ int? parsePercentBps(String input) {
 String formatBpsPercent(int bps) {
   final tenths = (bps + 5) ~/ 10;
   return '${tenths ~/ 10}.${tenths % 10}%';
+}
+
+/// "7 instalments: 6 × ₹20,000 + last ₹30,000" whenever the last row
+/// differs from the rest: a fixed tenure's larger last row, or the blank
+/// tenure's smaller remainder ("8 instalments: 7 × ₹20,000 + last
+/// ₹10,000"). Null for fewer than two rows or all-equal rows.
+String? scheduleBreakdown(List<PlannedInstallment> schedule) {
+  if (schedule.length < 2) return null;
+  final first = schedule.first.amount;
+  final last = schedule.last.amount;
+  if (last == first) return null;
+  return '${schedule.length} instalments: '
+      '${schedule.length - 1} × ${formatInr(first)} + last ${formatInr(last)}';
 }

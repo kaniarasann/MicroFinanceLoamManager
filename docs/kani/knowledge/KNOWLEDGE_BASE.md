@@ -4,6 +4,34 @@
 
 <!-- NEW_ENTRY_MARKER -->
 
+## 2026-12-17 — Extra phone numbers, multi-loan payment split, loan tenure (`feature`)
+**Run ID:** 2026-12-15-extra-phone-numbers-multi-loan-payment-split-loan-tenure
+**Knowledge doc:** `docs/kani/knowledge/features/2026-12-15-extra-phone-numbers-multi-loan-payment-split-loan-tenure.md`
+**Living doc:** `docs/kani/runs/2026-12-15-extra-phone-numbers-multi-loan-payment-split-loan-tenure.md`
+
+**Summary:** This run delivered three features:
+- an optional number of instalments for upfront loans, with the leftover added to the last instalment;
+- up to 3 labelled extra phone numbers per borrower, with a Call/WhatsApp number picker;
+- a combined payment split across a borrower's loans, written as one payment per loan with one activity entry.
+
+All 4 sprints passed, and the regression passed 31 of 31 rows (3,055 Flutter tests, 1,078 rules tests). The 26 Storage rules tests were not run. The rules are deployed, and the work is not committed.
+
+**Business Impact:**
+- Collectors record one payment per borrower visit instead of one per loan, and can reach a borrower on an alternate number.
+- Owners create loans with the agreed tenure (for example 6 × ₹20,000 + last ₹30,000).
+- Per-loan balances, reversal, promises and reports are unchanged.
+- The new `otherPhones` and `combinedPaymentRecorded` rules are live.
+
+**Key Patterns/Decisions:**
+- **Split by subject:** write one normal record per loan plus a shared `groupId`, never one record spanning loans. One activity entry carries a `meta.parts` list.
+- **Shared checks:** extract `_planPayment` / `_checkPayment` so single and combined payments share the same checks. The repository re-validates every share against the live snapshot.
+- **Batch ordering:** `ChunkedBatch.commit` sends every batch under `Future.wait`. That is safe only when the spill batches' rules don't depend on batch 1.
+- **Single share:** a combined payment with only one positive share is sent to Record Payment (user decision).
+- **Activity tab:** the combined activity has no `contractId`, so it does not show in a single loan's activity tab.
+- **Tenure storage:** tenure is stored only as `baseInstallmentCount` plus the installment docs. Onboarding and rollover have no tenure.
+
+---
+
 ## 2026-12-15 — Promise-to-pay, loan timeline, reliability score, richer reports, form fix (`feature`)
 **Run ID:** 2026-12-14-promise-to-pay-loan-timeline-reliability-score-richer-reports-form-fix
 **Knowledge doc:** `docs/kani/knowledge/features/2026-12-14-promise-to-pay-loan-timeline-reliability-score-richer-reports-form-fix.md`

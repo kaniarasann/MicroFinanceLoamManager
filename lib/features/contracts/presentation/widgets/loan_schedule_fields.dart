@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../../../../core/money/inr_format.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/civil_date.dart';
 import '../../../../core/widgets/currency_field.dart';
@@ -25,6 +27,7 @@ class LoanScheduleFields extends StatelessWidget {
     this.firstDueMax,
     this.showSchedulePreview = true,
     this.firstDueErrorText,
+    this.showTenureField = false,
     super.key,
   });
 
@@ -46,6 +49,10 @@ class LoanScheduleFields extends StatelessWidget {
   /// Overrides the first-date error (onboarding validates more windows).
   final String? firstDueErrorText;
 
+  /// The optional "Number of instalments" field (the New loan form's
+  /// upfront kind turns it on; onboarding and rollover keep it hidden).
+  final bool showTenureField;
+
   String? _show(String field, {required bool touched}) =>
       showAllErrors || touched ? draft.errorFor(field) : null;
 
@@ -57,10 +64,33 @@ class LoanScheduleFields extends StatelessWidget {
     return null;
   }
 
+  /// "Blank: 8 instalments, last ₹10,000. …" once the amounts are valid.
+  String get _tenureHelper {
+    final n = draft.blankCycles;
+    final last = draft.blankLastInstallment;
+    // An instalment above the sanctioned amount already has its own error;
+    // "1 instalment" figures beside it would read as a valid plan.
+    final s = draft.sanctioned;
+    final i = draft.installmentAmount;
+    if (n == null || last == null || (s != null && i != null && i > s)) {
+      return 'Blank: sanctioned ÷ instalment. Fewer: the leftover is added '
+          'to the last instalment.';
+    }
+    if (n == 1) {
+      return 'Blank: 1 instalment of ${formatInr(last)}.';
+    }
+    return 'Blank: $n instalments, last ${formatInr(last)}. Fewer: the '
+        'leftover is added to the last instalment.';
+  }
+
   @override
   Widget build(BuildContext context) {
     final schedule = draft.schedule;
     final frequency = terms.frequency;
+    // A typed tenure owns the installment-count error (an out-of-range
+    // tenure is the only count error then); otherwise it stays on the
+    // installment field (the > 366 rows case).
+    final tenureTyped = showTenureField && terms.tenure.text.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -77,12 +107,41 @@ class LoanScheduleFields extends StatelessWidget {
                 LedgerFields.installmentAmount,
                 touched: terms.installmentValue != null,
               ) ??
-              _show(
-                LedgerFields.installmentCount,
-                touched: terms.installmentValue != null,
-              ),
+              (tenureTyped
+                  ? null
+                  : _show(
+                      LedgerFields.installmentCount,
+                      touched: terms.installmentValue != null,
+                    )),
           onChanged: terms.installmentChanged,
         ),
+        if (showTenureField) ...<Widget>[
+          const SizedBox(height: AppSpacing.md),
+          TextField(
+            key: const ValueKey<String>('tenure_field'),
+            controller: terms.tenure,
+            keyboardType: TextInputType.number,
+            inputFormatters: <TextInputFormatter>[
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(3),
+            ],
+            style: AppTextStyles.titleMdTabular,
+            onChanged: terms.tenureChanged,
+            decoration: InputDecoration(
+              labelText: 'Number of instalments (optional)',
+              helperText: _tenureHelper,
+              helperStyle: AppTextStyles.bodySmTabular,
+              helperMaxLines: 3,
+              errorMaxLines: 3,
+              errorText: tenureTyped
+                  ? _show(LedgerFields.installmentCount, touched: true)
+                  : null,
+              constraints: const BoxConstraints(
+                minHeight: AppSizes.inputHeight,
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: AppSpacing.md),
         CollectionDayPicker(
           frequency: frequency,

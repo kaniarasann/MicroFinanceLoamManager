@@ -348,10 +348,8 @@ class InviteRepository {
   /// Revokes a pending invite (owner), with an `inviteRevoked` activity
   /// entry by [actor] in the same batch. Offline-tolerant: the batch is
   /// queued if the server does not answer within [commitGrace].
-  Future<void> revokeInvite(
-    Invite invite, {
-    required ActivityActor actor,
-  }) => _revoke(invite, actor: actor);
+  Future<void> revokeInvite(Invite invite, {required ActivityActor actor}) =>
+      _revoke(invite, actor: actor);
 
   /// [actor] null = resend's internal revoke (no entry: one action, one
   /// doc; the resend's create batch carries `inviteSent{resend}`).

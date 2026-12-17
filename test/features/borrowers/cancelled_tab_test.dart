@@ -49,7 +49,7 @@ void main() {
       expect(find.text('Cancelled (1)'), findsOneWidget);
       // Lifetime lent leaves the ₹20,000 cancelled loan out.
       expect(find.text('₹1,80,000'), findsOneWidget);
-      expect(find.text('Loan #09'), findsNothing);
+      expect(find.textContaining(RegExp('^Loan #09 · ₹')), findsNothing);
 
       // Attempt 2: the Ledger tab leaves the cancelled loan's entries out.
       await tester.tap(find.text('Ledger'));
@@ -60,7 +60,7 @@ void main() {
 
       await tester.tap(find.text('Closed (1)'));
       await tester.pumpAndSettle();
-      expect(find.text('Loan #09'), findsNothing);
+      expect(find.textContaining(RegExp('^Loan #09 · ₹')), findsNothing);
       expect(find.byKey(k('closed_card_c3')), findsOneWidget);
 
       // Test glyphs are wider than Inter, so the track may scroll here.
@@ -69,7 +69,7 @@ void main() {
       await tester.tap(find.text('Cancelled (1)'));
       await tester.pumpAndSettle();
       expect(find.byKey(k('cancelled_card_c9')), findsOneWidget);
-      expect(find.text('Loan #09'), findsOneWidget);
+      expect(find.textContaining(RegExp('^Loan #09 · ₹')), findsOneWidget);
       expect(find.text('Cancelled'), findsOneWidget);
       expect(find.text('Reason: Entered by mistake'), findsOneWidget);
       expect(find.text('Sanctioned ₹20,000'), findsOneWidget);

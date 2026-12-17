@@ -45,7 +45,7 @@ class ActiveContractCard extends StatelessWidget {
     return AppCard(
       key: ValueKey<String>('contract_card_${c.id}'),
       onTap: onOpen,
-      semanticLabel: loanLabel(c.loanNo),
+      semanticLabel: loanName(c),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
@@ -54,7 +54,7 @@ class ActiveContractCard extends StatelessWidget {
             runSpacing: AppSpacing.xs,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
-              Text(loanLabel(c.loanNo), style: AppTextStyles.titleMdTabular),
+              Text(loanName(c), style: AppTextStyles.titleMdTabular),
               StatusPill(
                 label: frequencyLabel(c.frequency),
                 kind: StatusKind.info,

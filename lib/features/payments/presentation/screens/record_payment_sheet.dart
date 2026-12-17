@@ -413,7 +413,7 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
                 children: <Widget>[
                   Text(c.borrowerName, style: AppTextStyles.headlineSm),
                   Text(
-                    '${loanLabel(c.loanNo)} · ${frequencyLabel(c.frequency)}',
+                    '${loanName(c)} · ${frequencyLabel(c.frequency)}',
                     style: AppTextStyles.bodyMdTabular.copyWith(
                       color: AppColors.textSecondary,
                     ),
@@ -815,7 +815,7 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
                 children: <Widget>[
                   const Text('Record payment', style: AppTextStyles.headlineSm),
                   Text(
-                    '${c.borrowerName} · ${loanLabel(c.loanNo)} · '
+                    '${c.borrowerName} · ${loanName(c)} · '
                     '${frequencyLabel(c.frequency)} · '
                     '${rateShortLabel(rateBps, c)}',
                     key: const ValueKey<String>('interest_pay_subtitle'),

@@ -263,6 +263,7 @@ class BorrowerActions {
     String? locality,
     String? notes,
     BorrowerLocation? location,
+    List<BorrowerPhone>? otherPhones,
   }) async {
     final cid = _cid;
     final actor = await readActivityActor(_ref);
@@ -276,12 +277,15 @@ class BorrowerActions {
           locality: locality,
           notes: notes,
           location: location,
+          otherPhones: otherPhones,
           actor: actor,
         );
   }
 
   /// [before] is the borrower as the form loaded it (for the activity
   /// entry's before → after). Nothing is written when nothing changed.
+  /// [otherPhones]: null keeps the stored extra numbers; an empty list
+  /// removes them all.
   Future<WriteOutcome> update({
     required Borrower before,
     required String name,
@@ -290,6 +294,7 @@ class BorrowerActions {
     String? notes,
     BorrowerLocation? location,
     bool clearLocation = false,
+    List<BorrowerPhone>? otherPhones,
   }) async {
     final cid = _cid;
     final actor = await readActivityActor(_ref);
@@ -304,6 +309,7 @@ class BorrowerActions {
           notes: notes,
           location: location,
           clearLocation: clearLocation,
+          otherPhones: otherPhones,
           actor: actor,
         );
   }

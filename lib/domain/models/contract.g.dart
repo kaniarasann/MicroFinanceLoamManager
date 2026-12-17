@@ -13,6 +13,11 @@ _Contract _$ContractFromJson(Map<String, dynamic> json) => _Contract(
   borrowerPhoneE164: json['borrowerPhoneE164'] as String,
   loanNo: (json['loanNo'] as num).toInt(),
   purpose: json['purpose'] as String?,
+  name: json['name'] as String?,
+  renamedAt: json['renamedAt'] == null
+      ? null
+      : DateTime.parse(json['renamedAt'] as String),
+  renamedByName: json['renamedByName'] as String?,
   status:
       $enumDecodeNullable(_$ContractStatusEnumMap, json['status']) ??
       ContractStatus.active,
@@ -112,6 +117,9 @@ Map<String, dynamic> _$ContractToJson(_Contract instance) => <String, dynamic>{
   'borrowerPhoneE164': instance.borrowerPhoneE164,
   'loanNo': instance.loanNo,
   'purpose': instance.purpose,
+  'name': ?instance.name,
+  'renamedAt': ?instance.renamedAt?.toIso8601String(),
+  'renamedByName': ?instance.renamedByName,
   'status': _$ContractStatusEnumMap[instance.status]!,
   'kind': ?contractKindToJson(instance.kind),
   'interestRateBps': ?instance.interestRateBps,

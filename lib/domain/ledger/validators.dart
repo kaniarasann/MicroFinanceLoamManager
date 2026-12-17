@@ -1,6 +1,7 @@
 import '../../core/money/inr_format.dart';
 import '../../core/money/money.dart';
 import '../../core/time/civil_date.dart';
+import '../models/borrower_phone.dart';
 import '../models/enums.dart';
 import '../models/promise.dart';
 import 'schedule_generator.dart';
@@ -61,6 +62,20 @@ abstract final class LedgerFields {
   /// order the payments were passed): `pastPayments.3`.
   static String pastPayment(int index) => '$pastPayments.$index';
 
+  // Extra phone numbers on a borrower (2026-12-15).
+  static const String otherPhones = 'otherPhones';
+
+  /// Field of an error on extra number [index] (0-based): `otherPhone.1`.
+  static String otherPhone(int index) => 'otherPhone.$index';
+
+  // Combined payment across a borrower's loans (2026-12-15).
+  static const String combinedSplit = 'combinedSplit';
+
+  /// Field of an error on one loan's share of a combined payment:
+  /// `combinedShare.<contractId>`.
+  static String combinedShare(String contractId) =>
+      'combinedShare.$contractId';
+
   /// The row index of a [pastPayment] field, or null for any other field.
   static int? pastPaymentIndex(String field) {
     const prefix = '$pastPayments.';
@@ -82,6 +97,7 @@ List<ValidationError> validateContractTerms({
   int? everyNWeeks,
   required CivilDate firstDueDate,
   required CivilDate disbursedOn,
+  int? tenure,
 }) {
   final errors = <ValidationError>[];
   final sanctionedOk = sanctioned.isPositive;
@@ -158,8 +174,21 @@ List<ValidationError> validateContractTerms({
   );
 
   if (sanctionedOk && installmentOk) {
-    final n = installmentCount(sanctioned, installmentAmount);
-    if (n > maxInstallmentCount) {
+    final max = maxTenure(sanctioned, installmentAmount);
+    final tenureOk = tenure == null || (tenure >= 1 && tenure <= max);
+    if (!tenureOk) {
+      errors.add(
+        ValidationError(
+          LedgerFields.installmentCount,
+          'Choose 1 to $max instalments. More would leave the last '
+          'instalment at ₹0 or less.',
+        ),
+      );
+    }
+    // The effective row count. A valid tenure is ≤ max ≤ 366, so it clears
+    // this check; an invalid one already carries its own error above.
+    final n = tenure ?? installmentCount(sanctioned, installmentAmount);
+    if (tenureOk && n > maxInstallmentCount) {
       errors.add(
         ValidationError(
           LedgerFields.installmentCount,
@@ -441,4 +470,77 @@ List<ValidationError> validatePromiseNote(String? note) {
           ),
         ]
       : const <ValidationError>[];
+}
+
+/// Most extra numbers a borrower can have.
+const int maxOtherPhones = 3;
+
+/// Longest label of an extra number.
+const int maxOtherPhoneLabel = 30;
+
+/// Same copy as `IndianPhone.invalidMessage` (core, which the domain cannot
+/// import because it depends on Flutter).
+const String invalidIndianMobileMessage =
+    'Enter a 10-digit Indian mobile number (starts with 6–9).';
+
+final RegExp _indianMobileE164 = RegExp(r'^\+91[6-9][0-9]{9}$');
+
+/// [list] with each label trimmed (blank → null); null when [list] is null
+/// or empty, so an empty list is never written. Numbers are kept as given
+/// (the repository normalises them to E.164 first).
+List<BorrowerPhone>? normaliseOtherPhones(List<BorrowerPhone>? list) {
+  if (list == null || list.isEmpty) return null;
+  return <BorrowerPhone>[
+    for (final p in list)
+      BorrowerPhone(e164: p.e164.trim(), label: _blankToNull(p.label)),
+  ];
+}
+
+String? _blankToNull(String? v) {
+  final t = v?.trim();
+  return (t == null || t.isEmpty) ? null : t;
+}
+
+/// Validates a borrower's extra numbers against its main number
+/// [primaryE164]. Numbers must already be normalised to E.164 (an entry
+/// that could not be normalised is passed as typed, and fails here).
+///
+/// - at most [maxOtherPhones] ([LedgerFields.otherPhones]);
+/// - each a valid `+91` mobile, not the main number and not repeated, with
+///   a trimmed label of at most [maxOtherPhoneLabel] characters
+///   ([LedgerFields.otherPhone], one error per row, the number first).
+List<ValidationError> validateOtherPhones(
+  String primaryE164,
+  List<BorrowerPhone> list,
+) {
+  final errors = <ValidationError>[];
+  if (list.length > maxOtherPhones) {
+    errors.add(
+      const ValidationError(
+        LedgerFields.otherPhones,
+        'Add at most $maxOtherPhones other numbers.',
+      ),
+    );
+  }
+  final seen = <String>{};
+  for (var i = 0; i < list.length; i++) {
+    final e164 = list[i].e164.trim();
+    final label = list[i].label?.trim() ?? '';
+    final String? message;
+    if (!_indianMobileE164.hasMatch(e164)) {
+      message = invalidIndianMobileMessage;
+    } else if (e164 == primaryE164) {
+      message = 'Same as the main number';
+    } else if (!seen.add(e164)) {
+      message = 'Already added';
+    } else if (label.length > maxOtherPhoneLabel) {
+      message = 'Keep the label within $maxOtherPhoneLabel characters.';
+    } else {
+      message = null;
+    }
+    if (message != null) {
+      errors.add(ValidationError(LedgerFields.otherPhone(i), message));
+    }
+  }
+  return errors;
 }

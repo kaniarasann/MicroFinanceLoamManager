@@ -110,9 +110,7 @@ class _CancelLoanDialogState extends ConsumerState<CancelLoanDialog> {
     final busy = _gate.saving;
     return AlertDialog(
       key: const ValueKey<String>('cancel_loan_dialog'),
-      title: Text(
-        blocked == null ? 'Cancel ${loanLabel(c.loanNo)}?' : "Can't cancel",
-      ),
+      title: Text(blocked == null ? 'Cancel ${loanName(c)}?' : "Can't cancel"),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,

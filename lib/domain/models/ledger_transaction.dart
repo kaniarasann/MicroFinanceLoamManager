@@ -41,6 +41,11 @@ abstract class LedgerTransaction with _$LedgerTransaction {
 
     /// True on the payments an onboarding opening total was spread into.
     @Default(false) bool openingBalance,
+
+    /// Shared by the payments of one combined payment (one amount split
+    /// across a borrower's loans). Absent (not null) on every other
+    /// transaction, so older write shapes are unchanged.
+    @JsonKey(includeIfNull: false) String? groupId,
     required String recordedBy,
     required String recordedByName,
 

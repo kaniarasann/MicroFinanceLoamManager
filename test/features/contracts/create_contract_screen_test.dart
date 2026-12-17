@@ -87,7 +87,14 @@ void main() {
     expect(find.text('₹30,000'), findsNWidgets(3));
     expect(find.text('+1 more · Maturity 5 Dec 2023'), findsOneWidget);
     expect(find.text('Maturity 5 Dec 2023'), findsOneWidget);
-    expect(find.text('Outflow ₹1,00,000 · 4 × ₹30,000'), findsOneWidget);
+    expect(
+      find.text('Outflow ₹1,00,000 · 3 × ₹30,000 + last ₹10,000'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('4 instalments: 3 × ₹30,000 + last ₹10,000'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('inline errors from validateContractTerms', (

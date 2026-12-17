@@ -4,6 +4,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/section_header.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../application/dashboard_filters.dart';
+import '../../application/pay_all_loans.dart';
 import 'due_row_card.dart';
 
 /// "Due today" with All / Pending / Collected chips and a card per row.
@@ -27,6 +28,7 @@ class _DueTodayListState extends State<DueTodayList> {
     final all = widget.items;
     final pending = all.where((TodayDueItem i) => !i.isPaid).length;
     final shown = filterDueToday(all, _filter);
+    final payAll = payAllPlacements(all, shown: shown);
     final counts = <DueTodayFilter, int>{
       DueTodayFilter.all: all.length,
       DueTodayFilter.pending: pending,
@@ -81,7 +83,11 @@ class _DueTodayListState extends State<DueTodayList> {
           )
         else
           for (final item in shown) ...<Widget>[
-            DueRowCard(item: item, showPromise: true),
+            DueRowCard(
+              item: item,
+              showPromise: true,
+              payAllCount: payAll[dueRowId(item)] ?? 0,
+            ),
             const SizedBox(height: AppSpacing.sm),
           ],
       ],

@@ -23,6 +23,7 @@ import '../models/promise.dart';
 import '../reports/report_range.dart' show istCivilDateOf, istStartOfDayUtc;
 import 'contract_projection.dart';
 import 'interest_projection.dart';
+import 'loan_name.dart';
 import 'promise_overlay.dart';
 
 /// Above this many points the balance series is down-sampled.
@@ -70,6 +71,10 @@ enum TimelineEntryKind {
   eventUndone,
   attachmentAdded,
   attachmentRemoved,
+
+  /// The owner's latest rename (`Contract.renamedAt`); the note is the
+  /// name it now shows.
+  renamed,
 }
 
 /// Which marker the balance chart draws for an entry (G-1).
@@ -827,6 +832,25 @@ LoanTimeline buildLoanTimeline({
         )..effect = fx(a.removeReason),
       );
     }
+  }
+
+  // --- Latest rename (the full history is in the activity feed) --------
+  final renamedAt = contract.renamedAt;
+  if (renamedAt != null) {
+    drafts.add(
+      _Draft(
+        id: 'renamed:$cid',
+        kind: TimelineEntryKind.renamed,
+        date: istCivilDateOf(renamedAt),
+        phase: 1,
+        orderAt: renamedAt,
+        recordedAt: renamedAt,
+        actorName: contract.renamedByName,
+        note: hasLoanName(contract)
+            ? 'Now "${loanName(contract)}"'
+            : 'Back to "${loanName(contract)}"',
+      ),
+    );
   }
 
   // --- Reversed / undone links ------------------------------------------

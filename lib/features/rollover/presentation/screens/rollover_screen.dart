@@ -19,7 +19,6 @@ import '../../../company/application/company_providers.dart';
 import '../../../contracts/application/contract_draft.dart';
 import '../../../contracts/application/contract_providers.dart';
 import '../../../contracts/application/loan_number.dart';
-import '../../../contracts/application/loan_label.dart';
 import '../../../contracts/presentation/widgets/loan_amount_fields.dart';
 import '../../../contracts/presentation/widgets/loan_schedule_fields.dart';
 import '../../../contracts/presentation/widgets/loan_terms_controller.dart';
@@ -203,7 +202,7 @@ class _RolloverScreenState extends ConsumerState<RolloverScreen> {
         ? quote.error
         : _gate.errorFor(_errors(draft, quote), _netField);
     return Scaffold(
-      appBar: AppBar(title: Text('Roll over ${loanLabel(c.loanNo)}')),
+      appBar: AppBar(title: Text('Roll over ${loanName(c)}')),
       body: SafeArea(
         top: false,
         child: Align(

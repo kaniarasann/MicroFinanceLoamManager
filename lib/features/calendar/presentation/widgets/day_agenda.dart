@@ -5,7 +5,10 @@ import '../../../../core/money/money.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/civil_date.dart';
 import '../../../../domain/ledger/ledger.dart';
+import '../../../dashboard/application/pay_all_loans.dart';
 import '../../../dashboard/presentation/widgets/due_row_card.dart';
+import '../../../payments/application/payment_providers.dart'
+    show maxBackdateDays;
 
 /// One day's collections: a tinted header ("Tue, 24 Nov" · "3 collections
 /// · ₹42,500") followed by a [DueRowCard] per scheduled row.
@@ -29,6 +32,14 @@ class DayAgenda extends StatelessWidget {
   Widget build(BuildContext context) {
     final total = Money.sum(items.map((DueRowItem i) => i.amount));
     final n = items.length;
+    // "Pay all N loans" only on a day a payment may be dated (today back
+    // to the backdate limit), never on a future day.
+    final t = today;
+    final payable =
+        t != null &&
+        !date.isAfter(t) &&
+        !date.isBefore(t.addDays(-maxBackdateDays));
+    final payAll = payable ? payAllPlacements(items) : const <String, int>{};
     final title =
         '${formatCivilDateWithWeekday(date)}'
         '${date == today ? ' · Today' : ''}';
@@ -86,7 +97,11 @@ class DayAgenda extends StatelessWidget {
           )
         else
           for (final item in items) ...<Widget>[
-            DueRowCard(item: item),
+            DueRowCard(
+              item: item,
+              payAllCount: payAll[dueRowId(item)] ?? 0,
+              payAllOn: date,
+            ),
             const SizedBox(height: AppSpacing.sm),
           ],
       ],

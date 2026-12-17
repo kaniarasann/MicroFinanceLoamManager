@@ -71,7 +71,10 @@ void main() {
         seed: mistakeSeed(),
       );
       await openCancel(tester);
-      expect(find.text('Cancel Loan #07?'), findsOneWidget);
+      expect(
+        find.textContaining(RegExp(r'^Cancel Loan #07 · ₹[0-9,]+\?$')),
+        findsOneWidget,
+      );
       final confirm = find.byKey(k('cancel_loan_confirm'));
       expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
       await tester.enterText(

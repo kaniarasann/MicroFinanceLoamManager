@@ -90,6 +90,14 @@ final class RolloverCommand implements LoanTermsInput {
   final String? notes;
   @override
   final String? purpose;
+
+  /// A rolled-over loan starts with the default name (not the old one).
+  @override
+  String? get name => null;
+
+  /// Tenure is New-loan only this run.
+  @override
+  int? get tenure => null;
 }
 
 /// The rollover write path (Section 2, "4. Write paths": Rollover).

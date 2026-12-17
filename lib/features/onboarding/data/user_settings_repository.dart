@@ -43,14 +43,13 @@ class UserSettingsRepository {
 
   /// The merge patch that marks company [cid]'s activity feed as seen now
   /// (server time). A nested map, so a merge keeps the other companies.
-  static Map<String, dynamic> activitySeenPatch(String cid) =>
-      <String, dynamic>{
-        'lastSeenActivityAt': <String, dynamic>{
-          cid: FieldValue.serverTimestamp(),
-        },
-        'updatedAt': FieldValue.serverTimestamp(),
-        'schemaVersion': 1,
-      };
+  static Map<String, dynamic> activitySeenPatch(
+    String cid,
+  ) => <String, dynamic>{
+    'lastSeenActivityAt': <String, dynamic>{cid: FieldValue.serverTimestamp()},
+    'updatedAt': FieldValue.serverTimestamp(),
+    'schemaVersion': 1,
+  };
 
   /// Sprint 9b: sets `lastSeenActivityAt[cid]` to the server time (unread
   /// badge). Resolves once the write is in the local cache (works offline).

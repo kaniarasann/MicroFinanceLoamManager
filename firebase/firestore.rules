@@ -224,7 +224,7 @@ service cloud.firestore {
       // and can never read the feed. Nobody updates or deletes an entry.
       match /activity/{activityId} {
         function activityTypes() {
-          return ['loanCreated', 'loanOnboarded', 'loanRolledOver', 'loanCancelled',
+          return ['loanCreated', 'loanOnboarded', 'loanRolledOver', 'loanCancelled', 'loanRenamed',
                   'paymentRecorded', 'paymentReversed', 'waiverRecorded',
                   'openingBalanceReversed', 'onboardingRepaired',
                   'borrowerAdded', 'borrowerEdited', 'borrowerArchived', 'installmentRescheduled',
@@ -236,18 +236,22 @@ service cloud.firestore {
                   'interestRateChanged', 'interestWaived', 'interestCapitalised',
                   'interestDeferred',
                   // Sprint 12 (Task 5): promise to pay (any member).
-                  'promiseRecorded', 'promiseWithdrawn'];
+                  'promiseRecorded', 'promiseWithdrawn',
+                  // Multi-loan payment (Task 9): one entry for a payment split
+                  // across several of a borrower's loans (any member).
+                  'combinedPaymentRecorded'];
         }
         function anyMemberTypes() {
           return ['paymentRecorded', 'installmentRescheduled',
                   'attachmentAdded', 'borrowerLocationSet',
-                  'promiseRecorded', 'promiseWithdrawn'];
+                  'promiseRecorded', 'promiseWithdrawn',
+                  'combinedPaymentRecorded'];
         }
         function selfTypes() { return ['companyCreated', 'memberJoined', 'memberLeft']; }
         function primaryCategory(t) {
           return {
             'loanCreated': 'loans', 'loanOnboarded': 'loans',
-            'loanRolledOver': 'loans', 'loanCancelled': 'loans',
+            'loanRolledOver': 'loans', 'loanCancelled': 'loans', 'loanRenamed': 'loans',
             'paymentRecorded': 'money', 'paymentReversed': 'money',
             'waiverRecorded': 'money', 'openingBalanceReversed': 'money',
             'onboardingRepaired': 'money',
@@ -261,7 +265,8 @@ service cloud.firestore {
             'borrowerLocationSet': 'borrowers',
             'interestRateChanged': 'money', 'interestWaived': 'money',
             'interestCapitalised': 'money', 'interestDeferred': 'money',
-            'promiseRecorded': 'money', 'promiseWithdrawn': 'money'
+            'promiseRecorded': 'money', 'promiseWithdrawn': 'money',
+            'combinedPaymentRecorded': 'money'
           }[t];
         }
         function validActivity(d) {
@@ -400,6 +405,29 @@ service cloud.firestore {
               && d.archived is bool;
         }
 
+        // Extra phones: optional `otherPhones`, absent or a list of 1..3
+        // `{e164, label?}` maps (label omitted when blank; clearing deletes
+        // the field, never an empty list). Lists can't be iterated in rules,
+        // so indices 0..2 are checked explicitly behind size guards.
+        // Duplicates against phoneE164 are enforced client-side only.
+        function validPhoneEntry(e) {
+          return e is map
+              && e.keys().hasAll(['e164'])
+              && e.keys().hasOnly(['e164', 'label'])
+              && e.e164 is string
+              && e.e164.matches('^[+]91[6-9][0-9]{9}$')
+              && (!('label' in e)
+                  || (e.label is string && e.label.size() >= 1 && e.label.size() <= 30));
+        }
+        function validOtherPhones(d) {
+          return !('otherPhones' in d)
+              || (d.otherPhones is list
+                  && d.otherPhones.size() >= 1 && d.otherPhones.size() <= 3
+                  && validPhoneEntry(d.otherPhones[0])
+                  && (d.otherPhones.size() < 2 || validPhoneEntry(d.otherPhones[1]))
+                  && (d.otherPhones.size() < 3 || validPhoneEntry(d.otherPhones[2])));
+        }
+
         // Sprint 10 (Task 33): optional `location` map. `prev` is the stored
         // location (null on create / when absent); the capturer must be the
         // caller whenever the location changes, so a carried-over location
@@ -424,11 +452,13 @@ service cloud.firestore {
         allow read: if member(cid);
         allow create: if owner(cid)
           && validBorrower(request.resource.data)
+          && validOtherPhones(request.resource.data)
           && request.resource.data.createdBy == request.auth.uid
           && validLocation(newLocation(), null);
         allow update: if
           (owner(cid)
             && validBorrower(request.resource.data)
+            && validOtherPhones(request.resource.data)
             && !affectedKeys().hasAny(['createdBy', 'createdAt'])
             && validLocation(newLocation(), oldLocation()))
           ||
@@ -539,6 +569,16 @@ service cloud.firestore {
 
       match /contracts/{contractId} {
         function contractStatuses() { return ['active', 'closed', 'rolledOver', 'cancelled']; }
+
+        // Optional loan name (1..40 characters, trimmed by the client) and its
+        // latest rename stamp. A new loan carries no rename stamp; a rename
+        // stamps renamedAt with the request time.
+        function validLoanName(d) {
+          return (d.get('name', null) == null
+                  || (d.name is string && d.name.size() >= 1 && d.name.size() <= 40))
+              && (d.get('renamedByName', null) == null
+                  || (d.renamedByName is string && d.renamedByName.size() <= 80));
+        }
 
         function validNewContract(d) {
           return d.borrowerId is string
@@ -699,6 +739,8 @@ service cloud.firestore {
         }
 
         allow create: if owner(cid)
+          && validLoanName(request.resource.data)
+          && request.resource.data.get('renamedAt', null) == null
           && (validUpfrontContract(request.resource.data)
               || validInterestContract(request.resource.data));
 
@@ -714,6 +756,9 @@ service cloud.firestore {
                                        'kind', 'interestRateBps', 'repaymentStyle',
                                        'principalPerPeriodPaise'])
             && request.resource.data.status in contractStatuses()
+            && validLoanName(request.resource.data)
+            && (!affectedKeys().hasAny(['renamedAt'])
+                || request.resource.data.renamedAt == request.time)
             && isInt(request.resource.data.sanctionedPaise)
             && isInt(request.resource.data.upfrontPaise)
             && isInt(request.resource.data.netDisbursedPaise)
@@ -1016,7 +1061,11 @@ service cloud.firestore {
               && (d.type != 'waiver'
                   || (d.amountPaise > 0 && d.get('note', null) is string && d.note.trim().size() > 0))
               && isCivilDate(d.paidOn)
-              && d.contractActive is bool;
+              && d.contractActive is bool
+              // Multi-loan payment (Task 9): the parts of one split payment
+              // share a client uuid groupId. Optional (older txs have none).
+              && (d.get('groupId', null) == null
+                  || (d.groupId is string && d.groupId.size() <= 64));
         }
 
         allow read: if member(cid);

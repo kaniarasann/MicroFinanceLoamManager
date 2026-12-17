@@ -67,7 +67,9 @@ void main() {
       expect(t.takeException(), isNull);
       expect(find.byKey(k('record_payment_sheet')), findsOneWidget);
       expect(
-        find.text('Ravi Kumar · Loan #01 · Weekly · 2% / week'),
+        find.textContaining(
+          RegExp(r'^Ravi Kumar · Loan #01 · ₹[0-9,]+ · Weekly · 2% / week$'),
+        ),
         findsOneWidget,
       );
       expect(find.text('Interest due now ₹392'), findsOneWidget);

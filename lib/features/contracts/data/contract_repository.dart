@@ -24,6 +24,26 @@ import 'onboarding_plan.dart';
 export '../../../core/firebase/write_outcome.dart';
 export 'onboarding_plan.dart';
 
+/// The loan-name field key (form errors and [ValidationFailure]).
+const String loanNameField = 'name';
+
+/// Names or renames a loan (owner only); see [ContractRepository.renameLoan].
+final class RenameLoanCommand {
+  const RenameLoanCommand({
+    required this.cid,
+    required this.contract,
+    required this.name,
+    required this.actor,
+  });
+
+  final String cid;
+  final Contract contract;
+
+  /// As typed; blank = back to the default name.
+  final String? name;
+  final LedgerActor actor;
+}
+
 /// Who is writing: stamped on every ledger doc.
 final class LedgerActor {
   const LedgerActor({
@@ -67,6 +87,8 @@ final class CreateContractCommand implements LoanTermsInput {
     this.guarantor,
     this.notes,
     this.purpose,
+    this.name,
+    this.tenure,
     this.attachments = const <PreparedAttachment>[],
   });
 
@@ -109,6 +131,10 @@ final class CreateContractCommand implements LoanTermsInput {
   final String? notes;
   @override
   final String? purpose;
+  @override
+  final String? name;
+  @override
+  final int? tenure;
 }
 
 /// The terms of a new contract, shared by create and rollover.
@@ -138,6 +164,14 @@ abstract interface class LoanTermsInput {
   String? get guarantor;
   String? get notes;
   String? get purpose;
+
+  /// Optional loan name (blank = the default "Loan #04 · ₹1,50,000").
+  String? get name;
+
+  /// Optional fixed number of base installments (1..`maxTenure`); the
+  /// leftover goes on the last one. Null = ⌈sanctioned ÷ installment⌉
+  /// rows with the smaller remainder last.
+  int? get tenure;
 }
 
 /// Moves part (or all) of one stored installment's unpaid amount to a new
@@ -246,6 +280,7 @@ List<ValidationError> validateCommandTerms(LoanTermsInput cmd) {
     everyNWeeks: a.everyNWeeks,
     firstDueDate: cmd.firstDueDate,
     disbursedOn: cmd.disbursedOn,
+    tenure: cmd.tenure,
   );
 }
 
@@ -308,6 +343,7 @@ NewContractPlan planNewContract({
     preferredMonthDay: monthDay,
     scheduleMonthDays: anchors.monthDays,
     everyNWeeks: anchors.everyNWeeks,
+    tenure: cmd.tenure,
   );
   final upfront = computeUpfront(
     cmd.sanctioned,
@@ -325,6 +361,7 @@ NewContractPlan planNewContract({
     borrowerPhoneE164: borrowerPhoneE164,
     loanNo: loanNo,
     purpose: optionalText(cmd.purpose),
+    name: normalizedLoanName(cmd.name),
     origin: origin,
     onboardedOn: onboarded ? onboardedOn : null,
     previousRef: onboarded ? optionalText(previousRef) : null,
@@ -413,6 +450,7 @@ final class CreateInterestLoanCommand {
     this.guarantor,
     this.notes,
     this.purpose,
+    this.name,
     this.attachments = const <PreparedAttachment>[],
   });
 
@@ -447,6 +485,9 @@ final class CreateInterestLoanCommand {
   final String? guarantor;
   final String? notes;
   final String? purpose;
+
+  /// Optional loan name (blank = the default name).
+  final String? name;
 
   /// Files picked on the New loan form (≤ 10), already in the outbox.
   final List<PreparedAttachment> attachments;
@@ -510,6 +551,7 @@ NewContractPlan planInterestLoan({
     borrowerPhoneE164: b.phoneE164,
     loanNo: loanNo,
     purpose: optionalText(cmd.purpose),
+    name: normalizedLoanName(cmd.name),
     kind: ContractKind.interest,
     interestRateBps: cmd.interestRateBps,
     repaymentStyle: cmd.repaymentStyle,
@@ -1053,6 +1095,51 @@ class ContractRepository {
         ),
       );
     }
+  }
+
+  /// Owner only: names (or renames) [RenameLoanCommand.contract]; an empty
+  /// name clears it, so the loan shows its default "Loan #04 · ₹1,50,000".
+  /// ONE batch: the contract's `name` (deleted when cleared), `renamedAt`
+  /// (server time, which the rules check), `renamedByName` and
+  /// `updatedAt`, plus one `loanRenamed` activity entry. Queues offline.
+  /// A rename that changes nothing writes nothing (null). Throws
+  /// [PermissionDeniedFailure] / [ValidationFailure].
+  Future<LedgerWriteResult?> renameLoan(RenameLoanCommand cmd) {
+    if (cmd.actor.role != Role.owner) {
+      return Future<LedgerWriteResult?>.error(const PermissionDeniedFailure());
+    }
+    final error = loanNameError(cmd.name);
+    if (error != null) {
+      return Future<LedgerWriteResult?>.error(
+        ValidationFailure(loanNameField, error),
+      );
+    }
+    final c = cmd.contract;
+    final name = normalizedLoanName(cmd.name);
+    if (name == normalizedLoanName(c.name)) {
+      return Future<LedgerWriteResult?>.value();
+    }
+    final now = _clock.nowIst().toUtc();
+    final batch = _db.batch();
+    batch.update(_refs.contract(cmd.cid, c.id), <String, Object?>{
+      'name': name ?? FieldValue.delete(),
+      'renamedAt': FieldValue.serverTimestamp(),
+      'renamedByName': cmd.actor.name,
+      'updatedAt': Timestamp.fromDate(now),
+    });
+    _activity.addTo(
+      batch,
+      cmd.cid,
+      ActivityBuilder.loanRenamed(
+        id: _uuid.v4(),
+        contract: c,
+        before: loanName(c),
+        after: name ?? defaultLoanName(c.loanNo, c.sanctioned),
+        actor: cmd.actor.activity,
+        now: now,
+      )!,
+    );
+    return _commit(batch, c.id, 'loan rename');
   }
 
   Future<LedgerWriteResult> _commit(
