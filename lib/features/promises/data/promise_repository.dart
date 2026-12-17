@@ -33,10 +33,16 @@ final class RecordPromiseCommand {
     required this.openPromise,
     required this.actor,
     this.reasonText,
+    this.cap,
   });
 
   final String cid;
   final Contract contract;
+
+  /// The most this promise may cover: everything unpaid by [promisedOn]
+  /// (`promisableThrough`, which adds the dues falling due before that
+  /// date). Null = overdue + due today of [projection].
+  final Money? cap;
 
   /// The loan's projection today (from `projectAny`): the amount is capped
   /// by its overdue + due today (`promisableAmount`), never by a promise
@@ -129,7 +135,7 @@ class PromiseRepository {
         validatePromise(
           promisedOn: cmd.promisedOn,
           amount: cmd.amount,
-          due: promisableAmount(cmd.projection),
+          due: cmd.cap ?? promisableAmount(cmd.projection),
           reasonCode: cmd.reasonCode,
           reasonText: cmd.reasonText,
           today: today,

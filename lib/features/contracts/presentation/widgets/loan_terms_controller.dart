@@ -51,6 +51,9 @@ class LoanTermsController extends ChangeNotifier {
   final TextEditingController rate = TextEditingController();
   final TextEditingController principalPerPeriod = TextEditingController();
 
+  /// Optional "Number of instalments" (New loan, upfront kind only).
+  final TextEditingController tenure = TextEditingController();
+
   Money? _sanctionedValue;
   Money? _flatValue;
   int? _pctBps;
@@ -65,6 +68,7 @@ class LoanTermsController extends ChangeNotifier {
   int? _rateBps;
   RepaymentStyle _style = RepaymentStyle.openEnded;
   Money? _pppValue;
+  int? _tenure;
 
   Money? get sanctionedValue => _sanctionedValue;
   Money? get flatValue => _flatValue;
@@ -84,6 +88,10 @@ class LoanTermsController extends ChangeNotifier {
   int? get rateBps => _rateBps;
   RepaymentStyle get repaymentStyle => _style;
   Money? get principalPerPeriodValue => _pppValue;
+
+  /// The typed number of instalments; null while blank or not a whole
+  /// number. Range is checked by `validateContractTerms`.
+  int? get tenureValue => _tenure;
 
   /// Sets the sanctioned field's text and value (quick chips, prefill).
   void setSanctioned(Money m, {bool notify = true}) {
@@ -130,6 +138,8 @@ class LoanTermsController extends ChangeNotifier {
   void rateChanged(String text) => _set(() => _rateBps = parsePercentBps(text));
   void repaymentStyleChanged(RepaymentStyle s) => _set(() => _style = s);
   void principalPerPeriodChanged(Money? m) => _set(() => _pppValue = m);
+  void tenureChanged(String text) =>
+      _set(() => _tenure = int.tryParse(text.trim()));
 
   void firstDuePicked(CivilDate d) => _set(() => _firstDuePicked = d);
 
@@ -171,6 +181,7 @@ class LoanTermsController extends ChangeNotifier {
       monthDay: monthDay,
       monthDays: _monthDays,
       everyNWeeks: _everyNWeeks,
+      tenure: _tenure,
       firstDueDate:
           _firstDuePicked ??
           defaultFirstDue(
@@ -215,6 +226,7 @@ class LoanTermsController extends ChangeNotifier {
     installment.dispose();
     rate.dispose();
     principalPerPeriod.dispose();
+    tenure.dispose();
     super.dispose();
   }
 }

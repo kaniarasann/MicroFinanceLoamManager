@@ -42,6 +42,7 @@ String timelineEntryLabel(TimelineEntry e) {
           : 'Rolled over to a new loan',
     TimelineEntryKind.closed => 'Loan closed',
     TimelineEntryKind.cancelled => 'Loan cancelled',
+    TimelineEntryKind.renamed => 'Loan renamed',
     TimelineEntryKind.payment =>
       e.openingBalance
           ? 'Opening balance'

@@ -51,7 +51,7 @@ class OverdueLoanCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      '${loanLabel(l.loanNo)} · ${frequencyLabel(l.frequency)}',
+                      '${l.loanName ?? loanLabel(l.loanNo)} · ${frequencyLabel(l.frequency)}',
                       style: AppTextStyles.bodySmTabular,
                     ),
                   ],

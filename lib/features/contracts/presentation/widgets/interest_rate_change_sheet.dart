@@ -15,7 +15,6 @@ import '../../../../core/widgets/form_gate.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../application/contract_providers.dart';
 import '../../application/interest_labels.dart';
-import '../../application/loan_label.dart';
 
 /// Owner only (Stitch 11e): change an interest loan's rate from the next
 /// period onwards (never the running one). A bottom sheet on phones, a
@@ -150,7 +149,7 @@ class _InterestRateChangeSheetState
       children: <Widget>[
         const Text('Change interest rate', style: AppTextStyles.headlineSm),
         Text(
-          '${c.borrowerName} · ${loanLabel(c.loanNo)}',
+          '${c.borrowerName} · ${loanName(c)}',
           style: AppTextStyles.bodyMdTabular.copyWith(
             color: AppColors.textSecondary,
           ),

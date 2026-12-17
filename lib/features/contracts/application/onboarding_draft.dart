@@ -217,6 +217,13 @@ final class _DraftTerms implements LoanTermsInput {
   String? get notes => null;
   @override
   String? get purpose => null;
+
+  @override
+  String? get name => null;
+
+  /// Tenure is New-loan only this run.
+  @override
+  int? get tenure => null;
 }
 
 /// Cheap, deterministic ids for the in-memory preview plan (never

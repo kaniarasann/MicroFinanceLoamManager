@@ -119,6 +119,15 @@ int installmentCount(Money sanctioned, Money installment) {
   return (sanctioned.paise + installment.paise - 1) ~/ installment.paise;
 }
 
+/// The most rows a fixed tenure may have: every row but the last pays
+/// [installment], so more than ⌈sanctioned / installment⌉ rows would leave
+/// the last at ₹0 or less. Capped at [maxInstallmentCount]. Requires both
+/// amounts to be positive.
+int maxTenure(Money sanctioned, Money installment) {
+  final n = installmentCount(sanctioned, installment);
+  return n < maxInstallmentCount ? n : maxInstallmentCount;
+}
+
 /// The first schedule date strictly after [after] for [frequency]:
 ///
 /// - daily: `after + 1`;
@@ -203,6 +212,12 @@ CivilDate firstDueOnOrAfter(
 /// Base schedule: ⌈sanctioned / installment⌉ rows of [installmentAmount],
 /// the last taking the remainder (₹1,00,000 at ₹30,000 → 30k, 30k, 30k, 10k).
 ///
+/// With a [tenure] of N there are exactly N rows: rows 1..N−1 pay
+/// [installmentAmount] and row N takes `sanctioned − installment × (N−1)`,
+/// which may be larger than the others (₹1,50,000 at ₹20,000 over 7 →
+/// six × 20k, then 30k). A tenure outside 1..[maxTenure] throws
+/// [ArgumentError].
+///
 /// Dates start at the first anchor date ≥ [firstDueDate] and step with
 /// [nextDueDate]. Throws [ArgumentError] on non-positive amounts or more
 /// than [maxInstallmentCount] rows; call `validateContractTerms` first.
@@ -215,8 +230,15 @@ List<PlannedInstallment> generateSchedule({
   int? preferredMonthDay,
   List<int>? scheduleMonthDays,
   int? everyNWeeks,
+  int? tenure,
 }) {
-  final n = installmentCount(sanctioned, installmentAmount);
+  if (tenure != null) {
+    final max = maxTenure(sanctioned, installmentAmount);
+    if (tenure < 1 || tenure > max) {
+      throw ArgumentError.value(tenure, 'tenure', 'must be 1 to $max');
+    }
+  }
+  final n = tenure ?? installmentCount(sanctioned, installmentAmount);
   if (n > maxInstallmentCount) {
     throw ArgumentError.value(
       n,

@@ -88,6 +88,7 @@ const _$ActivityTypeEnumMap = {
   ActivityType.loanOnboarded: 'loanOnboarded',
   ActivityType.loanRolledOver: 'loanRolledOver',
   ActivityType.loanCancelled: 'loanCancelled',
+  ActivityType.loanRenamed: 'loanRenamed',
   ActivityType.paymentRecorded: 'paymentRecorded',
   ActivityType.paymentReversed: 'paymentReversed',
   ActivityType.waiverRecorded: 'waiverRecorded',
@@ -114,6 +115,7 @@ const _$ActivityTypeEnumMap = {
   ActivityType.interestDeferred: 'interestDeferred',
   ActivityType.promiseRecorded: 'promiseRecorded',
   ActivityType.promiseWithdrawn: 'promiseWithdrawn',
+  ActivityType.combinedPaymentRecorded: 'combinedPaymentRecorded',
 };
 
 const _$ActivityCategoryEnumMap = {

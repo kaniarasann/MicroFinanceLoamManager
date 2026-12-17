@@ -299,6 +299,7 @@ class ContractActions {
     String? guarantor,
     String? notes,
     String? purpose,
+    String? name,
     List<PreparedAttachment> attachments = const <PreparedAttachment>[],
   }) async {
     final actor = await _actor();
@@ -332,6 +333,8 @@ class ContractActions {
               guarantor: guarantor,
               notes: notes,
               purpose: purpose,
+              name: name,
+              tenure: draft.tenure,
               attachments: attachments,
             ),
           ),
@@ -359,6 +362,7 @@ class ContractActions {
     String? guarantor,
     String? notes,
     String? purpose,
+    String? name,
     List<PreparedAttachment> attachments = const <PreparedAttachment>[],
   }) async {
     final actor = await _actor();
@@ -394,6 +398,7 @@ class ContractActions {
               guarantor: guarantor,
               notes: notes,
               purpose: purpose,
+              name: name,
               attachments: attachments,
             ),
           ),
@@ -427,6 +432,7 @@ class ContractActions {
     String? guarantor,
     String? notes,
     String? purpose,
+    String? name,
     List<PreparedAttachment> attachments = const <PreparedAttachment>[],
   }) async {
     final actor = await _actor();
@@ -460,11 +466,28 @@ class ContractActions {
               guarantor: guarantor,
               notes: notes,
               purpose: purpose,
+              name: name,
               attachments: attachments,
             ),
           ),
     );
   }
+
+  /// Owner only: names or renames the loan (blank = back to the default
+  /// name). Null when nothing changed (nothing written).
+  Future<LedgerWriteResult?> rename({
+    required Contract contract,
+    required String name,
+  }) async => _ref
+      .read(contractRepositoryProvider)
+      .renameLoan(
+        RenameLoanCommand(
+          cid: _cid,
+          contract: contract,
+          name: name,
+          actor: await _actor(),
+        ),
+      );
 
   Future<LedgerWriteResult> reschedule({
     required ContractView view,

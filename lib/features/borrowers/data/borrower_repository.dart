@@ -9,6 +9,8 @@ import '../../../core/phone/indian_phone.dart';
 import '../../../core/time/ist_clock.dart';
 import '../../../core/validation/borrower_validators.dart';
 import '../../../domain/activity/activity_builder.dart';
+import '../../../domain/ledger/validators.dart'
+    show normaliseOtherPhones, validateOtherPhones;
 import '../../../domain/models/models.dart';
 
 export '../../../core/firebase/write_outcome.dart';
@@ -86,9 +88,11 @@ class BorrowerRepository {
     String? locality,
     String? notes,
     BorrowerLocation? location,
+    List<BorrowerPhone>? otherPhones,
     required ActivityActor actor,
   }) async {
     final fields = _validated(name, phone);
+    final others = _validatedOthers(fields.phoneE164, otherPhones);
     final borrowerId = id ?? _uuid.v4();
     final now = _clock.nowIst().toUtc();
     final borrower = Borrower(
@@ -99,6 +103,7 @@ class BorrowerRepository {
       locality: _optional(locality),
       notes: _optional(notes),
       location: location,
+      otherPhones: others,
       createdBy: actor.uid,
       createdAt: now,
       updatedAt: now,
@@ -126,6 +131,11 @@ class BorrowerRepository {
   /// Location: a non-null [location] replaces the stored one;
   /// [clearLocation] removes it (`FieldValue.delete()`); otherwise it is
   /// kept. A location change shows in the entry as "Location".
+  ///
+  /// Other numbers: null [otherPhones] keeps the stored list (still
+  /// re-checked against a changed main number); a list replaces it, and an
+  /// empty list removes the field (`FieldValue.delete()`). A change shows
+  /// in the entry as "Other numbers".
   Future<WriteOutcome> updateBorrower({
     required String cid,
     required Borrower before,
@@ -135,9 +145,14 @@ class BorrowerRepository {
     String? notes,
     BorrowerLocation? location,
     bool clearLocation = false,
+    List<BorrowerPhone>? otherPhones,
     required ActivityActor actor,
   }) async {
     final fields = _validated(name, phone);
+    final others = _validatedOthers(
+      fields.phoneE164,
+      otherPhones ?? before.otherPhones,
+    );
     final now = _clock.nowIst().toUtc();
     final after = before.copyWith(
       name: fields.name,
@@ -146,6 +161,7 @@ class BorrowerRepository {
       locality: _optional(locality),
       notes: _optional(notes),
       location: clearLocation ? null : (location ?? before.location),
+      otherPhones: others,
     );
     final event = ActivityBuilder.borrowerEdited(
       id: _uuid.v4(),
@@ -164,6 +180,8 @@ class BorrowerRepository {
         'notes': after.notes,
         if (after.location != before.location)
           'location': locationValue(after.location),
+        if (!_samePhones(after.otherPhones, before.otherPhones))
+          'otherPhones': otherPhonesValue(after.otherPhones),
         'updatedAt': Timestamp.fromDate(now),
       });
     _activity.addTo(batch, cid, event);
@@ -211,6 +229,24 @@ class BorrowerRepository {
     };
   }
 
+  /// The Firestore value of an `otherPhones` field update: the list of
+  /// `{e164, label?}` maps, or `FieldValue.delete()` for null / empty (a
+  /// borrower with no extra numbers has no `otherPhones` key).
+  static Object otherPhonesValue(List<BorrowerPhone>? phones) {
+    if (phones == null || phones.isEmpty) return FieldValue.delete();
+    return <Map<String, dynamic>>[for (final p in phones) p.toJson()];
+  }
+
+  static bool _samePhones(List<BorrowerPhone>? a, List<BorrowerPhone>? b) {
+    final x = a ?? const <BorrowerPhone>[];
+    final y = b ?? const <BorrowerPhone>[];
+    if (x.length != y.length) return false;
+    for (var i = 0; i < x.length; i++) {
+      if (x[i] != y[i]) return false;
+    }
+    return true;
+  }
+
   /// Hides a borrower from the list (plus a `borrowerArchived` entry).
   /// Nothing is ever deleted.
   Future<WriteOutcome> archiveBorrower(
@@ -246,6 +282,26 @@ class BorrowerRepository {
       throw const ValidationFailure('phone', IndianPhone.invalidMessage);
     }
     return (name: trimmed, phoneE164: e164);
+  }
+
+  /// [list] normalised (numbers to E.164 as the main phone is, labels
+  /// trimmed, empty → null) and validated against [primaryE164]. Throws
+  /// [ValidationFailure] on the first error (field `otherPhones` or
+  /// `otherPhone.N`).
+  static List<BorrowerPhone>? _validatedOthers(
+    String primaryE164,
+    List<BorrowerPhone>? list,
+  ) {
+    final normalised = normaliseOtherPhones(<BorrowerPhone>[
+      for (final p in list ?? const <BorrowerPhone>[])
+        p.copyWith(e164: IndianPhone.toE164(p.e164) ?? p.e164),
+    ]);
+    if (normalised == null) return null;
+    final errors = validateOtherPhones(primaryE164, normalised);
+    if (errors.isNotEmpty) {
+      throw ValidationFailure(errors.first.field, errors.first.message);
+    }
+    return normalised;
   }
 
   static String? _optional(String? value) {

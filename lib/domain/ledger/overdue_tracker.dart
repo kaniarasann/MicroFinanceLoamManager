@@ -23,7 +23,11 @@ final class OverdueLoan {
     required this.oldestDueDate,
     required this.installmentCount,
     this.isInterest = false,
+    this.loanName,
   });
+
+  /// The loan's display name (`loanName`), or null when built without it.
+  final String? loanName;
 
   final String contractId;
   final String borrowerId;
@@ -83,6 +87,7 @@ OverdueLoan _fold(List<OverdueItem> rows) {
     borrowerName: first.borrowerName,
     borrowerPhoneE164: first.borrowerPhoneE164,
     loanNo: first.loanNo,
+    loanName: first.loanName,
     frequency: first.frequency,
     amount: Money(amount),
     daysOverdue: days,

@@ -30,6 +30,8 @@ import '../widgets/interest_schedule_fields.dart';
 import '../widgets/interest_terms_fields.dart';
 import '../widgets/loan_amount_fields.dart';
 import '../widgets/loan_kind_toggle.dart';
+import '../../../../domain/ledger/loan_name.dart';
+import '../widgets/loan_name_field.dart';
 import '../widgets/loan_schedule_fields.dart';
 import '../widgets/loan_summary_card.dart';
 import '../widgets/loan_terms_controller.dart';
@@ -70,6 +72,7 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
   final LoanTermsController _terms = LoanTermsController();
   final TextEditingController _guarantor = TextEditingController();
   final TextEditingController _notes = TextEditingController();
+  final TextEditingController _name = TextEditingController();
 
   String? _purpose;
   ContractKind _kind = ContractKind.upfront;
@@ -101,6 +104,7 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
       ..dispose();
     _guarantor.dispose();
     _notes.dispose();
+    _name.dispose();
     super.dispose();
   }
 
@@ -145,6 +149,7 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
           guarantor: _guarantor.text,
           notes: _notes.text,
           purpose: _purpose,
+          name: _name.text,
           attachments: _files,
         );
   }
@@ -197,6 +202,7 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
                   guarantor: _guarantor.text,
                   notes: _notes.text,
                   purpose: _purpose,
+                  name: _name.text,
                   attachments: _files,
                 );
       // Saved with the contract: nothing left to discard.
@@ -230,7 +236,7 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
     }
     // Keeps the company doc and the cached contracts (the loan number
     // inputs) loaded for the submit.
-    ref.watch(nextLoanNoPreviewBaseProvider);
+    final nextLoanNo = ref.watch(nextLoanNoPreviewBaseProvider) + 1;
     final today = ref.watch(todayProvider);
     final draft = _terms.draft(today);
     final interest = _terms.interestDraft(today);
@@ -325,9 +331,21 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
                     draft: draft,
                     today: today,
                     showAllErrors: _gate.submitted,
+                    showTenureField: true,
                   ),
                 ],
                 _step('Optional', 'Agreement & security'),
+                LoanNameField(
+                  controller: _name,
+                  defaultName: defaultLoanName(
+                    nextLoanNo,
+                    (isInterest ? interest.sanctioned : draft.sanctioned) ??
+                        Money.zero,
+                  ),
+                  enabled: !_gate.saving,
+                  onChanged: (String _) => setState(() {}),
+                ),
+                const SizedBox(height: AppSpacing.md),
                 TextField(
                   key: const ValueKey<String>('guarantor_field'),
                   controller: _guarantor,
@@ -415,9 +433,20 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
     } else {
       final cycles = draft.cycles;
       final inst = draft.installmentAmount;
-      outflow =
-          'Outflow ${formatInr(draft.netDisbursed)}'
-          '${cycles != null && inst != null ? ' · $cycles × ${formatInr(inst)}' : ''}';
+      final schedule = draft.schedule;
+      final String rows;
+      if (schedule != null && scheduleBreakdown(schedule) != null) {
+        // A last row that differs: "6 × ₹20,000 + last ₹30,000" (tenure) or
+        // "7 × ₹20,000 + last ₹10,000" (blank, smaller remainder).
+        rows =
+            ' · ${schedule.length - 1} × ${formatInr(schedule.first.amount)}'
+            ' + last ${formatInr(schedule.last.amount)}';
+      } else if (cycles != null && inst != null) {
+        rows = ' · $cycles × ${formatInr(inst)}';
+      } else {
+        rows = '';
+      }
+      outflow = 'Outflow ${formatInr(draft.netDisbursed)}$rows';
     }
     return DecoratedBox(
       decoration: const BoxDecoration(

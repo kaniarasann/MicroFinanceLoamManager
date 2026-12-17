@@ -6,11 +6,13 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/time/civil_date.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/status_pill.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../../contracts/application/loan_label.dart';
+import '../../../payments/presentation/screens/combined_payment_sheet.dart';
 import '../contact_actions.dart';
 import '../due_row_status.dart';
 import '../../../promises/presentation/widgets/promise_sheet.dart';
@@ -22,18 +24,35 @@ import '../../../promises/presentation/widgets/promise_sheet.dart';
 /// closed / rolled-over loans get neither. With [showPromise] open rows also
 /// get Promise to pay (the promise sheet). Tapping the card opens the loan.
 class DueRowCard extends ConsumerWidget {
-  const DueRowCard({required this.item, this.showPromise = false, super.key});
+  const DueRowCard({
+    required this.item,
+    this.showPromise = false,
+    this.payAllCount = 0,
+    this.payAllOn,
+    super.key,
+  });
 
   final DueRowItem item;
 
   /// Adds a "Promise to pay" action to open rows (dashboard Due today).
   final bool showPromise;
 
+  /// With 2 or more: a "Pay all N loans" action opening the combined
+  /// payment sheet for this borrower on [payAllOn] (shown once per
+  /// borrower, see `payAllPlacements`).
+  final int payAllCount;
+
+  /// The collection date "Pay all" opens with (calendar day); today when
+  /// null.
+  final CivilDate? payAllOn;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final status = dueRowStatus(item);
     final id = '${item.contractId}_${item.seq}';
     final amount = item.isPaid ? item.amount : item.remaining;
+    // Extra numbers: Call offers a picker when the borrower has any.
+    final others = watchOtherPhones(ref, item.borrowerId);
     final instLabel = item.isExtension
         ? (item.sourceLabel == null ? 'Added' : 'Added · ${item.sourceLabel}')
         : item.isInterest
@@ -61,7 +80,7 @@ class DueRowCard extends ConsumerWidget {
                     ),
                     const SizedBox(height: AppSpacing.xxs),
                     Text(
-                      '${loanLabel(item.loanNo)} · '
+                      '${item.loanName ?? loanLabel(item.loanNo)} · '
                       '${frequencyLabel(item.frequency)} · $instLabel',
                       style: AppTextStyles.bodySmTabular,
                       maxLines: 2,
@@ -108,7 +127,12 @@ class DueRowCard extends ConsumerWidget {
                 OutlinedButton(
                   key: ValueKey<String>('due_call_$id'),
                   onPressed: () => unawaited(
-                    callBorrower(context, ref, item.borrowerPhoneE164),
+                    callBorrower(
+                      context,
+                      ref,
+                      item.borrowerPhoneE164,
+                      others: others,
+                    ),
                   ),
                   style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
                   child: Icon(
@@ -135,6 +159,26 @@ class DueRowCard extends ConsumerWidget {
                 ],
               ],
             ),
+            if (payAllCount >= 2) ...<Widget>[
+              const SizedBox(height: AppSpacing.sm),
+              OutlinedButton.icon(
+                key: ValueKey<String>('pay_all_loans_${item.borrowerId}'),
+                onPressed: () => unawaited(
+                  showCombinedPaymentSheet(
+                    context,
+                    borrowerId: item.borrowerId,
+                    paidOn: payAllOn,
+                  ),
+                ),
+                icon: const Icon(Icons.call_split),
+                label: Text(
+                  'Pay all $payAllCount loans',
+                  style: AppTextStyles.labelLgTabular.copyWith(
+                    color: AppColors.primary,
+                  ),
+                ),
+              ),
+            ],
           ],
         ],
       ),

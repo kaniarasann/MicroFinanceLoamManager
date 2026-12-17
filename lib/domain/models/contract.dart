@@ -25,6 +25,15 @@ abstract class Contract with _$Contract {
     required int loanNo,
     String? purpose,
 
+    /// Optional name the owner gives the loan (≤ 40 characters). Absent or
+    /// blank = the default name, "Loan #04 · ₹1,50,000" (`loanName`).
+    @JsonKey(includeIfNull: false) String? name,
+
+    /// The latest rename (the loan timeline shows it; the full history is
+    /// in the activity feed): when, and the owner's display name.
+    @JsonKey(includeIfNull: false) DateTime? renamedAt,
+    @JsonKey(includeIfNull: false) String? renamedByName,
+
     // Lifecycle.
     @Default(ContractStatus.active) ContractStatus status,
 

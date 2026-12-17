@@ -7,6 +7,7 @@ import '../models/ledger_transaction.dart';
 import '../models/promise.dart';
 import 'contract_projection.dart';
 import 'interest_projection.dart';
+import 'loan_name.dart';
 import 'promise_overlay.dart';
 
 /// Window of the collections chart.
@@ -54,7 +55,11 @@ final class DueRowItem {
     this.isInterest = false,
     this.held = Money.zero,
     this.promisedOn,
+    this.loanName,
   });
+
+  /// The loan's display name (`loanName`), or null when built without it.
+  final String? loanName;
 
   /// The part of [remaining] an open promise covers (shown as Promised,
   /// not overdue); zero when no promise covers the row.
@@ -330,7 +335,11 @@ final class OverdueItem {
     this.borrowerPhoneE164 = '',
     this.frequency = Frequency.weekly,
     this.isInterest = false,
+    this.loanName,
   });
+
+  /// The loan's display name (`loanName`), or null when built without it.
+  final String? loanName;
 
   /// A missed period of an interest-per-period loan.
   final bool isInterest;
@@ -377,7 +386,11 @@ final class PromisedLoan {
     required this.heldOverdueRows,
     required this.daysOverdue,
     required this.oldestDueDate,
+    this.loanName,
   });
+
+  /// The loan's display name (`loanName`), or null when built without it.
+  final String? loanName;
 
   final String contractId;
   final String borrowerId;
@@ -765,6 +778,7 @@ DueRowItem _item(ContractProjection p, ProjectedRow row, [PromiseView? view]) {
     borrowerName: c.borrowerName,
     borrowerPhoneE164: c.borrowerPhoneE164,
     loanNo: c.loanNo,
+    loanName: loanName(c),
     frequency: c.frequency,
     seq: row.seq,
     dueDate: row.dueDate,
@@ -810,6 +824,7 @@ List<DueRowItem> _historyItems(
           borrowerName: c.borrowerName,
           borrowerPhoneE164: c.borrowerPhoneE164,
           loanNo: c.loanNo,
+          loanName: loanName(c),
           frequency: c.frequency,
           seq: i.seq,
           dueDate: i.dueDate,
@@ -958,6 +973,7 @@ PortfolioMetrics computePortfolio({
             borrowerName: contract.borrowerName,
             borrowerPhoneE164: contract.borrowerPhoneE164,
             loanNo: contract.loanNo,
+            loanName: loanName(contract),
             frequency: contract.frequency,
             seq: row.seq,
             dueDate: row.dueDate,
@@ -1111,6 +1127,7 @@ PromisedLoan _promisedLoan(
     borrowerName: contract.borrowerName,
     borrowerPhoneE164: contract.borrowerPhoneE164,
     loanNo: contract.loanNo,
+    loanName: loanName(contract),
     frequency: contract.frequency,
     isInterest: contract.isInterest,
     promise: open,

@@ -27,7 +27,12 @@ void main() {
       expect(find.byKey(k('closing_contract_card')), findsOneWidget);
       expect(textOf(t, 'closing_outstanding').data, '₹64,000');
       expect(
-        find.text('Loan #04 will close as Rolled over. Full history is kept.'),
+        find.textContaining(
+          RegExp(
+            r'^Loan #04 · ₹[0-9,]+ will close as Rolled over. '
+            r'Full history is kept.$',
+          ),
+        ),
         findsOneWidget,
       );
       // Prefilled ₹1,00,000, no upfront yet → ₹36,000.

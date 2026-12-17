@@ -66,7 +66,10 @@ void main() {
         expect(find.byKey(k('promise_sheet')), findsOneWidget);
         expect(find.byType(width < 600 ? BottomSheet : Dialog), findsOneWidget);
         expect(find.text('Due now ₹14,000'), findsOneWidget);
-        expect(find.text('Anita Sharma · Loan #04'), findsOneWidget);
+        expect(
+          find.textContaining(RegExp(r'^Anita Sharma · Loan #04 · ₹[0-9,]+$')),
+          findsOneWidget,
+        );
         // 8 date chips: today .. today + 7, tomorrow picked.
         expect(find.byKey(k('promise_date_7')), findsOneWidget);
         expect(find.byKey(k('promise_date_8')), findsNothing);

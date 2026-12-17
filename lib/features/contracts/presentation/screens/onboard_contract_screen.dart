@@ -34,6 +34,7 @@ import '../widgets/loan_terms_controller.dart';
 import '../widgets/onboarding_preview.dart';
 import '../widgets/past_payment_sheet.dart';
 import '../widgets/past_payments_section.dart';
+import '../widgets/loan_name_field.dart';
 import 'create_contract_screen.dart' show loanAttachmentsHelper, loanPurposes;
 
 /// `/contracts/onboard?borrowerId=`: onboard an existing, in-progress loan
@@ -62,6 +63,7 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
   final TextEditingController _previousRef = TextEditingController();
   final TextEditingController _guarantor = TextEditingController();
   final TextEditingController _notes = TextEditingController();
+  final TextEditingController _name = TextEditingController();
 
   PastPaymentsMode _mode = PastPaymentsMode.openingTotal;
   Money? _openingTotal;
@@ -98,6 +100,7 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
     _previousRef.dispose();
     _guarantor.dispose();
     _notes.dispose();
+    _name.dispose();
     super.dispose();
   }
 
@@ -287,6 +290,7 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
             guarantor: _guarantor.text,
             notes: _notes.text,
             purpose: _purpose,
+            name: _name.text,
             attachments: _files,
           );
       // Saved with the contract: nothing left to discard.
@@ -415,6 +419,13 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
         ),
       ),
       const SizedBox(height: AppSpacing.sm),
+      LoanNameField(
+        controller: _name,
+        defaultName: null,
+        enabled: !_gate.saving,
+        onChanged: (String _) => setState(() {}),
+      ),
+      const SizedBox(height: AppSpacing.md),
       TextField(
         key: const ValueKey<String>('guarantor_field'),
         controller: _guarantor,

@@ -11,6 +11,8 @@ import '../../../../core/validation/borrower_validators.dart';
 import '../../../../core/widgets/adaptive_sheet.dart';
 import '../../../../core/widgets/form_gate.dart';
 import '../../../../core/widgets/phone_field.dart';
+import '../../../../domain/ledger/validators.dart'
+    show LedgerFields, maxOtherPhoneLabel, maxOtherPhones, validateOtherPhones;
 import '../../../../domain/models/models.dart';
 import '../../application/borrower_providers.dart';
 import '../../data/borrower_repository.dart';
@@ -60,6 +62,26 @@ class BorrowerForm extends ConsumerStatefulWidget {
 /// FormGate field id of the mobile number.
 const String _phoneField = 'phone';
 
+/// Error of a row that has a label but no number.
+const String _otherPhoneMissing = 'Enter the number, or remove this row.';
+
+/// One "Other numbers" row: its number and label inputs.
+final class _OtherPhoneRow {
+  _OtherPhoneRow({String phone = '', String label = ''})
+    : phone = TextEditingController(text: phone),
+      label = TextEditingController(text: label);
+
+  final TextEditingController phone;
+  final TextEditingController label;
+
+  bool get isBlank => phone.text.trim().isEmpty;
+
+  void dispose() {
+    phone.dispose();
+    label.dispose();
+  }
+}
+
 class _BorrowerFormState extends ConsumerState<BorrowerForm> {
   final GlobalKey<FormState> _form = GlobalKey<FormState>();
   late final TextEditingController _name;
@@ -85,6 +107,10 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
   /// Set after a contact pick so a picked number's error shows at once.
   AutovalidateMode? _phoneAutovalidate;
 
+  /// The "Other numbers" rows (at most [maxOtherPhones]); pre-filled with
+  /// the stored ones when editing.
+  final List<_OtherPhoneRow> _others = <_OtherPhoneRow>[];
+
   @override
   void initState() {
     super.initState();
@@ -93,6 +119,21 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
     // The duplicate-number warning shows as soon as it applies (it also
     // disables Save, so it must never be hidden).
     _gate.touch(_phoneField);
+    // Same for the other numbers: a blank row has no error, so every error
+    // there comes from something typed and shows at once.
+    _gate.touch(LedgerFields.otherPhones);
+    for (var i = 0; i < maxOtherPhones; i++) {
+      _gate.touch(LedgerFields.otherPhone(i));
+    }
+    for (final p in b?.otherPhones ?? const <BorrowerPhone>[]) {
+      final display = IndianPhone.nationalDisplay(p.e164);
+      _addRow(
+        _OtherPhoneRow(
+          phone: display.isEmpty ? p.e164 : display,
+          label: p.label ?? '',
+        ),
+      );
+    }
     _location = b?.location;
     _name = TextEditingController(text: b?.name ?? '');
     _phone = TextEditingController(
@@ -110,34 +151,70 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
     _phone.dispose();
     _locality.dispose();
     _notes.dispose();
+    for (final r in _others) {
+      r.dispose();
+    }
     super.dispose();
   }
 
   void _onPhoneChanged() => setState(() {});
 
-  /// Fills the phone (and the name, only when empty) from the system
-  /// contact picker. Cancel changes nothing; a failure shows a snackbar.
-  Future<void> _pickContact() async {
+  void _addRow(_OtherPhoneRow row) {
+    row.phone.addListener(_onPhoneChanged);
+    row.label.addListener(_onPhoneChanged);
+    _others.add(row);
+  }
+
+  void _removeRow(int index) {
+    final row = _others[index];
+    setState(() => _others.removeAt(index));
+    row.phone.removeListener(_onPhoneChanged);
+    row.label.removeListener(_onPhoneChanged);
+    // Its fields leave the tree in the next frame: dispose after it.
+    WidgetsBinding.instance.addPostFrameCallback((_) => row.dispose());
+  }
+
+  /// One number from the system contact picker; null when cancelled or
+  /// unreadable (a snackbar explains a failure).
+  Future<PickedContact?> _readContact() async {
     final messenger = ScaffoldMessenger.maybeOf(context);
-    final PickedContact? picked;
     try {
-      picked = await ref.read(contactPickerProvider).pickPhone();
+      return await ref.read(contactPickerProvider).pickPhone();
     } on Object {
       // ContactPickerException (no_activity, query_failed, invalidReply)
       // or anything unexpected: never crash, let the user type it.
       messenger?.showSnackBar(
         const SnackBar(content: Text(BorrowerCopy.contactUnreadable)),
       );
-      return;
+      return null;
     }
-    if (picked == null || !mounted) return;
-    final text = BorrowerForm.pickedPhoneText(picked.rawNumber);
-    // Set the value directly: the input formatter would mangle a raw
-    // contact number (`098450 12890` → `09845 01289`).
-    _phone.value = TextEditingValue(
+  }
+
+  /// Puts a picked [raw] number into [target]. Sets the value directly:
+  /// the input formatter would mangle a raw contact number
+  /// (`098450 12890` → `09845 01289`).
+  static void _fillPicked(TextEditingController target, String raw) {
+    final text = BorrowerForm.pickedPhoneText(raw);
+    target.value = TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
+  }
+
+  /// Fills the number of other-number [row] from the contact picker (the
+  /// name is never touched).
+  Future<void> _pickOther(_OtherPhoneRow row) async {
+    final picked = await _readContact();
+    if (picked == null || !mounted || !_others.contains(row)) return;
+    _fillPicked(row.phone, picked.rawNumber);
+  }
+
+  /// Fills the phone (and the name, only when empty) from the system
+  /// contact picker. Cancel changes nothing; a failure shows a snackbar.
+  Future<void> _pickContact() async {
+    final picked = await _readContact();
+    if (picked == null || !mounted) return;
+    _fillPicked(_phone, picked.rawNumber);
     final name = picked.name?.trim() ?? '';
     if (_name.text.trim().isEmpty && name.isNotEmpty) {
       _name.text = name.characters.take(BorrowerValidators.nameMax).toString();
@@ -165,7 +242,42 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
         _phoneField,
         BorrowerValidators.duplicatePhone(duplicate.name),
       ),
+    ..._otherErrors(),
   ];
+
+  /// The other numbers to save: every row with a number, as E.164 (as
+  /// typed when it is not a valid mobile, so it fails validation) with a
+  /// trimmed label. Blank rows are left out.
+  List<BorrowerPhone> _otherPhones() => <BorrowerPhone>[
+    for (final r in _others)
+      if (!r.isBlank)
+        BorrowerPhone(
+          e164: IndianPhone.toE164(r.phone.text) ?? r.phone.text.trim(),
+          label: r.label.text.trim().isEmpty ? null : r.label.text.trim(),
+        ),
+  ];
+
+  /// [validateOtherPhones] on the rows that have a number, its row errors
+  /// re-indexed to the rows on screen, plus a blank number with a label.
+  List<FieldError> _otherErrors() {
+    final primary = IndianPhone.toE164(_phone.text) ?? '';
+    final filled = <int>[
+      for (var i = 0; i < _others.length; i++)
+        if (!_others[i].isBlank) i,
+    ];
+    // Validator field of the j-th filled row → field of its row on screen.
+    final rowField = <String, String>{
+      for (var j = 0; j < filled.length; j++)
+        LedgerFields.otherPhone(j): LedgerFields.otherPhone(filled[j]),
+    };
+    return <FieldError>[
+      for (var i = 0; i < _others.length; i++)
+        if (_others[i].isBlank && _others[i].label.text.trim().isNotEmpty)
+          FieldError(LedgerFields.otherPhone(i), _otherPhoneMissing),
+      for (final e in validateOtherPhones(primary, _otherPhones()))
+        FieldError(rowField[e.field] ?? e.field, e.message),
+    ];
+  }
 
   /// The write failed: unfreeze and keep the form, showing [message].
   void _failed(String message) {
@@ -188,6 +300,7 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
     final actions = ref.read(borrowerActionsProvider);
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
+    final otherPhones = _otherPhones();
     try {
       final existing = widget.existing;
       final String id;
@@ -200,6 +313,7 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
           locality: _locality.text,
           notes: _notes.text,
           location: _location,
+          otherPhones: otherPhones,
         );
         id = created.id;
         text = BorrowerCopy.saved(created.outcome, BorrowerCopy.added);
@@ -212,6 +326,8 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
           notes: _notes.text,
           location: _location,
           clearLocation: _location == null,
+          // The full list: [] removes every stored extra number.
+          otherPhones: otherPhones,
         );
         id = existing.id;
         text = BorrowerCopy.saved(outcome, BorrowerCopy.updated);
@@ -226,6 +342,68 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
     } on Object {
       _failed(const UnknownFailure(null).userMessage);
     }
+  }
+
+  /// Other-number row [i]: number (with the contacts button) and a remove
+  /// button, its error, then the optional label.
+  Widget _otherRow(int i, List<FieldError> errors, {required bool busy}) {
+    final row = _others[i];
+    final field = LedgerFields.otherPhone(i);
+    final error = _gate.errorFor(errors, field);
+    return KeyedSubtree(
+      key: _gate.anchor(field),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: PhoneField(
+                  fieldKey: ValueKey<String>('other_phone_field_$i'),
+                  pickKey: ValueKey<String>('other_phone_pick_$i'),
+                  controller: row.phone,
+                  label: 'Other number ${i + 1}',
+                  onPickContact: busy
+                      ? null
+                      : () => unawaited(_pickOther(row)),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              IconButton(
+                key: ValueKey<String>('other_phone_remove_$i'),
+                tooltip: 'Remove number',
+                onPressed: busy ? null : () => _removeRow(i),
+                constraints: const BoxConstraints(
+                  minWidth: AppSizes.minTouchTarget,
+                  minHeight: AppSizes.minTouchTarget,
+                ),
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+          if (error != null) ...<Widget>[
+            const SizedBox(height: AppSpacing.xs),
+            _InlineWarning(
+              key: ValueKey<String>('other_phone_error_$i'),
+              text: error,
+            ),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+          TextFormField(
+            key: ValueKey<String>('other_phone_label_$i'),
+            controller: row.label,
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.next,
+            maxLength: maxOtherPhoneLabel,
+            decoration: const InputDecoration(
+              labelText: 'Label (optional)',
+              hintText: 'e.g. Home, Shop, Spouse',
+              counterText: '',
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -295,6 +473,26 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
               ],
             ),
           ],
+          const SizedBox(height: AppSpacing.lg),
+          const Text('Other numbers (optional)', style: AppTextStyles.titleMd),
+          for (var i = 0; i < _others.length; i++) ...<Widget>[
+            const SizedBox(height: AppSpacing.md),
+            _otherRow(i, errors, busy: busy),
+          ],
+          if (_others.length < maxOtherPhones) ...<Widget>[
+            const SizedBox(height: AppSpacing.sm),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: const ValueKey<String>('other_phone_add'),
+                onPressed: busy
+                    ? null
+                    : () => setState(() => _addRow(_OtherPhoneRow())),
+                icon: const Icon(Icons.add),
+                label: const Text('Add number'),
+              ),
+            ),
+          ],
           const SizedBox(height: AppSpacing.md),
           TextFormField(
             key: const ValueKey<String>('borrower_locality'),
@@ -360,4 +558,31 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
       ),
     );
   }
+}
+
+/// An inline field warning: icon plus text in the overdue colour (the
+/// colour is never the only signal).
+class _InlineWarning extends StatelessWidget {
+  const _InlineWarning({required this.text, super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: <Widget>[
+      const Icon(
+        Icons.warning_amber_rounded,
+        size: AppSizes.iconSm,
+        color: AppColors.overdue,
+      ),
+      const SizedBox(width: AppSpacing.xs),
+      Expanded(
+        child: Text(
+          text,
+          style: AppTextStyles.bodySm.copyWith(color: AppColors.overdue),
+        ),
+      ),
+    ],
+  );
 }

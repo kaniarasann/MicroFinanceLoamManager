@@ -47,6 +47,7 @@ import '../widgets/interest_summary_tiles.dart';
 import '../widgets/undo_interest_event_dialog.dart';
 import '../widgets/ledger_banner.dart';
 import '../widgets/reschedule_sheet.dart';
+import '../widgets/rename_loan_dialog.dart';
 
 /// `/contracts/{id}`: header, banners, the auto-extension note, filter
 /// chips and the installment timeline (Stitch "7. Contract Installment
@@ -183,6 +184,13 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
         view.contract.isActive &&
         view.interest != null &&
         !view.interest!.isClosed;
+    // Active and closed loans only: a cancelled or rolled-over loan is
+    // finished, and its page keeps no options menu.
+    final canRename =
+        view != null &&
+        isOwner &&
+        (view.contract.status == ContractStatus.active ||
+            view.contract.status == ContractStatus.closed);
     final queuePending =
         ref
             .watch(onboardingQueueProvider(widget.contractId))
@@ -207,7 +215,11 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
               icon: const Icon(Icons.timeline),
               onPressed: _toggleTimeline,
             ),
-          if (canReverseOpening || canCancel || canCancelLoan || canChangeRate)
+          if (canRename ||
+              canReverseOpening ||
+              canCancel ||
+              canCancelLoan ||
+              canChangeRate)
             PopupMenuButton<String>(
               key: const ValueKey<String>('contract_menu'),
               tooltip: 'Loan options',
@@ -219,6 +231,10 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
                   queuePending: queuePending,
                 ),
                 'cancel_loan' => showCancelLoanDialog(context, view: view),
+                'rename' => showRenameLoanDialog(
+                  context,
+                  contract: view.contract,
+                ),
                 'change_rate' => showInterestRateChangeSheet(
                   context,
                   view: view,
@@ -226,6 +242,12 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
                 _ => showReverseOpeningDialog(context, view: view),
               }),
               itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+                if (canRename)
+                  const PopupMenuItem<String>(
+                    key: ValueKey<String>('menu_rename_loan'),
+                    value: 'rename',
+                    child: Text('Rename loan'),
+                  ),
                 if (canChangeRate)
                   const PopupMenuItem<String>(
                     key: ValueKey<String>('menu_change_rate'),
@@ -735,6 +757,7 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
         children: <Widget>[
           Text(c.borrowerName, style: AppTextStyles.headlineSm),
           Text(
+            '${hasLoanName(c) ? '${loanName(c)} · ' : ''}'
             '${loanLabel(c.loanNo)} · Interest per period · '
             '${frequencyLabel(c.frequency)}',
             style: AppTextStyles.bodyMdTabular.copyWith(

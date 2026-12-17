@@ -10,6 +10,7 @@ IconData activityTypeIcon(ActivityType t) => switch (t) {
   ActivityType.loanOnboarded => Icons.history_edu_outlined,
   ActivityType.loanRolledOver => Icons.autorenew,
   ActivityType.loanCancelled => Icons.cancel_outlined,
+  ActivityType.loanRenamed => Icons.drive_file_rename_outline,
   ActivityType.paymentRecorded => Icons.payments_outlined,
   ActivityType.paymentReversed => Icons.undo,
   ActivityType.waiverRecorded => Icons.money_off_outlined,
@@ -36,6 +37,7 @@ IconData activityTypeIcon(ActivityType t) => switch (t) {
   ActivityType.interestDeferred => Icons.update,
   ActivityType.promiseRecorded => Icons.handshake_outlined,
   ActivityType.promiseWithdrawn => Icons.event_busy_outlined,
+  ActivityType.combinedPaymentRecorded => Icons.call_split,
 };
 
 /// Token colours of a tone: navy (neutral), sage (money in), terracotta

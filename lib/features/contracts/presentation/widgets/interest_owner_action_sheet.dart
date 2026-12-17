@@ -13,7 +13,6 @@ import '../../../../core/widgets/form_gate.dart';
 import '../../../../core/widgets/status_pill.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../application/contract_providers.dart';
-import '../../application/loan_label.dart';
 
 /// What the owner does with one overdue period's unpaid interest.
 enum InterestOwnerAction { keep, waive, capitalise, defer }
@@ -164,7 +163,7 @@ class _InterestOwnerActionSheetState
         ),
         const SizedBox(height: AppSpacing.sm),
         Text(
-          '${c.borrowerName} · ${loanLabel(c.loanNo)}',
+          '${c.borrowerName} · ${loanName(c)}',
           style: AppTextStyles.bodyMdTabular.copyWith(
             color: AppColors.textSecondary,
           ),

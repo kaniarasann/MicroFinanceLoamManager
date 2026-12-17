@@ -39,6 +39,7 @@ final class OnboardContractCommand implements LoanTermsInput {
     this.guarantor,
     this.notes,
     this.purpose,
+    this.name,
     this.attachments = const <PreparedAttachment>[],
   });
 
@@ -95,6 +96,12 @@ final class OnboardContractCommand implements LoanTermsInput {
   final String? notes;
   @override
   final String? purpose;
+  @override
+  final String? name;
+
+  /// Tenure is New-loan only this run.
+  @override
+  int? get tenure => null;
 }
 
 /// Validates [cmd]: the new-loan terms plus the onboarding windows and past

@@ -51,6 +51,9 @@ class ContractHeaderCard extends StatelessWidget {
                     const SizedBox(height: AppSpacing.xxs),
                     Text(
                       <String>[
+                        // A named loan shows its name first; the tiles
+                        // below already carry the amounts.
+                        if (hasLoanName(c)) loanName(c),
                         loanLabel(c.loanNo),
                         frequencyLabel(c.frequency),
                         if (purpose != null && purpose.isNotEmpty) purpose,

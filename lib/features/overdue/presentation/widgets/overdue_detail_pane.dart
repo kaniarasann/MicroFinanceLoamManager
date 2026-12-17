@@ -39,7 +39,7 @@ class OverdueDetailPane extends StatelessWidget {
           child: Text(l.borrowerName, style: AppTextStyles.headlineLg),
         ),
         Text(
-          '${loanLabel(l.loanNo)} · ${frequencyLabel(l.frequency)} · '
+          '${l.loanName ?? loanLabel(l.loanNo)} · ${frequencyLabel(l.frequency)} · '
           '${IndianPhone.format(l.borrowerPhoneE164)}',
           style: AppTextStyles.bodyMdTabular.copyWith(
             color: AppColors.textSecondary,

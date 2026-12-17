@@ -1,6 +1,8 @@
 import '../../../core/time/civil_date.dart';
 import '../../../domain/models/models.dart';
 
+export '../../../domain/ledger/loan_name.dart';
+
 /// "#04": the display form of a contract's loan number.
 String loanNumber(int loanNo) => '#${loanNo.toString().padLeft(2, '0')}';
 

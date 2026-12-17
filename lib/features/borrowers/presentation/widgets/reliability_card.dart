@@ -11,31 +11,77 @@ import '../../../../core/widgets/status_pill.dart';
 import '../../application/reliability_providers.dart';
 import '../reliability_visuals.dart';
 import 'reliability_explainer.dart';
+import 'reliability_pill.dart';
 
 /// Borrower profile "Reliability" card (D-2, D-3, G-2; Stitch P4): the
 /// gauge with band, the band scale and caption, "How is this calculated?",
 /// and the month-by-month rows (broken promises, on time, late, missed).
 /// Owners and collectors. Advisory only: nothing here is written (D-4).
-class ReliabilityCard extends ConsumerWidget {
+///
+/// Collapsed by default to save space: the header row shows the title, the
+/// score pill and a chevron; tapping it shows the gauge and the rows.
+class ReliabilityCard extends ConsumerStatefulWidget {
   const ReliabilityCard({
     required this.borrowerId,
     this.borrowerName,
+    this.initiallyExpanded = false,
     super.key,
   });
 
   final String borrowerId;
   final String? borrowerName;
+  final bool initiallyExpanded;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ReliabilityCard> createState() => _ReliabilityCardState();
+}
+
+class _ReliabilityCardState extends ConsumerState<ReliabilityCard> {
+  late bool _expanded = widget.initiallyExpanded;
+
+  Widget _header() => Semantics(
+    button: true,
+    expanded: _expanded,
+    child: InkWell(
+      key: const ValueKey<String>('reliability_toggle'),
+      borderRadius: BorderRadius.circular(AppRadii.base),
+      onTap: () => setState(() => _expanded = !_expanded),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
+        child: Row(
+          children: <Widget>[
+            const Expanded(
+              child: Text(
+                ReliabilityCopy.title,
+                style: AppTextStyles.headlineSm,
+              ),
+            ),
+            // Collapsed only: open, the gauge carries the score.
+            if (!_expanded) ReliabilityPill(borrowerId: widget.borrowerId),
+            const SizedBox(width: AppSpacing.sm),
+            Icon(
+              _expanded ? Icons.expand_less : Icons.expand_more,
+              color: AppColors.textSecondary,
+              semanticLabel: _expanded ? 'Hide details' : 'Show details',
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final borrowerId = widget.borrowerId;
+    final borrowerName = widget.borrowerName;
     final async = ref.watch(borrowerReliabilityProvider(borrowerId));
     final r = async.value;
     final s = r?.score;
-    final children = <Widget>[
-      const Text(ReliabilityCopy.title, style: AppTextStyles.headlineSm),
-      const SizedBox(height: AppSpacing.md),
-    ];
-    if (r == null) {
+    final children = <Widget>[_header()];
+    if (!_expanded) {
+      // Collapsed: the pill in the header carries the score.
+    } else if (r == null) {
+      children.add(const SizedBox(height: AppSpacing.md));
       children.add(
         const Padding(
           padding: AppInsets.cardCompact,
@@ -43,6 +89,7 @@ class ReliabilityCard extends ConsumerWidget {
         ),
       );
     } else if (s == null) {
+      children.add(const SizedBox(height: AppSpacing.md));
       children.add(
         const Column(
           key: ValueKey<String>('reliability_unavailable'),
@@ -60,6 +107,7 @@ class ReliabilityCard extends ConsumerWidget {
       );
     } else {
       children.addAll(<Widget>[
+        const SizedBox(height: AppSpacing.md),
         Center(
           child: ScoreGauge(
             percent: s.percent,

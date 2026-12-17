@@ -27,6 +27,7 @@ IconData timelineEntryIcon(TimelineEntryKind k) => switch (k) {
   TimelineEntryKind.eventUndone => Icons.undo,
   TimelineEntryKind.attachmentAdded => Icons.attach_file,
   TimelineEntryKind.attachmentRemoved => Icons.link_off,
+  TimelineEntryKind.renamed => Icons.drive_file_rename_outline,
 };
 
 /// The tint of a timeline entry's icon badge.

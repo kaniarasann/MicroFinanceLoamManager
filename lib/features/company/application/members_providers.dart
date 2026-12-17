@@ -14,11 +14,10 @@ import 'company_providers.dart';
 part 'members_providers.g.dart';
 
 @Riverpod(keepAlive: true)
-MembersRepository membersRepository(Ref ref) =>
-    MembersRepository(
-      firestore: ref.watch(firestoreProvider),
-      clock: ref.watch(clockProvider),
-    );
+MembersRepository membersRepository(Ref ref) => MembersRepository(
+  firestore: ref.watch(firestoreProvider),
+  clock: ref.watch(clockProvider),
+);
 
 @Riverpod(keepAlive: true)
 InviteShareService inviteShareService(Ref ref) => InviteShareService();

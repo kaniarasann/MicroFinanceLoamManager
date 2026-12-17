@@ -20,6 +20,7 @@ class PhoneField extends StatelessWidget {
     this.fieldKey,
     this.onPickContact,
     this.autovalidateMode,
+    this.pickKey,
     super.key,
   });
 
@@ -35,6 +36,10 @@ class PhoneField extends StatelessWidget {
   /// Overrides the form's mode (e.g. to show the error of a picked number
   /// straight away).
   final AutovalidateMode? autovalidateMode;
+
+  /// Key of the contacts button; [pickContactKey] when null. Give each
+  /// field its own when a form has several.
+  final Key? pickKey;
 
   /// Tooltip and semantics label of the contacts button.
   static const String pickContactLabel = 'Pick from contacts';
@@ -71,7 +76,7 @@ class PhoneField extends StatelessWidget {
         suffixIcon: pick == null
             ? null
             : IconButton(
-                key: pickContactKey,
+                key: pickKey ?? pickContactKey,
                 tooltip: pickContactLabel,
                 onPressed: pick,
                 constraints: const BoxConstraints(

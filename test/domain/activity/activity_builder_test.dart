@@ -166,8 +166,8 @@ void main() {
       );
     });
 
-    test('payment, reschedule, attachment-added, location and promises are '
-        'any-member', () {
+    test('payment, reschedule, attachment-added, location, promises and '
+        'combined payment are any-member', () {
       expect(
         <ActivityType>[
           for (final t in ActivityType.values)
@@ -180,6 +180,7 @@ void main() {
           ActivityType.borrowerLocationSet,
           ActivityType.promiseRecorded,
           ActivityType.promiseWithdrawn,
+          ActivityType.combinedPaymentRecorded,
         ],
       );
     });

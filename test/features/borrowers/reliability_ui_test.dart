@@ -158,6 +158,7 @@ void main() {
           child: const ReliabilityCard(
             borrowerId: 'b1',
             borrowerName: 'Suresh Verma',
+            initiallyExpanded: true,
           ),
         );
         expect(tester.takeException(), isNull);
@@ -272,8 +273,8 @@ void main() {
         ],
         child: const Column(
           children: <Widget>[
-            ReliabilityCard(borrowerId: 'b1'),
-            ReliabilityCard(borrowerId: 'b2'),
+            ReliabilityCard(borrowerId: 'b1', initiallyExpanded: true),
+            ReliabilityCard(borrowerId: 'b2', initiallyExpanded: true),
           ],
         ),
       );
@@ -296,7 +297,7 @@ void main() {
             'b1',
           ).overrideWithValue(ready(scoreOf(onTime: 2))),
         ],
-        child: const ReliabilityCard(borrowerId: 'b1'),
+        child: const ReliabilityCard(borrowerId: 'b1', initiallyExpanded: true),
       );
       expect(tester.takeException(), isNull);
       expect(find.byKey(k('score_gauge_percent')), findsNothing);
@@ -321,7 +322,7 @@ void main() {
       overrides: <Override>[
         borrowerReliabilityProvider('b1').overrideWithValue(ready(scoreOf())),
       ],
-      child: const ReliabilityCard(borrowerId: 'b1'),
+      child: const ReliabilityCard(borrowerId: 'b1', initiallyExpanded: true),
     );
     expect(find.byKey(k('outcome_rows_empty')), findsOneWidget);
     expect(find.text('No dues in the last 12 months.'), findsOneWidget);
@@ -339,7 +340,7 @@ void main() {
           ),
         ),
       ],
-      child: const ReliabilityCard(borrowerId: 'b1'),
+      child: const ReliabilityCard(borrowerId: 'b1', initiallyExpanded: true),
     );
     expect(find.text('Score unavailable'), findsOneWidget);
     expect(find.byKey(k('score_gauge')), findsNothing);
@@ -488,6 +489,12 @@ void main() {
     await tester.pumpAndSettle();
     await pumpFrames(tester);
     expect(find.byKey(k('reliability_card')), findsOneWidget);
+    // Collapsed by default: the header (with the score pill) only.
+    expect(find.byKey(k('reliability_toggle')), findsOneWidget);
+    expect(find.byKey(k('score_gauge')), findsNothing);
+    await tester.ensureVisible(find.byKey(k('reliability_toggle')));
+    await tester.tap(find.byKey(k('reliability_toggle')));
+    await pumpFrames(tester);
     expect(find.byKey(k('score_gauge')), findsOneWidget);
     expect(find.byKey(k('reliability_how')), findsOneWidget);
     expect(find.byKey(k('borrower_new_loan')), findsNothing);
@@ -573,7 +580,7 @@ void main() {
           ),
         ),
       ],
-      child: const ReliabilityCard(borrowerId: 'b1'),
+      child: const ReliabilityCard(borrowerId: 'b1', initiallyExpanded: true),
     );
     await tester.pump();
     expect(tester.takeException(), isNull);

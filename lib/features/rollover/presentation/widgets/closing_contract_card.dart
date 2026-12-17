@@ -5,7 +5,6 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/money_text.dart';
 import '../../../../domain/ledger/ledger.dart';
-import '../../../contracts/application/loan_label.dart';
 
 /// The loan being closed: Sanctioned / Paid / Outstanding and the
 /// "will close as Rolled over" note.
@@ -46,7 +45,7 @@ class ClosingContractCard extends StatelessWidget {
         children: <Widget>[
           Text('Closing contract', style: label),
           Text(
-            '${c.borrowerName} · ${loanLabel(c.loanNo)}',
+            '${c.borrowerName} · ${loanName(c)}',
             style: AppTextStyles.titleMd,
           ),
           const SizedBox(height: AppSpacing.md),
@@ -68,7 +67,7 @@ class ClosingContractCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.md),
           Text(
-            '${loanLabel(c.loanNo)} will close as Rolled over. '
+            '${loanName(c)} will close as Rolled over. '
             'Full history is kept.',
             key: const ValueKey<String>('closing_note'),
             style: AppTextStyles.bodySmTabular,

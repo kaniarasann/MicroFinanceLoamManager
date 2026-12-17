@@ -195,6 +195,19 @@ PromiseView? contractPromiseView(Ref ref, String contractId) {
 @Riverpod(keepAlive: true)
 PromiseActions promiseActions(Ref ref) => PromiseActions(ref);
 
+/// The most a promise on [view]'s loan for [promisedOn] may cover:
+/// everything unpaid by that date (`promisableThrough`), so the dues that
+/// fall due before it are part of the promise. The sheet and
+/// [PromiseActions.record] use the same figure.
+Money promisableThroughView(ContractView view, CivilDate promisedOn) =>
+    promisableThrough(
+      contract: view.contract,
+      installments: view.installments.values.toList(growable: false),
+      transactions: view.transactions,
+      events: view.events,
+      promisedOn: promisedOn,
+    );
+
 class PromiseActions {
   PromiseActions(this._ref);
 
@@ -221,6 +234,7 @@ class PromiseActions {
           reasonCode: reasonCode,
           reasonText: reasonText,
           openPromise: openPromise,
+          cap: promisableThroughView(view, promisedOn),
           actor: await readLedgerActor(_ref),
         ),
       );

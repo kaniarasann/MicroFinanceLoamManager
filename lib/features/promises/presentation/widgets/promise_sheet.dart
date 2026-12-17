@@ -19,7 +19,6 @@ import '../../../../domain/activity/activity_builder.dart'
 import '../../../../domain/ledger/ledger.dart';
 import '../../../../domain/models/models.dart';
 import '../../../contracts/application/contract_providers.dart';
-import '../../../contracts/application/loan_label.dart';
 import '../../../contracts/presentation/widgets/ledger_banner.dart';
 import '../../application/promise_providers.dart';
 import '../../data/promise_repository.dart' show WriteOutcome;
@@ -37,14 +36,20 @@ Future<bool?> showPromiseSheet(BuildContext context, String contractId) =>
 /// promise lands in the local cache first, and the live loan would then
 /// already have an open promise).
 final class _Ctx {
-  const _Ctx(this.view, this.promise, this.today);
+  _Ctx(this.view, this.promise, this.today);
 
   final ContractView view;
   final PromiseView? promise;
   final CivilDate today;
+  final Map<CivilDate, Money> _caps = <CivilDate, Money>{};
 
-  /// Overdue + due today: the amount cap and default.
+  /// Overdue + due today (what is unpaid now).
   Money get due => promisableAmount(view.projection);
+
+  /// The amount cap and default for [promisedOn]: everything unpaid by
+  /// that date, so dues falling due before it are part of the promise.
+  Money capFor(CivilDate promisedOn) =>
+      _caps[promisedOn] ??= promisableThroughView(view, promisedOn);
 }
 
 /// "Promise to pay" (B-1): promised date (today..today + 7, default
@@ -68,6 +73,28 @@ class _PromiseSheetState extends ConsumerState<PromiseSheet> {
   Money? _amount;
   bool _prefilled = false;
 
+  /// True once the amount is typed by hand; until then it follows the
+  /// chosen date's total (`_Ctx.capFor`).
+  bool _amountEdited = false;
+
+  void _setAmount(Money m) {
+    _amount = m;
+    _amountText.text = formatInrPlain(m);
+  }
+
+  /// "Up to ₹X (…)": the date's cap, split into what is unpaid now and the
+  /// dues falling due by [promisedOn].
+  static String _capHelper(_Ctx ctx, CivilDate promisedOn) {
+    final cap = ctx.capFor(promisedOn);
+    final upcoming = cap - ctx.due;
+    if (!upcoming.isPositive) {
+      return 'Up to ${formatInr(cap)} (overdue + due today)';
+    }
+    return 'Up to ${formatInr(cap)} (overdue + due today '
+        '${formatInr(ctx.due)}, + due by '
+        '${formatCivilDateDayMonth(promisedOn)} ${formatInr(upcoming)})';
+  }
+
   /// Days after today (0..7); null = tomorrow.
   int? _dayOffset;
   PromiseReason? _reason;
@@ -86,7 +113,7 @@ class _PromiseSheetState extends ConsumerState<PromiseSheet> {
   List<FieldError> _errors(_Ctx ctx, CivilDate promisedOn) => validatePromise(
     promisedOn: promisedOn,
     amount: _amount ?? Money.zero,
-    due: ctx.due,
+    due: ctx.capFor(promisedOn),
     reasonCode: _reason,
     reasonText: _reasonText.text,
     today: ctx.today,
@@ -188,8 +215,7 @@ class _PromiseSheetState extends ConsumerState<PromiseSheet> {
     if (!_prefilled) {
       _prefilled = true;
       if (ctx.due.isPositive) {
-        _amount = ctx.due;
-        _amountText.text = formatInrPlain(ctx.due);
+        _setAmount(ctx.capFor(ctx.today.addDays(_dayOffset ?? 1)));
       }
     }
     final blocker = _blocker(ctx);
@@ -237,7 +263,7 @@ class _PromiseSheetState extends ConsumerState<PromiseSheet> {
               const Text('Promise to pay', style: AppTextStyles.headlineSm),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                '${c.borrowerName} · ${loanLabel(c.loanNo)}',
+                '${c.borrowerName} · ${loanName(c)}',
                 style: AppTextStyles.bodyMdTabular.copyWith(
                   color: AppColors.textSecondary,
                 ),
@@ -297,6 +323,10 @@ class _PromiseSheetState extends ConsumerState<PromiseSheet> {
                     : (bool _) => setState(() {
                         _dayOffset = i;
                         _gate.touch(LedgerFields.promisedOn);
+                        // Follow the new date's total unless typed by hand.
+                        if (!_amountEdited) {
+                          _setAmount(ctx.capFor(ctx.today.addDays(i)));
+                        }
                       }),
               ),
           ],
@@ -320,10 +350,11 @@ class _PromiseSheetState extends ConsumerState<PromiseSheet> {
         controller: _amountText,
         label: 'Amount promised',
         enabled: !busy,
-        helperText: 'Up to ${formatInr(ctx.due)} (overdue + due today)',
+        helperText: _capHelper(ctx, promisedOn),
         errorText: _gate.errorFor(errors, LedgerFields.amount),
         onChanged: (Money? m) => setState(() {
           _amount = m;
+          _amountEdited = true;
           _gate.touch(LedgerFields.amount);
         }),
       ),

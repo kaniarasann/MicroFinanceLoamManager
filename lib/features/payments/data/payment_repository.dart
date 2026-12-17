@@ -388,6 +388,105 @@ final class PaymentWriteResult {
   final Money balanceAfter;
 }
 
+/// Most loans one combined payment may be split across (each share is 2
+/// atomic ops, well inside the batch and rule budgets).
+const int maxCombinedParts = 50;
+
+/// One amount received from [borrower], split across several of their
+/// loans (owner or collector). Each part is a loan's live snapshot and its
+/// share; parts with a zero share are ignored.
+final class RecordCombinedPaymentCommand {
+  const RecordCombinedPaymentCommand({
+    required this.cid,
+    required this.borrower,
+    required this.parts,
+    required this.paidOn,
+    required this.mode,
+    required this.actor,
+    this.reference,
+    this.note,
+    this.attachments = const <PreparedAttachment>[],
+  });
+
+  final String cid;
+  final Borrower borrower;
+  final List<(ContractSnapshot snapshot, Money amount)> parts;
+  final CivilDate paidOn;
+  final PaymentMode mode;
+  final LedgerActor actor;
+  final String? reference;
+  final String? note;
+
+  /// Files attached to the payment (≤ 10), already in the outbox. Their
+  /// docs are parented on the largest share's payment.
+  final List<PreparedAttachment> attachments;
+}
+
+/// Result of [PaymentRepository.recordCombinedPayment]: the shared
+/// `groupId`, the ack outcome of the whole write and one result per
+/// written share (in the command's order, zero shares left out).
+final class CombinedPaymentResult {
+  const CombinedPaymentResult({
+    required this.groupId,
+    required this.outcome,
+    required this.parts,
+  });
+
+  final String groupId;
+  final WriteOutcome outcome;
+  final List<PaymentWriteResult> parts;
+}
+
+/// One loan's payment as [PaymentRepository] will write it.
+final class _PaymentPlan {
+  const _PaymentPlan({
+    required this.snapshot,
+    required this.payment,
+    required this.contractUpdate,
+    required this.closes,
+    required this.balanceAfter,
+    required this.split,
+  });
+
+  final ContractSnapshot snapshot;
+
+  /// The payment transaction (its id is the new client uuid).
+  final LedgerTransaction payment;
+
+  /// `totalPaidPaise` increment, `lastPaymentOn`, `updatedAt` and, when
+  /// [closes], `status: closed` + `closedAt`.
+  final Map<String, Object?> contractUpdate;
+  final bool closes;
+  final Money balanceAfter;
+
+  /// The engine's split (interest loans only).
+  final InterestPaymentPreview? split;
+
+  /// [split] as the activity entry's informational snapshot.
+  InterestSplit? get interestSplit {
+    final s = split;
+    return s == null
+        ? null
+        : InterestSplit(
+            interest: s.interest,
+            principal: s.principal,
+            deferred: s.deferred,
+          );
+  }
+
+  String get txId => payment.id;
+}
+
+/// The plan with the largest share (ties → the lower loan number): the
+/// payment a combined payment's attachments are parented on.
+_PaymentPlan _largestShare(List<_PaymentPlan> plans) =>
+    plans.reduce((_PaymentPlan a, _PaymentPlan b) {
+      final byAmount = b.payment.amount.compareTo(a.payment.amount);
+      if (byAmount > 0) return b;
+      if (byAmount < 0) return a;
+      return b.payment.loanNo < a.payment.loanNo ? b : a;
+    });
+
 /// Field name for reversal validation errors.
 const String reversalReasonField = 'reason';
 
@@ -603,6 +702,76 @@ class PaymentRepository {
   Future<PaymentWriteResult> recordPayment(RecordPaymentCommand cmd) {
     final snap = cmd.snapshot;
     final c = snap.contract;
+    try {
+      _checkPayment(snap, cmd.amount, cmd.paidOn);
+      AttachmentRepository.validateFiles(cmd.attachments);
+    } on ValidationFailure catch (f) {
+      return Future<PaymentWriteResult>.error(f);
+    }
+
+    final now = _clock.nowIst().toUtc();
+    final plan = _planPayment(
+      snap,
+      cmd.amount,
+      cmd.paidOn,
+      cmd.mode,
+      cmd.reference,
+      cmd.note,
+      cmd.actor,
+      now: now,
+    );
+    final out = ChunkedBatch(_db, limit: batchLimit)
+      ..primary(_setTx(cmd.cid, plan.payment))
+      // Sprint 9b: the activity doc rides in the atomic part.
+      ..primary(
+        _activity.asOp(
+          cmd.cid,
+          ActivityBuilder.paymentRecorded(
+            id: _uuid.v4(),
+            contract: c,
+            payment: plan.payment,
+            closes: plan.closes,
+            actor: cmd.actor.activity,
+            now: now,
+            attachments: cmd.attachments.length,
+            split: plan.interestSplit,
+          ),
+        ),
+      )
+      ..primary(_updateContract(cmd.cid, plan));
+    _addAttachments(
+      out,
+      cmd.cid,
+      AttachmentParent.transaction(txId: plan.txId, contract: c),
+      cmd.attachments,
+      cmd.actor,
+      now,
+    );
+    if (plan.closes) _flipActive(out.spill, cmd.cid, snap, active: false);
+    return _commit(
+      out,
+      plan.txId,
+      'payment',
+      closed: plan.closes,
+      balanceAfter: plan.balanceAfter,
+    );
+  }
+
+  /// Validates one payment of [amount] on [paidOn] against [snap] (the
+  /// checks Record Payment has always made) and returns the interest
+  /// replay's figures for an interest loan (null for upfront). Throws
+  /// [ValidationFailure]:
+  /// - a cancelled loan, an interest loan that is not active, or a closed
+  ///   loan with nothing outstanding;
+  /// - interest: amount ≤ ₹0 or above the payoff on [paidOn];
+  /// - upfront: [validatePaymentAmount] against the outstanding (a
+  ///   rolled-over loan accepts a late payment of any positive amount).
+  ({InterestPaymentPreview split, Money payoff})? _checkPayment(
+    ContractSnapshot snap,
+    Money amount,
+    CivilDate paidOn,
+  ) {
+    final c = snap.contract;
     final outstanding = snap.outstanding;
     final late = c.status == ContractStatus.rolledOver;
     const closedFailure = ValidationFailure(
@@ -612,50 +781,60 @@ class PaymentRepository {
     if (c.status == ContractStatus.cancelled ||
         (c.isInterest && c.status != ContractStatus.active) ||
         (c.status == ContractStatus.closed && outstanding.isZero)) {
-      return Future<PaymentWriteResult>.error(closedFailure);
+      throw closedFailure;
     }
     // Interest loans (Sprint 11): at most the payoff on paidOn, from the
     // current replay (contract + transactions + events); the engine's
     // split goes on the activity entry and closure follows the replay.
-    InterestPaymentPreview? split;
-    Money? payoff;
     if (c.isInterest) {
       final ip = snap.interestOn(CivilDate.todayIst(_clock))!;
-      payoff = ip.payoff(cmd.paidOn);
-      final over = interestPaymentError(cmd.amount, payoff);
-      if (over != null) return Future<PaymentWriteResult>.error(over);
-      split = ip.previewAllocation(cmd.amount, cmd.paidOn);
+      final payoff = ip.payoff(paidOn);
+      final over = interestPaymentError(amount, payoff);
+      if (over != null) throw over;
+      final split = ip.previewAllocation(amount, paidOn);
       // Defensive: the replay must agree with the payoff check.
       if (split.refusedOver.isPositive) {
-        return Future<PaymentWriteResult>.error(
-          interestPaymentError(payoff + split.refusedOver, payoff)!,
-        );
+        throw interestPaymentError(payoff + split.refusedOver, payoff)!;
       }
-    } else {
-      final errors = late
-          ? validatePaymentAmount(cmd.amount, cmd.amount)
-          : validatePaymentAmount(cmd.amount, outstanding);
-      if (errors.isNotEmpty) {
-        return Future<PaymentWriteResult>.error(
-          ValidationFailure(errors.first.field, errors.first.message),
-        );
-      }
+      return (split: split, payoff: payoff);
     }
-    try {
-      AttachmentRepository.validateFiles(cmd.attachments);
-    } on ValidationFailure catch (f) {
-      return Future<PaymentWriteResult>.error(f);
+    final errors = late
+        ? validatePaymentAmount(amount, amount)
+        : validatePaymentAmount(amount, outstanding);
+    if (errors.isNotEmpty) {
+      throw ValidationFailure(errors.first.field, errors.first.message);
     }
+    return null;
+  }
 
-    final now = _clock.nowIst().toUtc();
+  /// The per-loan body of a payment: validates it ([_checkPayment]; throws
+  /// the same [ValidationFailure]s) and builds the payment transaction
+  /// (new client uuid), the contract update, whether it closes the loan,
+  /// the balance after it and, for an interest loan, the engine's split.
+  /// [groupId] is stamped on the transaction of a combined payment.
+  _PaymentPlan _planPayment(
+    ContractSnapshot snap,
+    Money amount,
+    CivilDate paidOn,
+    PaymentMode mode,
+    String? reference,
+    String? note,
+    LedgerActor actor, {
+    required DateTime now,
+    String? groupId,
+  }) {
+    final c = snap.contract;
+    final interest = _checkPayment(snap, amount, paidOn);
+    final split = interest?.split;
     final txId = _uuid.v4();
     final Money after;
     final bool closes;
-    if (split != null) {
-      after = payoff! - cmd.amount;
-      closes = split.closesLoan;
+    if (interest != null) {
+      after = interest.payoff - amount;
+      closes = interest.split.closesLoan;
     } else {
-      after = late ? Money.zero : outstanding - cmd.amount;
+      final late = c.status == ContractStatus.rolledOver;
+      after = late ? Money.zero : snap.outstanding - amount;
       closes = c.status == ContractStatus.active && after.isZero;
     }
     final payment = LedgerTransaction(
@@ -666,64 +845,218 @@ class PaymentRepository {
       loanNo: c.loanNo,
       contractActive: c.isActive && !closes,
       type: TxType.payment,
-      amount: cmd.amount,
-      paidOn: cmd.paidOn,
-      mode: cmd.mode,
-      reference: optionalText(cmd.reference),
-      note: optionalText(cmd.note),
-      recordedBy: cmd.actor.uid,
-      recordedByName: cmd.actor.name,
+      amount: amount,
+      paidOn: paidOn,
+      mode: mode,
+      reference: optionalText(reference),
+      note: optionalText(note),
+      groupId: groupId,
+      recordedBy: actor.uid,
+      recordedByName: actor.name,
       clientRecordedAt: now,
-      deviceId: cmd.actor.deviceId,
+      deviceId: actor.deviceId,
     );
-    final out = ChunkedBatch(_db, limit: batchLimit)
-      ..primary(
-        (WriteBatch b) => b.set(_refs.transaction(cmd.cid, txId), payment),
-      )
-      // Sprint 9b: the activity doc rides in the atomic part.
-      ..primary(
-        _activity.asOp(
-          cmd.cid,
-          ActivityBuilder.paymentRecorded(
-            id: _uuid.v4(),
-            contract: c,
-            payment: payment,
-            closes: closes,
-            actor: cmd.actor.activity,
-            now: now,
-            attachments: cmd.attachments.length,
-            split: split == null
-                ? null
-                : InterestSplit(
-                    interest: split.interest,
-                    principal: split.principal,
-                    deferred: split.deferred,
-                  ),
-          ),
-        ),
-      )
-      ..primary(
-        (WriteBatch b) => b.update(
-          _db.doc(FirestorePaths.contract(cmd.cid, c.id)),
-          <String, Object?>{
-            'totalPaidPaise': FieldValue.increment(cmd.amount.paise),
-            'lastPaymentOn': cmd.paidOn.toString(),
-            'updatedAt': Timestamp.fromDate(now),
-            if (closes) 'status': ContractStatus.closed.name,
-            if (closes) 'closedAt': Timestamp.fromDate(now),
-          },
+    return _PaymentPlan(
+      snapshot: snap,
+      payment: payment,
+      contractUpdate: <String, Object?>{
+        'totalPaidPaise': FieldValue.increment(amount.paise),
+        'lastPaymentOn': paidOn.toString(),
+        'updatedAt': Timestamp.fromDate(now),
+        if (closes) 'status': ContractStatus.closed.name,
+        if (closes) 'closedAt': Timestamp.fromDate(now),
+      },
+      closes: closes,
+      balanceAfter: after,
+      split: split,
+    );
+  }
+
+  BatchOp _setTx(String cid, LedgerTransaction t) =>
+      (WriteBatch b) => b.set(_refs.transaction(cid, t.id), t);
+
+  BatchOp _updateContract(String cid, _PaymentPlan plan) =>
+      (WriteBatch b) => b.update(
+        _db.doc(FirestorePaths.contract(cid, plan.snapshot.contract.id)),
+        plan.contractUpdate,
+      );
+
+  /// One amount from [RecordCombinedPaymentCommand.borrower] split across
+  /// several of their loans, as ONE atomic batch (owner or collector):
+  /// one ordinary payment per share (client uuid, a shared `groupId`), one
+  /// `totalPaidPaise` increment per loan, ONE `combinedPaymentRecorded`
+  /// activity entry and the attachment docs (parented on the largest
+  /// share's payment). The `contractActive` flips of the loans a share
+  /// closes are spill ops. Every share is re-validated against its live
+  /// snapshot with the single Record Payment checks; any failure throws a
+  /// [ValidationFailure] naming the loan and nothing is written.
+  Future<CombinedPaymentResult> recordCombinedPayment(
+    RecordCombinedPaymentCommand cmd,
+  ) {
+    Future<CombinedPaymentResult> fail(AppFailure f) =>
+        Future<CombinedPaymentResult>.error(f);
+    final parts = <(ContractSnapshot, Money)>[
+      for (final p in cmd.parts)
+        if (p.$2.isPositive) p,
+    ];
+    if (cmd.parts.any(((ContractSnapshot, Money) p) => p.$2.isNegative)) {
+      return fail(
+        const ValidationFailure(
+          LedgerFields.combinedSplit,
+          'Share cannot be negative',
         ),
       );
-    _addAttachments(
-      out,
-      cmd.cid,
-      AttachmentParent.transaction(txId: txId, contract: c),
-      cmd.attachments,
-      cmd.actor,
-      now,
+    }
+    if (parts.length < 2) {
+      return fail(
+        const ValidationFailure(
+          LedgerFields.combinedSplit,
+          'Use Record Payment for a single loan',
+        ),
+      );
+    }
+    if (parts.length > maxCombinedParts) {
+      return fail(
+        const ValidationFailure(
+          LedgerFields.combinedSplit,
+          'Split a payment across at most $maxCombinedParts loans',
+        ),
+      );
+    }
+    final ids = <String>{};
+    for (final (snap, _) in parts) {
+      final c = snap.contract;
+      if (!ids.add(c.id)) {
+        return fail(
+          ValidationFailure(
+            LedgerFields.combinedSplit,
+            '${loanName(c)} is listed twice',
+          ),
+        );
+      }
+      if (c.borrowerId != cmd.borrower.id) {
+        return fail(
+          ValidationFailure(
+            LedgerFields.combinedShare(c.id),
+            "${loanName(c)} is not ${cmd.borrower.name}'s loan",
+          ),
+        );
+      }
+      // A rolled-over loan's balance moved to its successor; single Record
+      // Payment still takes a late payment there, a split never does.
+      if (c.status == ContractStatus.rolledOver) {
+        return fail(
+          ValidationFailure(
+            LedgerFields.combinedShare(c.id),
+            '${loanName(c)} was rolled over. Record a late payment on it '
+            'separately.',
+          ),
+        );
+      }
+    }
+    try {
+      AttachmentRepository.validateFiles(cmd.attachments);
+    } on ValidationFailure catch (f) {
+      return fail(f);
+    }
+
+    final now = _clock.nowIst().toUtc();
+    final groupId = _uuid.v4();
+    final plans = <_PaymentPlan>[];
+    for (final (snap, amount) in parts) {
+      try {
+        plans.add(
+          _planPayment(
+            snap,
+            amount,
+            cmd.paidOn,
+            cmd.mode,
+            cmd.reference,
+            cmd.note,
+            cmd.actor,
+            now: now,
+            groupId: groupId,
+          ),
+        );
+      } on ValidationFailure catch (f) {
+        return fail(
+          ValidationFailure(
+            LedgerFields.combinedShare(snap.contract.id),
+            '${loanName(snap.contract)}: ${f.message}',
+          ),
+        );
+      }
+    }
+
+    final out = ChunkedBatch(_db, limit: batchLimit);
+    for (final p in plans) {
+      out
+        ..primary(_setTx(cmd.cid, p.payment))
+        ..primary(_updateContract(cmd.cid, p));
+    }
+    out.primary(
+      _activity.asOp(
+        cmd.cid,
+        ActivityBuilder.combinedPaymentRecorded(
+          id: _uuid.v4(),
+          borrowerId: cmd.borrower.id,
+          borrowerName: cmd.borrower.name,
+          parts: <CombinedActivityPart>[
+            for (final p in plans)
+              CombinedActivityPart(
+                contractId: p.snapshot.contract.id,
+                loanNo: p.snapshot.contract.loanNo,
+                amount: p.payment.amount,
+                closes: p.closes,
+                split: p.interestSplit,
+              ),
+          ],
+          mode: cmd.mode,
+          paidOn: cmd.paidOn,
+          groupId: groupId,
+          actor: cmd.actor.activity,
+          now: now,
+          attachments: cmd.attachments.length,
+        ),
+      ),
     );
-    if (closes) _flipActive(out.spill, cmd.cid, snap, active: false);
-    return _commit(out, txId, 'payment', closed: closes, balanceAfter: after);
+    if (cmd.attachments.isNotEmpty) {
+      final parent = _largestShare(plans);
+      _addAttachments(
+        out,
+        cmd.cid,
+        AttachmentParent.transaction(
+          txId: parent.txId,
+          contract: parent.snapshot.contract,
+        ),
+        cmd.attachments,
+        cmd.actor,
+        now,
+      );
+    }
+    for (final p in plans) {
+      if (p.closes) _flipActive(out.spill, cmd.cid, p.snapshot, active: false);
+    }
+    return () async {
+      final outcome = await awaitServerAck(
+        out.commit(),
+        commitGrace,
+        'combined payment',
+      );
+      return CombinedPaymentResult(
+        groupId: groupId,
+        outcome: outcome,
+        parts: <PaymentWriteResult>[
+          for (final p in plans)
+            PaymentWriteResult(
+              p.txId,
+              outcome,
+              closed: p.closes,
+              balanceAfter: p.balanceAfter,
+            ),
+        ],
+      );
+    }();
   }
 
   /// Owner only: repairs a partly synced onboarding by adding one missing
