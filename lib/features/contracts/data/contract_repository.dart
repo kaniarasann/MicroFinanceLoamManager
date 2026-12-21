@@ -89,11 +89,16 @@ final class CreateContractCommand implements LoanTermsInput {
     this.purpose,
     this.name,
     this.tenure,
+    this.accountId,
     this.attachments = const <PreparedAttachment>[],
   });
 
   final String cid;
   final Borrower borrower;
+
+  /// The Vault account the cash is paid out from (Gate 1), stamped on the
+  /// disbursement. Null (no Vault) writes no `accountId` key (E-2).
+  final String? accountId;
 
   /// Files picked on the New loan form (≤ 10), already in the outbox.
   /// Their `parentKind: contract` docs ride in the contract's own batch
@@ -329,6 +334,7 @@ NewContractPlan planNewContract({
   ContractOrigin origin = ContractOrigin.standard,
   CivilDate? onboardedOn,
   String? previousRef,
+  String? disbursementAccountId,
 }) {
   final onboarded = origin == ContractOrigin.onboarded;
   final anchors = commandAnchors(cmd);
@@ -417,6 +423,7 @@ NewContractPlan planNewContract({
             amount: net,
             paidOn: cmd.disbursedOn,
             relatedContractId: rolledOverFromContractId,
+            accountId: disbursementAccountId,
             origin: onboarded ? TxOrigin.onboarding : TxOrigin.live,
             recordedBy: uid,
             recordedByName: cmd.actor.name,
@@ -451,11 +458,16 @@ final class CreateInterestLoanCommand {
     this.notes,
     this.purpose,
     this.name,
+    this.accountId,
     this.attachments = const <PreparedAttachment>[],
   });
 
   final String cid;
   final Borrower borrower;
+
+  /// The Vault account the cash is paid out from (Gate 1), stamped on the
+  /// disbursement. Null (no Vault) writes no `accountId` key (E-2).
+  final String? accountId;
 
   /// The principal lent.
   final Money sanctioned;
@@ -589,6 +601,7 @@ NewContractPlan planInterestLoan({
       type: TxType.disbursement,
       amount: figures.netDisbursed,
       paidOn: cmd.disbursedOn,
+      accountId: cmd.accountId,
       recordedBy: uid,
       recordedByName: cmd.actor.name,
       clientRecordedAt: now,
@@ -670,6 +683,7 @@ class ContractRepository {
       borrowerPhoneE164: b.phoneE164,
       now: now,
       uuid: _uuid,
+      disbursementAccountId: cmd.accountId,
     );
     final batch = _db.batch();
     plan.writeTo(batch, _refs, cmd.cid);
@@ -790,6 +804,8 @@ class ContractRepository {
       pastPayments: cmd.pastPayments,
       today: cmd.today,
       previousRef: cmd.previousRef,
+      stampAccounts: cmd.stampAccounts,
+      defaultBankAccountId: cmd.defaultBankAccountId,
       contractId: _uuid.v4(),
       borrowerId: b.id,
       borrowerName: b.name,
@@ -949,6 +965,7 @@ class ContractRepository {
             mode: e.mode,
             reference: e.reference,
             openingBalance: e.openingBalance,
+            accountId: e.accountId,
             actor: cmd.actor,
             now: now,
           ),

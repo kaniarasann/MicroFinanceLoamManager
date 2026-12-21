@@ -38,6 +38,18 @@ IconData activityTypeIcon(ActivityType t) => switch (t) {
   ActivityType.promiseRecorded => Icons.handshake_outlined,
   ActivityType.promiseWithdrawn => Icons.event_busy_outlined,
   ActivityType.combinedPaymentRecorded => Icons.call_split,
+  ActivityType.vaultSetUp => Icons.account_balance_outlined,
+  ActivityType.vaultStartChanged => Icons.event_outlined,
+  ActivityType.vaultAccountAdded => Icons.account_balance_wallet_outlined,
+  ActivityType.vaultAccountEdited => Icons.edit_outlined,
+  ActivityType.vaultAccountArchived => Icons.archive_outlined,
+  ActivityType.vaultDefaultBankChanged => Icons.star_outline,
+  ActivityType.vaultEntryRecorded => Icons.receipt_long_outlined,
+  ActivityType.vaultTransferRecorded => Icons.swap_horiz,
+  ActivityType.vaultEntryReversed => Icons.undo,
+  ActivityType.lenderAdded => Icons.person_add_alt_outlined,
+  ActivityType.lenderEdited => Icons.edit_outlined,
+  ActivityType.vaultCategoryAdded => Icons.label_outline,
 };
 
 /// Token colours of a tone: navy (neutral), sage (money in), terracotta

@@ -115,9 +115,8 @@ Future<FakeFirebaseFirestore> _pumpSheet(
             builder: (BuildContext c) => Center(
               child: FilledButton(
                 key: k('open_sheet'),
-                onPressed: () => unawaited(
-                  showCombinedPaymentSheet(c, borrowerId: 'b1'),
-                ),
+                onPressed: () =>
+                    unawaited(showCombinedPaymentSheet(c, borrowerId: 'b1')),
                 child: const Text('Open'),
               ),
             ),
@@ -211,10 +210,7 @@ void main() {
       testWidgets('exact: defaults sum, Save writes 3 payments + 1 activity, '
           'snackbar and Share receipt $tag', (WidgetTester tester) async {
         final db = await _pumpSheet(tester, width: width, textScale: scale);
-        expect(
-          find.text('Combined payment · Anita Sharma'),
-          findsOneWidget,
-        );
+        expect(find.text('Combined payment · Anita Sharma'), findsOneWidget);
         expect(find.text('3 active loans · ₹22,000 due now'), findsOneWidget);
         expect(_fieldText(tester, 'combined_amount'), '22,000');
         expect(_fieldText(tester, 'combined_share_c1'), '10,000');
@@ -264,10 +260,7 @@ void main() {
         await _tapSave(tester);
         final pays = (await tester.runAsync(() => _payments(db)))!;
         expect(pays, hasLength(2));
-        expect(
-          find.text('Recorded ₹15,000 across 2 loans'),
-          findsOneWidget,
-        );
+        expect(find.text('Recorded ₹15,000 across 2 loans'), findsOneWidget);
       });
 
       testWidgets('extra: to assign blocks Save until a loan takes it '

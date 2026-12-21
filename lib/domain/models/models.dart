@@ -19,3 +19,8 @@ export 'member.dart';
 export 'membership.dart';
 export 'promise.dart';
 export 'user_settings.dart';
+export 'vault_account.dart';
+export 'vault_category.dart';
+export 'vault_entry.dart';
+export 'vault_lender.dart';
+export 'vault_settings.dart';

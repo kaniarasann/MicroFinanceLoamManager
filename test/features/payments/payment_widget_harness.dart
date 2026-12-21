@@ -36,6 +36,7 @@ Future<FakeFirebaseFirestore> pumpPayments(
   List<Override> extraOverrides = const <Override>[],
   FakeFirebaseFirestore? firestore,
   double textScale = 1,
+  Company? company,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, height);
@@ -77,7 +78,12 @@ Future<FakeFirebaseFirestore> pumpPayments(
   await tester.pumpWidget(
     ProviderScope(
       overrides: <Override>[
-        ...contractOverrides(db, role: role, today: today ?? kStitchToday),
+        ...contractOverrides(
+          db,
+          role: role,
+          today: today ?? kStitchToday,
+          company: company,
+        ),
         inviteShareServiceProvider.overrideWithValue(
           InviteShareService(
             launch: (Uri uri, LaunchMode mode) async {

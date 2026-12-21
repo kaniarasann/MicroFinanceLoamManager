@@ -29,6 +29,7 @@ Future<FakeFirebaseFirestore> pumpContracts(
   double textScale = 1,
   List<Override> extraOverrides = const <Override>[],
   FakeFirebaseFirestore? firestore,
+  Company? company,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, height);
@@ -78,7 +79,7 @@ Future<FakeFirebaseFirestore> pumpContracts(
   await tester.pumpWidget(
     ProviderScope(
       overrides: <Override>[
-        ...contractOverrides(db, role: role, today: today),
+        ...contractOverrides(db, role: role, today: today, company: company),
         ...extraOverrides,
       ],
       child: MaterialApp.router(

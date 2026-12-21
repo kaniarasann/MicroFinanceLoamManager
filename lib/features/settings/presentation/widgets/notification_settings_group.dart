@@ -7,6 +7,7 @@ import '../../../../core/errors/app_failure.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../domain/ledger/notification_plan.dart';
 import '../../../../domain/models/models.dart';
+import '../../../company/application/company_providers.dart';
 import '../../../notifications/application/notification_providers.dart';
 import '../../application/settings_providers.dart';
 import 'settings_group.dart';
@@ -14,8 +15,9 @@ import 'settings_switch_tile.dart';
 import 'settings_tile.dart';
 
 /// Collection notifications: daily digest (+ time), per-installment
-/// reminders, overdue nudges. All are local notifications on this phone,
-/// for the app user; borrowers are never messaged automatically.
+/// reminders, overdue nudges and, for owners with a Vault, lender interest
+/// reminders. All are local notifications on this phone, for the app user;
+/// borrowers and lenders are never messaged automatically.
 class NotificationSettingsGroup extends ConsumerWidget {
   const NotificationSettingsGroup({super.key});
 
@@ -26,6 +28,15 @@ class NotificationSettingsGroup extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final prefs = ref.watch(notificationPrefsProvider);
+    // Owners with a Vault only (D-5). Reads the company doc, so no Vault
+    // listener is attached here.
+    final showLender =
+        ref.watch(currentRoleProvider) == Role.owner &&
+        ref.watch(
+          activeCompanyProvider.select(
+            (AsyncValue<Company?> c) => c.value?.vaultEnabled ?? false,
+          ),
+        );
     final allowed = ref.watch(notificationsAllowedProvider).value ?? true;
     final time = DigestTime.parse(prefs.digestTime);
 
@@ -101,6 +112,17 @@ class NotificationSettingsGroup extends ConsumerWidget {
           onChanged: (bool v) =>
               unawaited(save(prefs.copyWith(overdueNudgeEnabled: v))),
         ),
+        if (showLender)
+          SettingsSwitchTile(
+            key: const ValueKey<String>('notif_lender'),
+            title: 'Lender interest reminders',
+            subtitle:
+                "A reminder on this phone on each lender's interest due "
+                'date, at the digest time. Lenders are never messaged.',
+            value: prefs.lenderReminderEnabled,
+            onChanged: (bool v) =>
+                unawaited(save(prefs.copyWith(lenderReminderEnabled: v))),
+          ),
       ],
     );
   }

@@ -34,6 +34,7 @@ _LedgerTransaction _$LedgerTransactionFromJson(Map<String, dynamic> json) =>
           TxOrigin.live,
       openingBalance: json['openingBalance'] as bool? ?? false,
       groupId: json['groupId'] as String?,
+      accountId: json['accountId'] as String?,
       recordedBy: json['recordedBy'] as String,
       recordedByName: json['recordedByName'] as String,
       recordedAt: json['recordedAt'] == null
@@ -63,6 +64,7 @@ Map<String, dynamic> _$LedgerTransactionToJson(_LedgerTransaction instance) =>
       'origin': _$TxOriginEnumMap[instance.origin]!,
       'openingBalance': instance.openingBalance,
       'groupId': ?instance.groupId,
+      'accountId': ?instance.accountId,
       'recordedBy': instance.recordedBy,
       'recordedByName': instance.recordedByName,
       'recordedAt': instance.recordedAt?.toIso8601String(),

@@ -17,7 +17,7 @@ enum OnboardingQueueStatus {
 }
 
 /// One payment the onboarding writes after batch 1. Stored with compact
-/// keys (`i`, `d`, `a`, `m`, `r`, `o`) so 1,100 entries stay far below the
+/// keys (`i`, `d`, `a`, `m`, `r`, `o`, `k`) so 1,100 entries stay far below the
 /// 1 MiB document limit (about 100 bytes each).
 final class QueuedPayment {
   const QueuedPayment({
@@ -27,6 +27,7 @@ final class QueuedPayment {
     required this.mode,
     this.reference,
     this.openingBalance = false,
+    this.accountId,
   });
 
   factory QueuedPayment.fromMap(Map<String, Object?> m) => QueuedPayment(
@@ -36,7 +37,13 @@ final class QueuedPayment {
     mode: PaymentMode.values.byName(m['m']! as String),
     reference: m['r'] as String?,
     openingBalance: (m['o'] as bool?) ?? false,
+    accountId: m['k'] as String?,
   );
+
+  /// The Vault account planned for this payment at onboarding time
+  /// (Gate 1; key `k`, absent without a Vault), so a resumed chunk
+  /// writes exactly what batch 1 planned.
+  final String? accountId;
 
   /// The pre-generated transaction id (client uuid v4).
   final String id;
@@ -53,6 +60,7 @@ final class QueuedPayment {
     'm': mode.name,
     if (reference != null) 'r': reference,
     'o': openingBalance,
+    if (accountId != null) 'k': accountId,
   };
 }
 

@@ -27,6 +27,7 @@ import '../../../contracts/presentation/widgets/ledger_banner.dart';
 import '../../application/combined_payment_providers.dart';
 import '../../application/payment_providers.dart';
 import '../../data/payment_repository.dart';
+import '../../../vault/presentation/widgets/account_picker_field.dart';
 import '../widgets/payment_mode_selector.dart';
 
 /// FormGate id of the "only one loan has a share" error (the repository
@@ -77,6 +78,10 @@ class _CombinedPaymentSheetState extends ConsumerState<CombinedPaymentSheet> {
   Money? _amount;
   CivilDate? _date;
   PaymentMode _mode = PaymentMode.upi;
+
+  /// The owner's Vault account pick for the whole payment (null =
+  /// untouched: the mode's default). Copied onto every loan's share.
+  String? _accountId;
 
   /// The defaults (amount = Σ due now, suggested split) were applied.
   bool _prefilled = false;
@@ -247,6 +252,7 @@ class _CombinedPaymentSheetState extends ConsumerState<CombinedPaymentSheet> {
             mode: mode,
             reference: _reference.text,
             note: _note.text,
+            accountId: _accountId,
             attachments: _files,
           );
       // Saved with the payment: nothing left to discard.
@@ -423,6 +429,14 @@ class _CombinedPaymentSheetState extends ConsumerState<CombinedPaymentSheet> {
         PaymentModeSelector(
           selected: _mode,
           onChanged: (PaymentMode m) => setState(() => _mode = m),
+        ),
+        // One account for the whole payment (owners with a Vault, E-1).
+        AccountPickerField(
+          type: TxType.payment,
+          paymentMode: _mode,
+          picked: _accountId,
+          enabled: !_gate.saving,
+          onPicked: (String id) => setState(() => _accountId = id),
         ),
         const SizedBox(height: AppSpacing.md),
         TextField(

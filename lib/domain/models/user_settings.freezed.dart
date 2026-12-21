@@ -16,7 +16,10 @@ T _$identity<T>(T value) => value;
 mixin _$NotificationPrefs {
 
  bool get digestEnabled;/// `'HH:mm'`, IST.
- String get digestTime; bool get perInstallmentEnabled; bool get overdueNudgeEnabled;
+ String get digestTime; bool get perInstallmentEnabled; bool get overdueNudgeEnabled;/// Vault lender interest reminders (D-5), at the digest time on each
+/// lender's due date. Shown to owners with a Vault only; collectors'
+/// devices never plan them.
+ bool get lenderReminderEnabled;
 /// Create a copy of NotificationPrefs
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -29,16 +32,16 @@ $NotificationPrefsCopyWith<NotificationPrefs> get copyWith => _$NotificationPref
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is NotificationPrefs&&(identical(other.digestEnabled, digestEnabled) || other.digestEnabled == digestEnabled)&&(identical(other.digestTime, digestTime) || other.digestTime == digestTime)&&(identical(other.perInstallmentEnabled, perInstallmentEnabled) || other.perInstallmentEnabled == perInstallmentEnabled)&&(identical(other.overdueNudgeEnabled, overdueNudgeEnabled) || other.overdueNudgeEnabled == overdueNudgeEnabled));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is NotificationPrefs&&(identical(other.digestEnabled, digestEnabled) || other.digestEnabled == digestEnabled)&&(identical(other.digestTime, digestTime) || other.digestTime == digestTime)&&(identical(other.perInstallmentEnabled, perInstallmentEnabled) || other.perInstallmentEnabled == perInstallmentEnabled)&&(identical(other.overdueNudgeEnabled, overdueNudgeEnabled) || other.overdueNudgeEnabled == overdueNudgeEnabled)&&(identical(other.lenderReminderEnabled, lenderReminderEnabled) || other.lenderReminderEnabled == lenderReminderEnabled));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,digestEnabled,digestTime,perInstallmentEnabled,overdueNudgeEnabled);
+int get hashCode => Object.hash(runtimeType,digestEnabled,digestTime,perInstallmentEnabled,overdueNudgeEnabled,lenderReminderEnabled);
 
 @override
 String toString() {
-  return 'NotificationPrefs(digestEnabled: $digestEnabled, digestTime: $digestTime, perInstallmentEnabled: $perInstallmentEnabled, overdueNudgeEnabled: $overdueNudgeEnabled)';
+  return 'NotificationPrefs(digestEnabled: $digestEnabled, digestTime: $digestTime, perInstallmentEnabled: $perInstallmentEnabled, overdueNudgeEnabled: $overdueNudgeEnabled, lenderReminderEnabled: $lenderReminderEnabled)';
 }
 
 
@@ -49,7 +52,7 @@ abstract mixin class $NotificationPrefsCopyWith<$Res>  {
   factory $NotificationPrefsCopyWith(NotificationPrefs value, $Res Function(NotificationPrefs) _then) = _$NotificationPrefsCopyWithImpl;
 @useResult
 $Res call({
- bool digestEnabled, String digestTime, bool perInstallmentEnabled, bool overdueNudgeEnabled
+ bool digestEnabled, String digestTime, bool perInstallmentEnabled, bool overdueNudgeEnabled, bool lenderReminderEnabled
 });
 
 
@@ -66,12 +69,13 @@ class _$NotificationPrefsCopyWithImpl<$Res>
 
 /// Create a copy of NotificationPrefs
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? digestEnabled = null,Object? digestTime = null,Object? perInstallmentEnabled = null,Object? overdueNudgeEnabled = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? digestEnabled = null,Object? digestTime = null,Object? perInstallmentEnabled = null,Object? overdueNudgeEnabled = null,Object? lenderReminderEnabled = null,}) {
   return _then(_self.copyWith(
 digestEnabled: null == digestEnabled ? _self.digestEnabled : digestEnabled // ignore: cast_nullable_to_non_nullable
 as bool,digestTime: null == digestTime ? _self.digestTime : digestTime // ignore: cast_nullable_to_non_nullable
 as String,perInstallmentEnabled: null == perInstallmentEnabled ? _self.perInstallmentEnabled : perInstallmentEnabled // ignore: cast_nullable_to_non_nullable
 as bool,overdueNudgeEnabled: null == overdueNudgeEnabled ? _self.overdueNudgeEnabled : overdueNudgeEnabled // ignore: cast_nullable_to_non_nullable
+as bool,lenderReminderEnabled: null == lenderReminderEnabled ? _self.lenderReminderEnabled : lenderReminderEnabled // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
 }
@@ -157,10 +161,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool digestEnabled,  String digestTime,  bool perInstallmentEnabled,  bool overdueNudgeEnabled)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool digestEnabled,  String digestTime,  bool perInstallmentEnabled,  bool overdueNudgeEnabled,  bool lenderReminderEnabled)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _NotificationPrefs() when $default != null:
-return $default(_that.digestEnabled,_that.digestTime,_that.perInstallmentEnabled,_that.overdueNudgeEnabled);case _:
+return $default(_that.digestEnabled,_that.digestTime,_that.perInstallmentEnabled,_that.overdueNudgeEnabled,_that.lenderReminderEnabled);case _:
   return orElse();
 
 }
@@ -178,10 +182,10 @@ return $default(_that.digestEnabled,_that.digestTime,_that.perInstallmentEnabled
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool digestEnabled,  String digestTime,  bool perInstallmentEnabled,  bool overdueNudgeEnabled)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool digestEnabled,  String digestTime,  bool perInstallmentEnabled,  bool overdueNudgeEnabled,  bool lenderReminderEnabled)  $default,) {final _that = this;
 switch (_that) {
 case _NotificationPrefs():
-return $default(_that.digestEnabled,_that.digestTime,_that.perInstallmentEnabled,_that.overdueNudgeEnabled);case _:
+return $default(_that.digestEnabled,_that.digestTime,_that.perInstallmentEnabled,_that.overdueNudgeEnabled,_that.lenderReminderEnabled);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -198,10 +202,10 @@ return $default(_that.digestEnabled,_that.digestTime,_that.perInstallmentEnabled
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool digestEnabled,  String digestTime,  bool perInstallmentEnabled,  bool overdueNudgeEnabled)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool digestEnabled,  String digestTime,  bool perInstallmentEnabled,  bool overdueNudgeEnabled,  bool lenderReminderEnabled)?  $default,) {final _that = this;
 switch (_that) {
 case _NotificationPrefs() when $default != null:
-return $default(_that.digestEnabled,_that.digestTime,_that.perInstallmentEnabled,_that.overdueNudgeEnabled);case _:
+return $default(_that.digestEnabled,_that.digestTime,_that.perInstallmentEnabled,_that.overdueNudgeEnabled,_that.lenderReminderEnabled);case _:
   return null;
 
 }
@@ -213,7 +217,7 @@ return $default(_that.digestEnabled,_that.digestTime,_that.perInstallmentEnabled
 @JsonSerializable()
 
 class _NotificationPrefs implements NotificationPrefs {
-  const _NotificationPrefs({this.digestEnabled = true, this.digestTime = '08:00', this.perInstallmentEnabled = false, this.overdueNudgeEnabled = true});
+  const _NotificationPrefs({this.digestEnabled = true, this.digestTime = '08:00', this.perInstallmentEnabled = false, this.overdueNudgeEnabled = true, this.lenderReminderEnabled = true});
   factory _NotificationPrefs.fromJson(Map<String, dynamic> json) => _$NotificationPrefsFromJson(json);
 
 @override@JsonKey() final  bool digestEnabled;
@@ -221,6 +225,10 @@ class _NotificationPrefs implements NotificationPrefs {
 @override@JsonKey() final  String digestTime;
 @override@JsonKey() final  bool perInstallmentEnabled;
 @override@JsonKey() final  bool overdueNudgeEnabled;
+/// Vault lender interest reminders (D-5), at the digest time on each
+/// lender's due date. Shown to owners with a Vault only; collectors'
+/// devices never plan them.
+@override@JsonKey() final  bool lenderReminderEnabled;
 
 /// Create a copy of NotificationPrefs
 /// with the given fields replaced by the non-null parameter values.
@@ -235,16 +243,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _NotificationPrefs&&(identical(other.digestEnabled, digestEnabled) || other.digestEnabled == digestEnabled)&&(identical(other.digestTime, digestTime) || other.digestTime == digestTime)&&(identical(other.perInstallmentEnabled, perInstallmentEnabled) || other.perInstallmentEnabled == perInstallmentEnabled)&&(identical(other.overdueNudgeEnabled, overdueNudgeEnabled) || other.overdueNudgeEnabled == overdueNudgeEnabled));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _NotificationPrefs&&(identical(other.digestEnabled, digestEnabled) || other.digestEnabled == digestEnabled)&&(identical(other.digestTime, digestTime) || other.digestTime == digestTime)&&(identical(other.perInstallmentEnabled, perInstallmentEnabled) || other.perInstallmentEnabled == perInstallmentEnabled)&&(identical(other.overdueNudgeEnabled, overdueNudgeEnabled) || other.overdueNudgeEnabled == overdueNudgeEnabled)&&(identical(other.lenderReminderEnabled, lenderReminderEnabled) || other.lenderReminderEnabled == lenderReminderEnabled));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,digestEnabled,digestTime,perInstallmentEnabled,overdueNudgeEnabled);
+int get hashCode => Object.hash(runtimeType,digestEnabled,digestTime,perInstallmentEnabled,overdueNudgeEnabled,lenderReminderEnabled);
 
 @override
 String toString() {
-  return 'NotificationPrefs(digestEnabled: $digestEnabled, digestTime: $digestTime, perInstallmentEnabled: $perInstallmentEnabled, overdueNudgeEnabled: $overdueNudgeEnabled)';
+  return 'NotificationPrefs(digestEnabled: $digestEnabled, digestTime: $digestTime, perInstallmentEnabled: $perInstallmentEnabled, overdueNudgeEnabled: $overdueNudgeEnabled, lenderReminderEnabled: $lenderReminderEnabled)';
 }
 
 
@@ -255,7 +263,7 @@ abstract mixin class _$NotificationPrefsCopyWith<$Res> implements $NotificationP
   factory _$NotificationPrefsCopyWith(_NotificationPrefs value, $Res Function(_NotificationPrefs) _then) = __$NotificationPrefsCopyWithImpl;
 @override @useResult
 $Res call({
- bool digestEnabled, String digestTime, bool perInstallmentEnabled, bool overdueNudgeEnabled
+ bool digestEnabled, String digestTime, bool perInstallmentEnabled, bool overdueNudgeEnabled, bool lenderReminderEnabled
 });
 
 
@@ -272,12 +280,13 @@ class __$NotificationPrefsCopyWithImpl<$Res>
 
 /// Create a copy of NotificationPrefs
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? digestEnabled = null,Object? digestTime = null,Object? perInstallmentEnabled = null,Object? overdueNudgeEnabled = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? digestEnabled = null,Object? digestTime = null,Object? perInstallmentEnabled = null,Object? overdueNudgeEnabled = null,Object? lenderReminderEnabled = null,}) {
   return _then(_NotificationPrefs(
 digestEnabled: null == digestEnabled ? _self.digestEnabled : digestEnabled // ignore: cast_nullable_to_non_nullable
 as bool,digestTime: null == digestTime ? _self.digestTime : digestTime // ignore: cast_nullable_to_non_nullable
 as String,perInstallmentEnabled: null == perInstallmentEnabled ? _self.perInstallmentEnabled : perInstallmentEnabled // ignore: cast_nullable_to_non_nullable
 as bool,overdueNudgeEnabled: null == overdueNudgeEnabled ? _self.overdueNudgeEnabled : overdueNudgeEnabled // ignore: cast_nullable_to_non_nullable
+as bool,lenderReminderEnabled: null == lenderReminderEnabled ? _self.lenderReminderEnabled : lenderReminderEnabled // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
 }

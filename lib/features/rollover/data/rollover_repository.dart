@@ -49,9 +49,16 @@ final class RolloverCommand implements LoanTermsInput {
     this.guarantor,
     this.notes,
     this.purpose,
+    this.accountId,
   });
 
   final String cid;
+
+  /// The Vault account the net cash is paid out from (Gate 1), stamped on
+  /// the new loan's disbursement. Ignored when the net cash is ₹0 (no
+  /// disbursement tx); null (no Vault) writes no `accountId` key (E-2).
+  /// The `rolloverSettlement` never carries one.
+  final String? accountId;
 
   /// The contract being closed, as this device knows it.
   final ContractSnapshot old;
@@ -175,6 +182,7 @@ class RolloverRepository {
       uuid: _uuid,
       netDisbursed: quote.netCash,
       rolledOverFromContractId: old.id,
+      disbursementAccountId: cmd.accountId,
     );
     final settlementId = _uuid.v4();
     final out = ChunkedBatch(_db, limit: batchLimit)

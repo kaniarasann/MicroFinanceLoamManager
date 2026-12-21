@@ -46,6 +46,34 @@ abstract final class FirestorePaths {
   static String promise(String cid, String promiseId) =>
       '${promises(cid)}/$promiseId';
 
+  /// Vault (2026-12-17 run): owner only. One settings doc (id `main`).
+  static const String vaultSettingsId = 'main';
+  static String vaultSettingsCollection(String cid) =>
+      '${company(cid)}/vaultSettings';
+  static String vaultSettings(String cid) =>
+      '${vaultSettingsCollection(cid)}/$vaultSettingsId';
+
+  /// Cash (id `cash`) and bank accounts; never deleted.
+  static String vaultAccounts(String cid) => '${company(cid)}/vaultAccounts';
+  static String vaultAccount(String cid, String accountId) =>
+      '${vaultAccounts(cid)}/$accountId';
+
+  /// Money entries: create only. A reversal's id is `rev-<originalId>`.
+  static String vaultEntries(String cid) => '${company(cid)}/vaultEntries';
+  static String vaultEntry(String cid, String entryId) =>
+      '${vaultEntries(cid)}/$entryId';
+
+  /// Capital lenders.
+  static String vaultLenders(String cid) => '${company(cid)}/vaultLenders';
+  static String vaultLender(String cid, String lenderId) =>
+      '${vaultLenders(cid)}/$lenderId';
+
+  /// Custom expense categories (presets are code constants).
+  static String vaultCategories(String cid) =>
+      '${company(cid)}/vaultCategories';
+  static String vaultCategory(String cid, String categoryId) =>
+      '${vaultCategories(cid)}/$categoryId';
+
   /// Append-only audit feed (Sprint 9b): one doc per user action.
   static String activity(String cid) => '${company(cid)}/activity';
   static String activityDoc(String cid, String activityId) =>

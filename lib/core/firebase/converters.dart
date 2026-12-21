@@ -190,6 +190,55 @@ abstract final class ModelCodecs {
     serverTimestampFields: const <String>{'recordedAt'},
   );
 
+  /// Vault (2026-12-17 run). `recordedAt` is always the server time
+  /// (rules: `== request.time`). Edits never go through these codecs: they
+  /// are raw `update()`s of the allow-listed keys plus `updatedAt`
+  /// (`serverTimestamp()`) and `updatedBy`.
+  static final ModelCodec<VaultSettings> vaultSettings =
+      ModelCodec<VaultSettings>(
+        fromJson: VaultSettings.fromJson,
+        toJson: (VaultSettings v) => v.toJson(),
+        timestampFields: const <String>{'recordedAt', 'clientRecordedAt'},
+        serverTimestampFields: const <String>{'recordedAt'},
+      );
+
+  static final ModelCodec<VaultAccount> vaultAccount = ModelCodec<VaultAccount>(
+    fromJson: VaultAccount.fromJson,
+    toJson: (VaultAccount v) => v.toJson(),
+    timestampFields: const <String>{
+      'recordedAt',
+      'clientRecordedAt',
+      'updatedAt',
+    },
+    serverTimestampFields: const <String>{'recordedAt'},
+  );
+
+  static final ModelCodec<VaultEntry> vaultEntry = ModelCodec<VaultEntry>(
+    fromJson: VaultEntry.fromJson,
+    toJson: (VaultEntry v) => v.toJson(),
+    timestampFields: const <String>{'recordedAt', 'clientRecordedAt'},
+    serverTimestampFields: const <String>{'recordedAt'},
+  );
+
+  static final ModelCodec<VaultLender> vaultLender = ModelCodec<VaultLender>(
+    fromJson: VaultLender.fromJson,
+    toJson: (VaultLender v) => v.toJson(),
+    timestampFields: const <String>{
+      'recordedAt',
+      'clientRecordedAt',
+      'updatedAt',
+    },
+    serverTimestampFields: const <String>{'recordedAt'},
+  );
+
+  static final ModelCodec<VaultCategory> vaultCategory =
+      ModelCodec<VaultCategory>(
+        fromJson: VaultCategory.fromJson,
+        toJson: (VaultCategory v) => v.toJson(),
+        timestampFields: const <String>{'recordedAt', 'clientRecordedAt'},
+        serverTimestampFields: const <String>{'recordedAt'},
+      );
+
   /// Attachment metadata (Sprint 10). `createdAt` is the server time;
   /// `uploadedAt` / `removedAt` are set later by raw updates with
   /// `serverTimestamp()`, so they are only converted here.
@@ -286,6 +335,30 @@ final class TypedRefs {
       _col(FirestorePaths.promises(cid), ModelCodecs.promise);
   DocumentReference<Promise> promise(String cid, String id) =>
       _doc(FirestorePaths.promise(cid, id), ModelCodecs.promise);
+
+  // Vault (owner only).
+  DocumentReference<VaultSettings> vaultSettings(String cid) =>
+      _doc(FirestorePaths.vaultSettings(cid), ModelCodecs.vaultSettings);
+
+  CollectionReference<VaultAccount> vaultAccounts(String cid) =>
+      _col(FirestorePaths.vaultAccounts(cid), ModelCodecs.vaultAccount);
+  DocumentReference<VaultAccount> vaultAccount(String cid, String id) =>
+      _doc(FirestorePaths.vaultAccount(cid, id), ModelCodecs.vaultAccount);
+
+  CollectionReference<VaultEntry> vaultEntries(String cid) =>
+      _col(FirestorePaths.vaultEntries(cid), ModelCodecs.vaultEntry);
+  DocumentReference<VaultEntry> vaultEntry(String cid, String id) =>
+      _doc(FirestorePaths.vaultEntry(cid, id), ModelCodecs.vaultEntry);
+
+  CollectionReference<VaultLender> vaultLenders(String cid) =>
+      _col(FirestorePaths.vaultLenders(cid), ModelCodecs.vaultLender);
+  DocumentReference<VaultLender> vaultLender(String cid, String id) =>
+      _doc(FirestorePaths.vaultLender(cid, id), ModelCodecs.vaultLender);
+
+  CollectionReference<VaultCategory> vaultCategories(String cid) =>
+      _col(FirestorePaths.vaultCategories(cid), ModelCodecs.vaultCategory);
+  DocumentReference<VaultCategory> vaultCategory(String cid, String id) =>
+      _doc(FirestorePaths.vaultCategory(cid, id), ModelCodecs.vaultCategory);
 
   CollectionReference<ActivityEvent> activity(String cid) =>
       _col(FirestorePaths.activity(cid), ModelCodecs.activity);

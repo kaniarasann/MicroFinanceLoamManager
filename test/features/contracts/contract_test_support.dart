@@ -75,6 +75,7 @@ List<Override> contractOverrides(
   Role role = Role.owner,
   int nextLoanNo = 3,
   CivilDate? today,
+  Company? company,
 }) => <Override>[
   ...borrowerOverrides(
     db,
@@ -82,6 +83,7 @@ List<Override> contractOverrides(
     clock: today == null ? null : clockAt(today),
   ),
   activeCompanyProvider.overrideWith(
-    (Ref ref) => Stream<Company?>.value(companyDoc(nextLoanNo: nextLoanNo)),
+    (Ref ref) =>
+        Stream<Company?>.value(company ?? companyDoc(nextLoanNo: nextLoanNo)),
   ),
 ];

@@ -40,11 +40,22 @@ final class OnboardContractCommand implements LoanTermsInput {
     this.notes,
     this.purpose,
     this.name,
+    this.stampAccounts = false,
+    this.defaultBankAccountId,
     this.attachments = const <PreparedAttachment>[],
   });
 
   final String cid;
   final Borrower borrower;
+
+  /// Whether the Vault is set up, so the onboarding stamps an `accountId`
+  /// on the disbursement (Cash) and on every past payment (by mode, see
+  /// `defaultAccountFor`), computed once at plan time (Gate 1). False
+  /// writes no `accountId` key at all (E-2).
+  final bool stampAccounts;
+
+  /// The company's default bank at plan time (UPI / bank payments).
+  final String? defaultBankAccountId;
 
   /// Files picked on the Existing loan form (≤ 10), already in the outbox.
   /// Their `parentKind: contract` docs ride in batch 1 with the contract
@@ -266,6 +277,7 @@ final class OnboardingPlan {
             mode: p.mode!,
             reference: p.reference,
             openingBalance: p.openingBalance,
+            accountId: p.accountId,
           ),
       ],
     );
@@ -333,6 +345,7 @@ LedgerTransaction onboardingPaymentTx({
   required DateTime now,
   String? reference,
   bool openingBalance = false,
+  String? accountId,
 }) => LedgerTransaction(
   id: id,
   contractId: c.id,
@@ -343,6 +356,7 @@ LedgerTransaction onboardingPaymentTx({
   amount: amount,
   paidOn: paidOn,
   mode: mode,
+  accountId: accountId,
   reference: optionalText(reference),
   note: openingBalance ? openingBalanceNote : null,
   origin: TxOrigin.onboarding,
@@ -367,7 +381,17 @@ OnboardingPlan planOnboarding({
   required DateTime now,
   required Uuid uuid,
   String? previousRef,
+  bool stampAccounts = false,
+  String? defaultBankAccountId,
 }) {
+  // Gate 1: every account is computed here, once, so the resumed chunks
+  // (from the queue doc) carry exactly what batch 1 planned.
+  String? accountFor(TxType type, [PaymentMode? mode]) => defaultAccountFor(
+    vaultEnabled: stampAccounts,
+    defaultBankId: defaultBankAccountId,
+    type: type,
+    mode: mode,
+  );
   final base = planNewContract(
     cmd: terms,
     contractId: contractId,
@@ -379,6 +403,7 @@ OnboardingPlan planOnboarding({
     origin: ContractOrigin.onboarded,
     onboardedOn: today,
     previousRef: previousRef,
+    disbursementAccountId: accountFor(TxType.disbursement),
   );
   final c = base.contract;
   // Oldest first; equal dates keep their input order.
@@ -399,6 +424,7 @@ OnboardingPlan planOnboarding({
         mode: p.mode ?? (throw ArgumentError('Past payment without a mode')),
         reference: p.reference,
         openingBalance: p.openingBalance,
+        accountId: accountFor(TxType.payment, p.mode),
         actor: terms.actor,
         now: now,
       ),

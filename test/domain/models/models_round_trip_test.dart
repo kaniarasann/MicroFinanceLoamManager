@@ -123,6 +123,7 @@ void main() {
         'digestTime': '07:30',
         'perInstallmentEnabled': true,
         'overdueNudgeEnabled': true,
+        'lenderReminderEnabled': true,
       });
     });
 

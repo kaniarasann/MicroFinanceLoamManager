@@ -183,6 +183,32 @@ String otherPhonesLabel(List<BorrowerPhone>? phones) {
   ].join(', ');
 }
 
+/// `subjectId` of Vault-wide entries (set-up, start date): the settings
+/// doc id.
+const String vaultSubjectId = 'main';
+
+/// `subjectLabel` of Vault-wide entries.
+const String vaultSubjectLabel = 'Vault';
+
+/// `HDFC Current ··4521`, or the bare name without last 4 digits (≤ 80).
+String vaultAccountLabel(VaultAccount account) => clipText(
+  account.last4 == null ? account.name : '${account.name} ··${account.last4}',
+  maxActivityLabel,
+);
+
+/// Sentence-case label of a Vault entry type.
+String vaultEntryTypeLabel(VaultEntryType t) => switch (t) {
+  VaultEntryType.openingCapital => 'Opening capital',
+  VaultEntryType.capitalAdded => 'Capital added',
+  VaultEntryType.lenderReceived => 'Lender money received',
+  VaultEntryType.lenderPrincipalRepaid => 'Lender principal repaid',
+  VaultEntryType.lenderInterestPaid => 'Lender interest paid',
+  VaultEntryType.withdrawal => 'Owner withdrawal',
+  VaultEntryType.expense => 'Expense',
+  VaultEntryType.transfer => 'Transfer',
+  VaultEntryType.reversal => 'Reversal',
+};
+
 /// A rate in basis points as a percent without trailing zeros:
 /// 200 → `2%`, 150 → `1.5%`, 125 → `1.25%`, 5 → `0.05%`.
 String activityRatePercent(int bps) {
@@ -1123,6 +1149,418 @@ abstract final class ActivityBuilder {
     },
   );
 
+  // ------------------------------------------------------------- Vault
+  // 2026-12-17 run (Task 5). Owner only, primary category money. Subjects:
+  // `vault` (`main` for set-up / start date, else the account, entry or
+  // category id) and `lender` (lender entries and lender edits).
+
+  static ActivityEvent _onVault({
+    required String id,
+    required ActivityType type,
+    required ActivityActor actor,
+    required DateTime now,
+    required String subjectId,
+    required String subjectLabel,
+    ActivitySubjectKind subjectKind = ActivitySubjectKind.vault,
+    Money? amount,
+    String? reason,
+    List<ActivityChange>? changes,
+    Map<String, dynamic>? meta,
+  }) => _event(
+    id: id,
+    type: type,
+    actor: actor,
+    now: now,
+    subjectKind: subjectKind,
+    subjectId: subjectId,
+    subjectLabel: subjectLabel,
+    amount: amount,
+    reason: reason,
+    changes: changes,
+    meta: meta,
+  );
+
+  /// Set-up: the headline amount is the total opening capital;
+  /// `meta.startOn`, `meta.banks` (bank accounts created) and
+  /// `meta.defaultBankAccountId` (when a bank was added).
+  static ActivityEvent vaultSetUp({
+    required String id,
+    required CivilDate startOn,
+    required Money openingTotal,
+    required int bankCount,
+    required String? defaultBankAccountId,
+    required ActivityActor actor,
+    required DateTime now,
+  }) => _onVault(
+    id: id,
+    type: ActivityType.vaultSetUp,
+    actor: actor,
+    now: now,
+    subjectId: vaultSubjectId,
+    subjectLabel: vaultSubjectLabel,
+    amount: openingTotal,
+    meta: <String, dynamic>{
+      'startOn': startOn.toString(),
+      'banks': bankCount,
+      'defaultBankAccountId': ?defaultBankAccountId,
+    },
+  );
+
+  /// The Vault start moved from [before] to [after] (A-3).
+  static ActivityEvent vaultStartChanged({
+    required String id,
+    required CivilDate before,
+    required CivilDate after,
+    required ActivityActor actor,
+    required DateTime now,
+  }) => _onVault(
+    id: id,
+    type: ActivityType.vaultStartChanged,
+    actor: actor,
+    now: now,
+    subjectId: vaultSubjectId,
+    subjectLabel: vaultSubjectLabel,
+    changes: <ActivityChange>[
+      ActivityChange(
+        field: 'Start date',
+        before: formatCivilDate(before),
+        after: formatCivilDate(after),
+      ),
+    ],
+    meta: <String, dynamic>{
+      'startOnBefore': before.toString(),
+      'startOn': after.toString(),
+    },
+  );
+
+  /// A new account; [madeDefault] when it became the default bank in the
+  /// same batch (`meta.madeDefault`).
+  static ActivityEvent vaultAccountAdded({
+    required String id,
+    required VaultAccount account,
+    required ActivityActor actor,
+    required DateTime now,
+    bool madeDefault = false,
+  }) => _onVault(
+    id: id,
+    type: ActivityType.vaultAccountAdded,
+    actor: actor,
+    now: now,
+    subjectId: account.id,
+    subjectLabel: vaultAccountLabel(account),
+    meta: <String, dynamic>{
+      'kind': account.kind.name,
+      if (madeDefault) 'madeDefault': true,
+    },
+  );
+
+  /// Name / last-4 changes of an account; null when nothing changed.
+  static ActivityEvent? vaultAccountEdited({
+    required String id,
+    required VaultAccount before,
+    required VaultAccount after,
+    required ActivityActor actor,
+    required DateTime now,
+  }) {
+    final changes = <ActivityChange>[
+      ?activityChange('Name', before.name, after.name),
+      ?activityChange('Last 4 digits', before.last4, after.last4),
+    ];
+    if (changes.isEmpty) return null;
+    return _onVault(
+      id: id,
+      type: ActivityType.vaultAccountEdited,
+      actor: actor,
+      now: now,
+      subjectId: after.id,
+      subjectLabel: vaultAccountLabel(after),
+      changes: changes,
+      meta: <String, dynamic>{'kind': after.kind.name},
+    );
+  }
+
+  /// A bank archived. When it was the default bank, [newDefault] is the
+  /// bank the default moved to in the same batch (null: no bank left), and
+  /// the entry carries the "Default bank" change.
+  static ActivityEvent vaultAccountArchived({
+    required String id,
+    required VaultAccount account,
+    required bool wasDefault,
+    required ActivityActor actor,
+    required DateTime now,
+    VaultAccount? newDefault,
+  }) => _onVault(
+    id: id,
+    type: ActivityType.vaultAccountArchived,
+    actor: actor,
+    now: now,
+    subjectId: account.id,
+    subjectLabel: vaultAccountLabel(account),
+    changes: wasDefault
+        ? <ActivityChange>[
+            ActivityChange(
+              field: 'Default bank',
+              before: _clipChange(vaultAccountLabel(account)),
+              after: newDefault == null
+                  ? 'None'
+                  : _clipChange(vaultAccountLabel(newDefault)),
+            ),
+          ]
+        : null,
+    meta: <String, dynamic>{
+      if (wasDefault) 'wasDefault': true,
+      'newDefaultBankAccountId': ?newDefault?.id,
+    },
+  );
+
+  /// The default bank moved from [before] (null: none) to [after].
+  static ActivityEvent vaultDefaultBankChanged({
+    required String id,
+    required VaultAccount? before,
+    required VaultAccount after,
+    required ActivityActor actor,
+    required DateTime now,
+  }) => _onVault(
+    id: id,
+    type: ActivityType.vaultDefaultBankChanged,
+    actor: actor,
+    now: now,
+    subjectId: after.id,
+    subjectLabel: vaultAccountLabel(after),
+    changes: <ActivityChange>[
+      ActivityChange(
+        field: 'Default bank',
+        before: before == null
+            ? 'None'
+            : _clipChange(vaultAccountLabel(before)),
+        after: _clipChange(vaultAccountLabel(after)),
+      ),
+    ],
+    meta: <String, dynamic>{
+      'defaultBankAccountIdBefore': ?before?.id,
+      'defaultBankAccountId': after.id,
+    },
+  );
+
+  /// One regular Vault entry (not a transfer or reversal). A lender entry
+  /// is on the [lender] (`subjectKind: lender`), every other entry on the
+  /// entry itself, labelled with its account. `meta`: `entryType`,
+  /// `accountId`, and `lenderId` / `categoryId` when set.
+  static ActivityEvent vaultEntryRecorded({
+    required String id,
+    required VaultEntry entry,
+    required VaultAccount account,
+    required ActivityActor actor,
+    required DateTime now,
+    VaultLender? lender,
+    String? categoryName,
+  }) => _onVault(
+    id: id,
+    type: ActivityType.vaultEntryRecorded,
+    actor: actor,
+    now: now,
+    subjectKind: lender == null
+        ? ActivitySubjectKind.vault
+        : ActivitySubjectKind.lender,
+    subjectId: lender?.id ?? entry.id,
+    subjectLabel: lender?.name ?? vaultAccountLabel(account),
+    amount: entry.amount,
+    meta: <String, dynamic>{
+      'entryType': entry.type.name,
+      'entryId': entry.id,
+      'accountId': entry.accountId,
+      'on': entry.on.toString(),
+      'lenderId': ?entry.lenderId,
+      'categoryId': ?entry.categoryId,
+      if (categoryName != null)
+        'category': clipText(categoryName, maxActivityChangeValue),
+    },
+  );
+
+  /// "Correct opening capital" (A-3): [reversal] of [original] plus the
+  /// new [replacement] opening entry, one `vaultEntryRecorded` action.
+  /// The headline amount is the new opening; `meta.previousPaise` the old.
+  static ActivityEvent vaultOpeningCorrected({
+    required String id,
+    required VaultEntry original,
+    required VaultEntry reversal,
+    required VaultEntry replacement,
+    required VaultAccount account,
+    required ActivityActor actor,
+    required DateTime now,
+  }) => _onVault(
+    id: id,
+    type: ActivityType.vaultEntryRecorded,
+    actor: actor,
+    now: now,
+    subjectId: replacement.id,
+    subjectLabel: vaultAccountLabel(account),
+    amount: replacement.amount,
+    reason: reversal.reason,
+    changes: <ActivityChange>[
+      ActivityChange(
+        field: 'Opening capital',
+        before: formatInr(original.amount),
+        after: formatInr(replacement.amount),
+      ),
+    ],
+    meta: <String, dynamic>{
+      'entryType': VaultEntryType.openingCapital.name,
+      'entryId': replacement.id,
+      'accountId': replacement.accountId,
+      'reversesEntryId': original.id,
+      'previousPaise': original.amount.paise,
+      'corrected': true,
+    },
+  );
+
+  /// A transfer [from] → [to] (B-2).
+  static ActivityEvent vaultTransferRecorded({
+    required String id,
+    required VaultEntry entry,
+    required VaultAccount from,
+    required VaultAccount to,
+    required ActivityActor actor,
+    required DateTime now,
+  }) => _onVault(
+    id: id,
+    type: ActivityType.vaultTransferRecorded,
+    actor: actor,
+    now: now,
+    subjectId: entry.id,
+    subjectLabel: '${vaultAccountLabel(from)} → ${vaultAccountLabel(to)}',
+    amount: entry.amount,
+    meta: <String, dynamic>{
+      'entryType': VaultEntryType.transfer.name,
+      'entryId': entry.id,
+      'accountId': entry.accountId,
+      'toAccountId': ?entry.toAccountId,
+      'on': entry.on.toString(),
+    },
+  );
+
+  /// [reversal] cancels [original] (C-3), with its reason. On the lender
+  /// for a lender entry, else on the original entry.
+  static ActivityEvent vaultEntryReversed({
+    required String id,
+    required VaultEntry original,
+    required VaultEntry reversal,
+    required VaultAccount account,
+    required ActivityActor actor,
+    required DateTime now,
+    VaultAccount? toAccount,
+    VaultLender? lender,
+  }) => _onVault(
+    id: id,
+    type: ActivityType.vaultEntryReversed,
+    actor: actor,
+    now: now,
+    subjectKind: lender == null
+        ? ActivitySubjectKind.vault
+        : ActivitySubjectKind.lender,
+    subjectId: lender?.id ?? original.id,
+    subjectLabel:
+        lender?.name ??
+        (toAccount == null
+            ? vaultAccountLabel(account)
+            : '${vaultAccountLabel(account)} → ${vaultAccountLabel(toAccount)}'),
+    amount: reversal.amount,
+    reason: reversal.reason,
+    meta: <String, dynamic>{
+      'entryType': original.type.name,
+      'entryId': reversal.id,
+      'reversesEntryId': original.id,
+      'accountId': original.accountId,
+      'toAccountId': ?original.toAccountId,
+      'on': reversal.on.toString(),
+    },
+  );
+
+  /// A new capital lender: the headline amount is the opening principal
+  /// (omitted when ₹0).
+  static ActivityEvent lenderAdded({
+    required String id,
+    required VaultLender lender,
+    required ActivityActor actor,
+    required DateTime now,
+  }) => _onVault(
+    id: id,
+    type: ActivityType.lenderAdded,
+    actor: actor,
+    now: now,
+    subjectKind: ActivitySubjectKind.lender,
+    subjectId: lender.id,
+    subjectLabel: lender.name,
+    amount: lender.openingPrincipal.isZero ? null : lender.openingPrincipal,
+    meta: <String, dynamic>{
+      'interestType': lender.interestType.name,
+      'dueDay': lender.dueDay,
+      if (lender.rates.isNotEmpty) 'rateBps': lender.rates.last.rateBps,
+    },
+  );
+
+  /// Name / phone / rate changes of a lender; null when nothing changed.
+  /// A new rate step reads "1.5% → 2% from 1 Feb 2027".
+  static ActivityEvent? lenderEdited({
+    required String id,
+    required VaultLender before,
+    required VaultLender after,
+    required ActivityActor actor,
+    required DateTime now,
+  }) {
+    final oldRate = before.rates.isEmpty ? null : before.rates.last;
+    final newRate = after.rates.isEmpty ? null : after.rates.last;
+    final rateChanged = after.rates.length > before.rates.length;
+    final changes = <ActivityChange>[
+      ?activityChange('Name', before.name, after.name),
+      ?activityChange(
+        'Phone',
+        before.phoneE164 == null ? null : activityPhone(before.phoneE164!),
+        after.phoneE164 == null ? null : activityPhone(after.phoneE164!),
+      ),
+      if (rateChanged && newRate != null)
+        ActivityChange(
+          field: 'Rate per month',
+          before: oldRate == null ? null : activityRatePercent(oldRate.rateBps),
+          after:
+              '${activityRatePercent(newRate.rateBps)} from '
+              '${formatCivilDate(newRate.from)}',
+        ),
+    ];
+    if (changes.isEmpty) return null;
+    return _onVault(
+      id: id,
+      type: ActivityType.lenderEdited,
+      actor: actor,
+      now: now,
+      subjectKind: ActivitySubjectKind.lender,
+      subjectId: after.id,
+      subjectLabel: after.name,
+      changes: changes,
+      meta: <String, dynamic>{
+        if (rateChanged && newRate != null) ...<String, dynamic>{
+          'rateBps': newRate.rateBps,
+          'rateFrom': newRate.from.toString(),
+        },
+      },
+    );
+  }
+
+  /// A custom expense category (C-2).
+  static ActivityEvent vaultCategoryAdded({
+    required String id,
+    required VaultCategory category,
+    required ActivityActor actor,
+    required DateTime now,
+  }) => _onVault(
+    id: id,
+    type: ActivityType.vaultCategoryAdded,
+    actor: actor,
+    now: now,
+    subjectId: category.id,
+    subjectLabel: category.name,
+  );
+
   // ------------------------------------------------------ team & company
 
   static ActivityEvent companyCreated({
@@ -1352,7 +1790,35 @@ String activitySummary(ActivityEvent e) {
       'Promise recorded · $amount${_promiseBy(e)} on $label',
     ActivityType.promiseWithdrawn => 'Promise withdrawn on $label',
     ActivityType.combinedPaymentRecorded => _combinedSummary(e, amount),
+    ActivityType.vaultSetUp => 'Set up the Vault · $amount opening capital',
+    ActivityType.vaultStartChanged =>
+      'Moved the Vault start · '
+          '${e.changes?.first.before} → ${e.changes?.first.after}',
+    ActivityType.vaultAccountAdded => 'Added account $label',
+    ActivityType.vaultAccountEdited => 'Edited account $label',
+    ActivityType.vaultAccountArchived => 'Archived account $label',
+    ActivityType.vaultDefaultBankChanged => 'Made $label the default bank',
+    ActivityType.vaultEntryRecorded =>
+      e.meta?['corrected'] == true
+          ? 'Corrected opening capital of $label · '
+                '${e.changes?.first.before} → ${e.changes?.first.after}'
+          : '${_vaultEntryLabel(e)} · $amount · $label',
+    ActivityType.vaultTransferRecorded => 'Transferred $amount · $label',
+    ActivityType.vaultEntryReversed =>
+      'Reversed ${_vaultEntryLabel(e).toLowerCase()} · $amount · $label',
+    ActivityType.lenderAdded => 'Added lender $label',
+    ActivityType.lenderEdited => 'Edited lender $label',
+    ActivityType.vaultCategoryAdded => 'Added expense category $label',
   };
+}
+
+/// The entry type label from `meta.entryType` ("Vault entry" if unknown).
+String _vaultEntryLabel(ActivityEvent e) {
+  final name = e.meta?['entryType'];
+  for (final t in VaultEntryType.values) {
+    if (t.name == name) return vaultEntryTypeLabel(t);
+  }
+  return 'Vault entry';
 }
 
 /// "₹45,000 across 3 loans · Anita Sharma", plus " · 1 loan closed" when

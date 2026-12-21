@@ -163,10 +163,39 @@ service cloud.firestore {
             && nonNeg(d.nextLoanNo);
       }
 
+      // Vault (2026-12-17 run, Task 4): `vaultEnabled` (absent = false) goes
+      // false → true once, in the set-up batch (Vault settings + the Cash
+      // account exist once it applies), and never back. `defaultBankAccountId`
+      // (readable by collectors, who stamp it on UPI / bank payments) is null
+      // or names an existing, unarchived bank account once the batch applies.
+      function vaultCoPath(col, id) {
+        return /databases/$(database)/documents/companies/$(cid)/$(col)/$(id);
+      }
+      function vaultCompanyOk() {
+        let enabledBefore = resource.data.get('vaultEnabled', false);
+        let enabledAfter = request.resource.data.get('vaultEnabled', false);
+        let bank = request.resource.data.get('defaultBankAccountId', null);
+        return enabledAfter is bool
+            && (enabledBefore != true || enabledAfter == true)
+            && (enabledBefore == true || enabledAfter != true
+                || (existsAfter(vaultCoPath('vaultSettings', 'main'))
+                    && existsAfter(vaultCoPath('vaultAccounts', 'cash'))))
+            && (!affectedKeys().hasAny(['defaultBankAccountId'])
+                || bank == null
+                || (enabledAfter == true
+                    && bank is string
+                    && existsAfter(vaultCoPath('vaultAccounts', bank))
+                    && getAfter(vaultCoPath('vaultAccounts', bank)).data.kind == 'bank'
+                    && getAfter(vaultCoPath('vaultAccounts', bank)).data.get('archived', false) == false));
+      }
+
       allow read: if member(cid);
 
       // Register company: same batch as the creator's owner member doc.
+      // A new company has no Vault (set up later by its owner).
       allow create: if signedIn()
+        && request.resource.data.get('vaultEnabled', false) == false
+        && request.resource.data.get('defaultBankAccountId', null) == null
         && validCompany(request.resource.data)
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.ownerUids == [request.auth.uid]
@@ -189,7 +218,8 @@ service cloud.firestore {
           && validCompany(request.resource.data)
           && !affectedKeys().hasAny(['createdBy', 'createdAt', 'closedAt', 'closedBy'])
           && request.resource.data.nextLoanNo >= resource.data.nextLoanNo
-          && removedOwnerConsistent())
+          && removedOwnerConsistent()
+          && vaultCompanyOk())
         ||
         // An invitee accepting an *owner* invite adds only themselves to ownerUids
         // (never into a closed company).
@@ -239,7 +269,13 @@ service cloud.firestore {
                   'promiseRecorded', 'promiseWithdrawn',
                   // Multi-loan payment (Task 9): one entry for a payment split
                   // across several of a borrower's loans (any member).
-                  'combinedPaymentRecorded'];
+                  'combinedPaymentRecorded',
+                  // Vault (2026-12-17 run, Task 4): owner only, via the "every
+                  // other type" branch below.
+                  'vaultSetUp', 'vaultStartChanged', 'vaultAccountAdded',
+                  'vaultAccountEdited', 'vaultAccountArchived', 'vaultDefaultBankChanged',
+                  'vaultEntryRecorded', 'vaultTransferRecorded', 'vaultEntryReversed',
+                  'lenderAdded', 'lenderEdited', 'vaultCategoryAdded'];
         }
         function anyMemberTypes() {
           return ['paymentRecorded', 'installmentRescheduled',
@@ -266,7 +302,13 @@ service cloud.firestore {
             'interestRateChanged': 'money', 'interestWaived': 'money',
             'interestCapitalised': 'money', 'interestDeferred': 'money',
             'promiseRecorded': 'money', 'promiseWithdrawn': 'money',
-            'combinedPaymentRecorded': 'money'
+            'combinedPaymentRecorded': 'money',
+            'vaultSetUp': 'money', 'vaultStartChanged': 'money',
+            'vaultAccountAdded': 'money', 'vaultAccountEdited': 'money',
+            'vaultAccountArchived': 'money', 'vaultDefaultBankChanged': 'money',
+            'vaultEntryRecorded': 'money', 'vaultTransferRecorded': 'money',
+            'vaultEntryReversed': 'money', 'lenderAdded': 'money',
+            'lenderEdited': 'money', 'vaultCategoryAdded': 'money'
           }[t];
         }
         function validActivity(d) {
@@ -283,7 +325,8 @@ service cloud.firestore {
               && d.occurredAt is timestamp
               && d.actorName is string && d.actorName.size() <= 80
               && d.actorRole in roles()
-              && d.subjectKind in ['contract', 'borrower', 'installment', 'member', 'invite', 'company']
+              && d.subjectKind in ['contract', 'borrower', 'installment', 'member', 'invite', 'company',
+                                   'vault', 'lender']
               && d.subjectId is string
               && d.subjectLabel is string && d.subjectLabel.size() <= 80
               && (d.get('amountPaise', 0) is int && d.get('amountPaise', 0) >= 0)
@@ -974,6 +1017,264 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
+      // ---------------------------------------------------------- Vault
+      // 2026-12-17 run (Task 4): the owner-only capital ledger. Five flat
+      // collections; owners read and create, collectors and non-members can
+      // neither read (get or list) nor write anything. Nothing is deleted.
+      // Every create names, in `activityId`, an activity entry created in
+      // the same batch (absent before, present after) with a matching type,
+      // as for contractEvents / promises. Field names: the freezed models
+      // in lib/domain/models/vault_*.dart (no `id`; unset optionals omitted).
+      // Balances, lender dues and XIRR are derived on the device, never
+      // stored. Uniqueness of names (ignoring case) is checked in the client.
+      function vPath(col, id) {
+        return /databases/$(database)/documents/companies/$(cid)/$(col)/$(id);
+      }
+      function vText(v, lo, hi) {
+        return v is string && v.trim().size() >= lo && v.size() <= hi;
+      }
+      function vAbsent(d, k) { return d.get(k, null) == null; }
+      function vStampKeys() {
+        return ['activityId', 'recordedBy', 'recordedByName', 'recordedAt',
+                'clientRecordedAt', 'deviceId', 'schemaVersion'];
+      }
+      function vStamped(d) {
+        return d.activityId is string && d.activityId.size() > 0
+            && d.recordedBy == request.auth.uid
+            && d.recordedAt == request.time
+            && d.recordedByName is string && d.recordedByName.size() <= 80
+            && d.clientRecordedAt is timestamp
+            && d.deviceId is string && d.deviceId.size() > 0
+            && d.schemaVersion is int;
+      }
+      // The activity named by d.activityId is created in this batch with one
+      // of `types`.
+      function vActivityOk(d, types) {
+        let ap = vPath('activity', d.activityId);
+        return !exists(ap) && existsAfter(ap) && getAfter(ap).data.type in types;
+      }
+      // The Vault is set up once this batch applies (set-up creates it).
+      function vSetUp() { return existsAfter(vPath('vaultSettings', 'main')); }
+      function vStartOn() { return getAfter(vPath('vaultSettings', 'main')).data.startOn; }
+      function vEditStamped(d) {
+        return d.updatedBy == request.auth.uid && d.updatedAt == request.time;
+      }
+      function vPresetCategories() {
+        return ['fuel', 'salary', 'rent', 'phone', 'travel', 'bankCharges', 'stationery', 'other'];
+      }
+
+      // Settings: one doc, id `main`. Created in the set-up batch (which
+      // also turns the company's vaultEnabled on); later only the start date
+      // changes, re-stamped, with a new `vaultStartChanged` activity.
+      match /vaultSettings/{settingsId} {
+        function validSettings(d) {
+          return d.keys().hasOnly(['startOn'].concat(vStampKeys()))
+              && isCivilDate(d.startOn) && notFutureIst(d.startOn)
+              && vStamped(d);
+        }
+        allow read: if owner(cid);
+        allow create: if owner(cid)
+          && settingsId == 'main'
+          && validSettings(request.resource.data)
+          && getAfter(companyPath(cid)).data.get('vaultEnabled', false) == true
+          && vActivityOk(request.resource.data, ['vaultSetUp']);
+        allow update: if owner(cid)
+          && onlyChanged(['startOn'].concat(vStampKeys()))
+          && validSettings(request.resource.data)
+          && request.resource.data.activityId != resource.data.activityId
+          && vActivityOk(request.resource.data, ['vaultStartChanged']);
+        allow delete: if false;
+      }
+
+      // Accounts: Cash (fixed id `cash`, kind cash) and banks (uuid v4).
+      // Edits change only the name, last 4 digits and archived flag. Cash is
+      // never archived; the company's current default bank cannot be archived
+      // unless the same batch moves the default elsewhere.
+      match /vaultAccounts/{accountId} {
+        function validAccount(d) {
+          return d.kind in ['cash', 'bank']
+              && ((accountId == 'cash') == (d.kind == 'cash'))
+              && vText(d.name, 1, 40)
+              && d.nameLower is string && d.nameLower.size() <= 40
+              && (vAbsent(d, 'last4') || (d.last4 is string && d.last4.matches('^[0-9]{4}$')))
+              && (d.kind == 'bank' || vAbsent(d, 'last4'))
+              && d.get('archived', false) is bool
+              && (d.kind == 'bank' || d.get('archived', false) == false);
+        }
+        allow read: if owner(cid);
+        allow create: if owner(cid)
+          && request.resource.data.keys().hasOnly(
+               ['kind', 'name', 'nameLower', 'last4', 'archived'].concat(vStampKeys()))
+          && validAccount(request.resource.data)
+          && request.resource.data.get('archived', false) == false
+          && vStamped(request.resource.data)
+          && vSetUp()
+          && vActivityOk(request.resource.data, ['vaultSetUp', 'vaultAccountAdded']);
+        allow update: if owner(cid)
+          && onlyChanged(['name', 'nameLower', 'last4', 'archived', 'updatedAt', 'updatedBy'])
+          && validAccount(request.resource.data)
+          && vEditStamped(request.resource.data)
+          && (request.resource.data.get('archived', false) == false
+              || getAfter(companyPath(cid)).data.get('defaultBankAccountId', null) != accountId);
+        allow delete: if false;
+      }
+
+      // Entries: every money movement, create only (never updated or
+      // deleted). A correction is a `reversal` with the deterministic id
+      // `rev-<originalId>`: a second reversal of the same entry is an update
+      // of an existing doc and is denied, so "at most once" holds offline
+      // without a transaction. No other entry may use a `rev-` id.
+      match /vaultEntries/{entryId} {
+        function entryTypes() {
+          return ['openingCapital', 'capitalAdded', 'lenderReceived', 'lenderPrincipalRepaid',
+                  'lenderInterestPaid', 'withdrawal', 'expense', 'transfer', 'reversal'];
+        }
+        function lenderTypes() {
+          return ['lenderReceived', 'lenderPrincipalRepaid', 'lenderInterestPaid'];
+        }
+        function accountOk(id) { return id is string && existsAfter(vPath('vaultAccounts', id)); }
+
+        function validEntryShape(d) {
+          return d.keys().hasOnly(['type', 'amountPaise', 'on', 'accountId', 'toAccountId',
+                   'lenderId', 'categoryId', 'note', 'reversesEntryId', 'reason']
+                   .concat(vStampKeys()))
+              && d.type in entryTypes()
+              && isInt(d.amountPaise) && d.amountPaise > 0
+              && isCivilDate(d.on) && notFutureIst(d.on)
+              && vStamped(d)
+              && (vAbsent(d, 'note') || vText(d.note, 1, 200))
+              && accountOk(d.accountId)
+              // Opening capital sits at the Vault start; everything else on
+              // or after it.
+              && (d.type == 'openingCapital' ? d.on == vStartOn() : d.on >= vStartOn());
+        }
+
+        // Per-type links: transfer → toAccountId; lender types → lenderId;
+        // expense → categoryId (a preset id or a stored category; `other`
+        // needs a note); the rest carry none.
+        function validRegular(d) {
+          return !entryId.matches('^rev-.*')
+              && vAbsent(d, 'reversesEntryId') && vAbsent(d, 'reason')
+              && (d.type == 'transfer'
+                    ? (accountOk(d.get('toAccountId', null)) && d.toAccountId != d.accountId)
+                    : vAbsent(d, 'toAccountId'))
+              && (d.type in lenderTypes()
+                    ? (d.get('lenderId', null) is string
+                       && existsAfter(vPath('vaultLenders', d.lenderId)))
+                    : vAbsent(d, 'lenderId'))
+              && (d.type == 'expense'
+                    ? (d.get('categoryId', null) is string
+                       && (d.categoryId in vPresetCategories()
+                           || existsAfter(vPath('vaultCategories', d.categoryId)))
+                       && (d.categoryId != 'other' || !vAbsent(d, 'note')))
+                    : vAbsent(d, 'categoryId'))
+              && vActivityOk(d, d.type == 'transfer' ? ['vaultTransferRecorded']
+                                : (d.type == 'openingCapital'
+                                    ? ['vaultSetUp', 'vaultEntryRecorded']
+                                    : ['vaultEntryRecorded']));
+        }
+
+        // A reversal copies the original's amount and account(s), needs a
+        // reason, and targets an existing entry that is not itself a reversal.
+        // "Correct opening capital" reverses an opening entry and records the
+        // new one under one `vaultEntryRecorded` activity.
+        function validReversal(d) {
+          let op = vPath('vaultEntries', d.get('reversesEntryId', ''));
+          return d.get('reversesEntryId', null) is string
+              && d.reversesEntryId.size() > 0
+              && entryId == 'rev-' + d.reversesEntryId
+              && vText(d.get('reason', null), 1, 200)
+              && vAbsent(d, 'lenderId') && vAbsent(d, 'categoryId')
+              && exists(op)
+              && reversalMatches(d, get(op).data);
+        }
+        function reversalMatches(d, o) {
+          return o.type != 'reversal'
+              // Never dated before the entry it reverses (C-4: a closed
+              // year is never restated by a back-dated reversal).
+              && d.on >= o.on
+              && d.amountPaise == o.amountPaise
+              && d.accountId == o.accountId
+              && d.get('toAccountId', null) == o.get('toAccountId', null)
+              && vActivityOk(d, o.type == 'openingCapital'
+                                ? ['vaultEntryReversed', 'vaultEntryRecorded']
+                                : ['vaultEntryReversed']);
+        }
+
+        allow read: if owner(cid);
+        allow create: if owner(cid)
+          && validEntryShape(request.resource.data)
+          && (request.resource.data.type == 'reversal'
+                ? validReversal(request.resource.data)
+                : validRegular(request.resource.data));
+        allow update, delete: if false;
+      }
+
+      // Capital lenders. interestType, dueDay and the opening amounts are
+      // fixed at creation; edits change the name / phone and may append ONE
+      // rate step (the old list is a prefix of the new one, the new step is
+      // later than the last). Dues are derived on the device.
+      match /vaultLenders/{lenderId} {
+        function validRate(r) {
+          return r is map && r.keys().hasOnly(['from', 'rateBps']) && r.keys().hasAll(['from', 'rateBps'])
+              && isCivilDate(r.from) && intIn(r.rateBps, 1, 1000);
+        }
+        function validLenderDetails(d) {
+          return vText(d.name, 1, 60)
+              && d.nameLower is string && d.nameLower.size() <= 60
+              && (vAbsent(d, 'phoneE164')
+                  || (d.phoneE164 is string && d.phoneE164.matches('^[+]91[6-9][0-9]{9}$')));
+        }
+        allow read: if owner(cid);
+        allow create: if owner(cid)
+          && request.resource.data.keys().hasOnly(['name', 'nameLower', 'phoneE164',
+               'interestType', 'dueDay', 'rates', 'openingPrincipalPaise',
+               'openingOriginalPaise'].concat(vStampKeys()))
+          && validLenderDetails(request.resource.data)
+          && request.resource.data.interestType in ['monthlyOnOutstanding', 'flatOnOriginal']
+          && intIn(request.resource.data.dueDay, 1, 31)
+          && request.resource.data.rates is list
+          && request.resource.data.rates.size() == 1
+          && validRate(request.resource.data.rates[0])
+          && nonNeg(request.resource.data.get('openingPrincipalPaise', 0))
+          && nonNeg(request.resource.data.get('openingOriginalPaise', 0))
+          && (request.resource.data.interestType != 'flatOnOriginal'
+              || request.resource.data.get('openingOriginalPaise', 0)
+                   >= request.resource.data.get('openingPrincipalPaise', 0))
+          && vStamped(request.resource.data)
+          && vSetUp()
+          && vActivityOk(request.resource.data, ['lenderAdded']);
+        allow update: if owner(cid)
+          && onlyChanged(['name', 'nameLower', 'phoneE164', 'rates', 'updatedAt', 'updatedBy'])
+          && validLenderDetails(request.resource.data)
+          && vEditStamped(request.resource.data)
+          && (request.resource.data.rates == resource.data.rates
+              || (request.resource.data.rates is list
+                  && request.resource.data.rates.size() == resource.data.rates.size() + 1
+                  && request.resource.data.rates.size() <= 60
+                  && request.resource.data.rates[0:resource.data.rates.size()] == resource.data.rates
+                  && validRate(request.resource.data.rates[resource.data.rates.size()])
+                  && request.resource.data.rates[resource.data.rates.size()].from
+                       > resource.data.rates[resource.data.rates.size() - 1].from));
+        allow delete: if false;
+      }
+
+      // Custom expense categories: immutable. The presets are code
+      // constants (never stored), so their ids cannot be taken.
+      match /vaultCategories/{categoryId} {
+        allow read: if owner(cid);
+        allow create: if owner(cid)
+          && request.resource.data.keys().hasOnly(['name', 'nameLower'].concat(vStampKeys()))
+          && !(categoryId in vPresetCategories())
+          && vText(request.resource.data.name, 1, 30)
+          && request.resource.data.nameLower is string
+          && request.resource.data.nameLower.size() <= 30
+          && vStamped(request.resource.data)
+          && vSetUp()
+          && vActivityOk(request.resource.data, ['vaultCategoryAdded']);
+        allow update, delete: if false;
+      }
+
       // ------------------------------------------------- onboarding sync list
       // Sprint 7c attempt 4. One doc per onboarded contract (id = contract id)
       // listing the payments written after batch 1. Created only in batch 1,
@@ -1065,7 +1366,23 @@ service cloud.firestore {
               // Multi-loan payment (Task 9): the parts of one split payment
               // share a client uuid groupId. Optional (older txs have none).
               && (d.get('groupId', null) == null
-                  || (d.groupId is string && d.groupId.size() <= 64));
+                  || (d.groupId is string && d.groupId.size() <= 64))
+              && txAccountOk(d);
+        }
+
+        // Vault (2026-12-17 run, Task 4, Gate 1): optional `accountId`, only
+        // on disbursement and payment txs (never on a reversal, waiver,
+        // reschedule or rollover settlement), naming `cash` or an existing
+        // (possibly archived) Vault account. Owners and collectors alike;
+        // collectors are NOT held to the current default bank, so a payment
+        // stamped from a stale cached company doc never fails at sync. The
+        // lookup runs with rule privileges (collectors still cannot read it).
+        function txAccountOk(d) {
+          return d.get('accountId', null) == null
+              || (d.type in ['disbursement', 'payment']
+                  && d.accountId is string
+                  && (d.accountId == 'cash'
+                      || existsAfter(/databases/$(database)/documents/companies/$(cid)/vaultAccounts/$(d.accountId))));
         }
 
         allow read: if member(cid);

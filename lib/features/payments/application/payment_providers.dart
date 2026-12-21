@@ -14,6 +14,7 @@ import '../../attachments/application/attachment_providers.dart'
 import '../../company/application/company_providers.dart';
 import '../../contracts/application/contract_providers.dart';
 import '../../contracts/application/loan_label.dart';
+import '../../vault/application/account_stamp.dart';
 import '../data/payment_repository.dart';
 
 part 'payment_providers.g.dart';
@@ -140,10 +141,14 @@ class PaymentActions {
     required PaymentMode mode,
     String? reference,
     String? note,
+    String? accountId,
     List<PreparedAttachment> attachments = const <PreparedAttachment>[],
   }) async {
     final actor = await readLedgerActor(_ref);
     final cid = requireActiveCid(_ref);
+    // Gate 1: an owner's pick; a collector's (or an unpicked) payment gets
+    // the mode's default; nothing without a Vault (E-2).
+    final stamp = await readAccountStamp(_ref);
     return runWithAttachments<PaymentWriteResult>(
       _ref,
       cid: cid,
@@ -160,6 +165,11 @@ class PaymentActions {
               reference: reference,
               note: note,
               actor: actor,
+              accountId: stamp.stampFor(
+                TxType.payment,
+                paymentMode: mode,
+                picked: accountId,
+              ),
               attachments: attachments,
             ),
           ),
@@ -178,10 +188,13 @@ class PaymentActions {
     required PaymentMode mode,
     String? reference,
     String? note,
+    String? accountId,
     List<PreparedAttachment> attachments = const <PreparedAttachment>[],
   }) async {
     final actor = await readLedgerActor(_ref);
     final cid = requireActiveCid(_ref);
+    // One account for the whole payment, copied onto every part.
+    final stamp = await readAccountStamp(_ref);
     return runWithAttachments<CombinedPaymentResult>(
       _ref,
       cid: cid,
@@ -201,6 +214,11 @@ class PaymentActions {
               reference: reference,
               note: note,
               actor: actor,
+              accountId: stamp.stampFor(
+                TxType.payment,
+                paymentMode: mode,
+                picked: accountId,
+              ),
               attachments: attachments,
             ),
           ),
@@ -275,6 +293,8 @@ class PaymentActions {
     bool openingBalance = false,
   }) async {
     final actor = await readLedgerActor(_ref);
+    // Onboarding history is auto-stamped by mode (no picker).
+    final stamp = await readAccountStamp(_ref);
     return _ref
         .read(paymentRepositoryProvider)
         .addOnboardingPayment(
@@ -286,6 +306,7 @@ class PaymentActions {
             mode: mode,
             reference: reference,
             openingBalance: openingBalance,
+            accountId: stamp.defaultFor(TxType.payment, paymentMode: mode),
             actor: actor,
             role: _ref.read(currentRoleProvider),
           ),

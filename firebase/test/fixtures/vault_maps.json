@@ -1,0 +1,1857 @@
+{
+  "generatedBy": "test/core/firebase/vault_rules_fixture_test.dart",
+  "ownerUid": "uid-owner",
+  "collectorUid": "col",
+  "steps": [
+    {
+      "name": "set-up: settings, Cash + HDFC, opening capital",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultSettings/main",
+          "data": {
+            "startOn": "2026-04-01",
+            "activityId": "vf-0",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "update",
+          "path": "",
+          "data": {
+            "vaultEnabled": true,
+            "defaultBankAccountId": "vf-1"
+          }
+        },
+        {
+          "op": "set",
+          "path": "vaultAccounts/cash",
+          "data": {
+            "kind": "cash",
+            "name": "Cash",
+            "nameLower": "cash",
+            "archived": false,
+            "activityId": "vf-0",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "vaultAccounts/vf-1",
+          "data": {
+            "kind": "bank",
+            "name": "HDFC Current",
+            "nameLower": "hdfc current",
+            "last4": "4521",
+            "archived": false,
+            "activityId": "vf-0",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "vaultEntries/vf-2",
+          "data": {
+            "type": "openingCapital",
+            "amountPaise": 50000000,
+            "on": "2026-04-01",
+            "accountId": "cash",
+            "activityId": "vf-0",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "vaultEntries/vf-3",
+          "data": {
+            "type": "openingCapital",
+            "amountPaise": 200000000,
+            "on": "2026-04-01",
+            "accountId": "vf-1",
+            "activityId": "vf-0",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-0",
+          "data": {
+            "type": "vaultSetUp",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "main",
+            "subjectLabel": "Vault",
+            "amountPaise": 250000000,
+            "meta": {
+              "startOn": "2026-04-01",
+              "banks": 1,
+              "defaultBankAccountId": "vf-1"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "add bank account ICICI",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultAccounts/vf-5",
+          "data": {
+            "kind": "bank",
+            "name": "ICICI Savings",
+            "nameLower": "icici savings",
+            "archived": false,
+            "activityId": "vf-4",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-4",
+          "data": {
+            "type": "vaultAccountAdded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "vf-5",
+            "subjectLabel": "ICICI Savings",
+            "meta": {
+              "kind": "bank"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "add bank account Axis (with last 4)",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultAccounts/vf-7",
+          "data": {
+            "kind": "bank",
+            "name": "Axis Current",
+            "nameLower": "axis current",
+            "last4": "7788",
+            "archived": false,
+            "activityId": "vf-6",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-6",
+          "data": {
+            "type": "vaultAccountAdded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "vf-7",
+            "subjectLabel": "Axis Current ··7788",
+            "meta": {
+              "kind": "bank"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "edit account: rename Axis and clear its last 4",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "update",
+          "path": "vaultAccounts/vf-7",
+          "data": {
+            "name": "Axis Savings",
+            "nameLower": "axis savings",
+            "last4": {
+              "__delete": true
+            },
+            "updatedAt": {
+              "__server": true
+            },
+            "updatedBy": "uid-owner"
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-8",
+          "data": {
+            "type": "vaultAccountEdited",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "vf-7",
+            "subjectLabel": "Axis Savings",
+            "changes": [
+              {
+                "field": "Name",
+                "before": "Axis Current",
+                "after": "Axis Savings"
+              },
+              {
+                "field": "Last 4 digits",
+                "before": "7788"
+              }
+            ],
+            "meta": {
+              "kind": "bank"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "edit account: rename Cash",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "update",
+          "path": "vaultAccounts/cash",
+          "data": {
+            "name": "Cash box",
+            "nameLower": "cash box",
+            "updatedAt": {
+              "__server": true
+            },
+            "updatedBy": "uid-owner"
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-9",
+          "data": {
+            "type": "vaultAccountEdited",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "cash",
+            "subjectLabel": "Cash box",
+            "changes": [
+              {
+                "field": "Name",
+                "before": "Cash",
+                "after": "Cash box"
+              }
+            ],
+            "meta": {
+              "kind": "cash"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "set default bank Axis",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "update",
+          "path": "",
+          "data": {
+            "defaultBankAccountId": "vf-7"
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-10",
+          "data": {
+            "type": "vaultDefaultBankChanged",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "vf-7",
+            "subjectLabel": "Axis Savings",
+            "changes": [
+              {
+                "field": "Default bank",
+                "before": "HDFC Current ··4521",
+                "after": "Axis Savings"
+              }
+            ],
+            "meta": {
+              "defaultBankAccountIdBefore": "vf-1",
+              "defaultBankAccountId": "vf-7"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "archive the default bank Axis, default moves to ICICI",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "update",
+          "path": "vaultAccounts/vf-7",
+          "data": {
+            "archived": true,
+            "updatedAt": {
+              "__server": true
+            },
+            "updatedBy": "uid-owner"
+          }
+        },
+        {
+          "op": "update",
+          "path": "",
+          "data": {
+            "defaultBankAccountId": "vf-5"
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-11",
+          "data": {
+            "type": "vaultAccountArchived",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "vf-7",
+            "subjectLabel": "Axis Savings",
+            "changes": [
+              {
+                "field": "Default bank",
+                "before": "Axis Savings",
+                "after": "ICICI Savings"
+              }
+            ],
+            "meta": {
+              "wasDefault": true,
+              "newDefaultBankAccountId": "vf-5"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "add custom category Diesel",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultCategories/vf-13",
+          "data": {
+            "name": "Diesel",
+            "nameLower": "diesel",
+            "activityId": "vf-12",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-12",
+          "data": {
+            "type": "vaultCategoryAdded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "vf-13",
+            "subjectLabel": "Diesel",
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "add lender Ramesh Capital",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultLenders/len-0",
+          "data": {
+            "name": "Ramesh Capital",
+            "nameLower": "ramesh capital",
+            "phoneE164": "+919845012890",
+            "interestType": "monthlyOnOutstanding",
+            "dueDay": 1,
+            "rates": [
+              {
+                "from": "2026-04-01",
+                "rateBps": 150
+              }
+            ],
+            "openingPrincipalPaise": 0,
+            "openingOriginalPaise": 0,
+            "activityId": "act-lender-1",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797481800,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/act-lender-1",
+          "data": {
+            "type": "lenderAdded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797481800,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "lender",
+            "subjectId": "len-0",
+            "subjectLabel": "Ramesh Capital",
+            "meta": {
+              "interestType": "monthlyOnOutstanding",
+              "dueDay": 1,
+              "rateBps": 150
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "add lender Kumar Finance",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultLenders/len-1",
+          "data": {
+            "name": "Kumar Finance",
+            "nameLower": "kumar finance",
+            "interestType": "flatOnOriginal",
+            "dueDay": 1,
+            "rates": [
+              {
+                "from": "2026-04-01",
+                "rateBps": 150
+              }
+            ],
+            "openingPrincipalPaise": 30000000,
+            "openingOriginalPaise": 50000000,
+            "activityId": "act-lender-2",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797481800,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/act-lender-2",
+          "data": {
+            "type": "lenderAdded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797481800,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "lender",
+            "subjectId": "len-1",
+            "subjectLabel": "Kumar Finance",
+            "amountPaise": 30000000,
+            "meta": {
+              "interestType": "flatOnOriginal",
+              "dueDay": 1,
+              "rateBps": 150
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "edit lender: rename + append a rate",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "update",
+          "path": "vaultLenders/len-0",
+          "data": {
+            "name": "Ramesh Capital Co",
+            "nameLower": "ramesh capital co",
+            "rates": [
+              {
+                "from": "2026-04-01",
+                "rateBps": 150
+              },
+              {
+                "from": "2027-01-01",
+                "rateBps": 175
+              }
+            ],
+            "updatedAt": {
+              "__server": true
+            },
+            "updatedBy": "uid-owner"
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/act-lender-edit",
+          "data": {
+            "type": "lenderEdited",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797481800,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "lender",
+            "subjectId": "len-0",
+            "subjectLabel": "Ramesh Capital Co",
+            "changes": [
+              {
+                "field": "Name",
+                "before": "Ramesh Capital",
+                "after": "Ramesh Capital Co"
+              },
+              {
+                "field": "Rate per month",
+                "before": "1.5%",
+                "after": "1.75% from 1 Jan 2027"
+              }
+            ],
+            "meta": {
+              "rateBps": 175,
+              "rateFrom": "2027-01-01"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "entry capitalAdded",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultEntries/vf-15",
+          "data": {
+            "type": "capitalAdded",
+            "amountPaise": 10000000,
+            "on": "2026-06-16",
+            "accountId": "cash",
+            "activityId": "vf-14",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-14",
+          "data": {
+            "type": "vaultEntryRecorded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "vf-15",
+            "subjectLabel": "Cash box",
+            "amountPaise": 10000000,
+            "meta": {
+              "entryType": "capitalAdded",
+              "entryId": "vf-15",
+              "accountId": "cash",
+              "on": "2026-06-16"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "entry lenderReceived",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultEntries/vf-17",
+          "data": {
+            "type": "lenderReceived",
+            "amountPaise": 100000000,
+            "on": "2026-06-16",
+            "accountId": "vf-1",
+            "lenderId": "len-0",
+            "activityId": "vf-16",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-16",
+          "data": {
+            "type": "vaultEntryRecorded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "lender",
+            "subjectId": "len-0",
+            "subjectLabel": "Ramesh Capital",
+            "amountPaise": 100000000,
+            "meta": {
+              "entryType": "lenderReceived",
+              "entryId": "vf-17",
+              "accountId": "vf-1",
+              "on": "2026-06-16",
+              "lenderId": "len-0"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "entry lenderInterestPaid",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultEntries/vf-19",
+          "data": {
+            "type": "lenderInterestPaid",
+            "amountPaise": 1500000,
+            "on": "2026-06-16",
+            "accountId": "vf-1",
+            "lenderId": "len-0",
+            "activityId": "vf-18",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-18",
+          "data": {
+            "type": "vaultEntryRecorded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "lender",
+            "subjectId": "len-0",
+            "subjectLabel": "Ramesh Capital",
+            "amountPaise": 1500000,
+            "meta": {
+              "entryType": "lenderInterestPaid",
+              "entryId": "vf-19",
+              "accountId": "vf-1",
+              "on": "2026-06-16",
+              "lenderId": "len-0"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "entry lenderPrincipalRepaid",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultEntries/vf-21",
+          "data": {
+            "type": "lenderPrincipalRepaid",
+            "amountPaise": 1500000,
+            "on": "2026-06-16",
+            "accountId": "vf-1",
+            "lenderId": "len-0",
+            "activityId": "vf-20",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-20",
+          "data": {
+            "type": "vaultEntryRecorded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "lender",
+            "subjectId": "len-0",
+            "subjectLabel": "Ramesh Capital",
+            "amountPaise": 1500000,
+            "meta": {
+              "entryType": "lenderPrincipalRepaid",
+              "entryId": "vf-21",
+              "accountId": "vf-1",
+              "on": "2026-06-16",
+              "lenderId": "len-0"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "entry withdrawal with note",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultEntries/vf-23",
+          "data": {
+            "type": "withdrawal",
+            "amountPaise": 2000000,
+            "on": "2026-06-16",
+            "accountId": "cash",
+            "note": "Owner draw",
+            "activityId": "vf-22",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-22",
+          "data": {
+            "type": "vaultEntryRecorded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "vf-23",
+            "subjectLabel": "Cash box",
+            "amountPaise": 2000000,
+            "meta": {
+              "entryType": "withdrawal",
+              "entryId": "vf-23",
+              "accountId": "cash",
+              "on": "2026-06-16"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "entry expense preset fuel",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultEntries/vf-25",
+          "data": {
+            "type": "expense",
+            "amountPaise": 300000,
+            "on": "2026-06-16",
+            "accountId": "cash",
+            "categoryId": "fuel",
+            "activityId": "vf-24",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-24",
+          "data": {
+            "type": "vaultEntryRecorded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "vf-25",
+            "subjectLabel": "Cash box",
+            "amountPaise": 300000,
+            "meta": {
+              "entryType": "expense",
+              "entryId": "vf-25",
+              "accountId": "cash",
+              "on": "2026-06-16",
+              "categoryId": "fuel",
+              "category": "Fuel"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "entry expense other + note",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultEntries/vf-27",
+          "data": {
+            "type": "expense",
+            "amountPaise": 50000,
+            "on": "2026-06-16",
+            "accountId": "cash",
+            "categoryId": "other",
+            "note": "Courier",
+            "activityId": "vf-26",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-26",
+          "data": {
+            "type": "vaultEntryRecorded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "vf-27",
+            "subjectLabel": "Cash box",
+            "amountPaise": 50000,
+            "meta": {
+              "entryType": "expense",
+              "entryId": "vf-27",
+              "accountId": "cash",
+              "on": "2026-06-16",
+              "categoryId": "other",
+              "category": "Other"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "entry expense custom category",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultEntries/vf-29",
+          "data": {
+            "type": "expense",
+            "amountPaise": 120000,
+            "on": "2026-06-16",
+            "accountId": "cash",
+            "categoryId": "vf-13",
+            "activityId": "vf-28",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-28",
+          "data": {
+            "type": "vaultEntryRecorded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "vf-29",
+            "subjectLabel": "Cash box",
+            "amountPaise": 120000,
+            "meta": {
+              "entryType": "expense",
+              "entryId": "vf-29",
+              "accountId": "cash",
+              "on": "2026-06-16",
+              "categoryId": "vf-13",
+              "category": "Diesel"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "transfer Cash → HDFC",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultEntries/vf-31",
+          "data": {
+            "type": "transfer",
+            "amountPaise": 20000000,
+            "on": "2026-06-16",
+            "accountId": "cash",
+            "toAccountId": "vf-1",
+            "activityId": "vf-30",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-30",
+          "data": {
+            "type": "vaultTransferRecorded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "vf-31",
+            "subjectLabel": "Cash box → HDFC Current ··4521",
+            "amountPaise": 20000000,
+            "meta": {
+              "entryType": "transfer",
+              "entryId": "vf-31",
+              "accountId": "cash",
+              "toAccountId": "vf-1",
+              "on": "2026-06-16"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "reverse the fuel expense",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultEntries/rev-vf-25",
+          "data": {
+            "type": "reversal",
+            "amountPaise": 300000,
+            "on": "2026-06-20",
+            "accountId": "cash",
+            "reversesEntryId": "vf-25",
+            "reason": "Entered twice",
+            "activityId": "vf-32",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-32",
+          "data": {
+            "type": "vaultEntryReversed",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "vf-25",
+            "subjectLabel": "Cash box",
+            "amountPaise": 300000,
+            "reason": "Entered twice",
+            "meta": {
+              "entryType": "expense",
+              "entryId": "rev-vf-25",
+              "reversesEntryId": "vf-25",
+              "accountId": "cash",
+              "on": "2026-06-20"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "reverse the transfer (both legs)",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultEntries/rev-vf-31",
+          "data": {
+            "type": "reversal",
+            "amountPaise": 20000000,
+            "on": "2026-06-20",
+            "accountId": "cash",
+            "toAccountId": "vf-1",
+            "reversesEntryId": "vf-31",
+            "reason": "Entered twice",
+            "activityId": "vf-33",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-33",
+          "data": {
+            "type": "vaultEntryReversed",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "vf-31",
+            "subjectLabel": "Cash box → HDFC Current ··4521",
+            "amountPaise": 20000000,
+            "reason": "Entered twice",
+            "meta": {
+              "entryType": "transfer",
+              "entryId": "rev-vf-31",
+              "reversesEntryId": "vf-31",
+              "accountId": "cash",
+              "toAccountId": "vf-1",
+              "on": "2026-06-20"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "change the Vault start date",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultSettings/main",
+          "data": {
+            "startOn": "2026-04-02",
+            "activityId": "vf-34",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-34",
+          "data": {
+            "type": "vaultStartChanged",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "main",
+            "subjectLabel": "Vault",
+            "changes": [
+              {
+                "field": "Start date",
+                "before": "1 Apr 2026",
+                "after": "2 Apr 2026"
+              }
+            ],
+            "meta": {
+              "startOnBefore": "2026-04-01",
+              "startOn": "2026-04-02"
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "correct opening capital (reverse + new, one activity)",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "vaultEntries/rev-vf-2",
+          "data": {
+            "type": "reversal",
+            "amountPaise": 50000000,
+            "on": "2026-04-02",
+            "accountId": "cash",
+            "reversesEntryId": "vf-2",
+            "reason": "Counted wrong",
+            "activityId": "vf-35",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "vaultEntries/vf-36",
+          "data": {
+            "type": "openingCapital",
+            "amountPaise": 45000000,
+            "on": "2026-04-02",
+            "accountId": "cash",
+            "activityId": "vf-35",
+            "recordedBy": "uid-owner",
+            "recordedByName": "Ravi",
+            "clientRecordedAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "deviceId": "dev-owner",
+            "schemaVersion": 1,
+            "recordedAt": {
+              "__server": true
+            }
+          }
+        },
+        {
+          "op": "set",
+          "path": "activity/vf-35",
+          "data": {
+            "type": "vaultEntryRecorded",
+            "categories": [
+              "money"
+            ],
+            "actorUid": "uid-owner",
+            "actorName": "Ravi",
+            "actorRole": "owner",
+            "occurredAt": {
+              "__ts": [
+                1797485400,
+                0
+              ]
+            },
+            "recordedAt": {
+              "__server": true
+            },
+            "deviceId": "dev-owner",
+            "subjectKind": "vault",
+            "subjectId": "vf-36",
+            "subjectLabel": "Cash box",
+            "amountPaise": 45000000,
+            "reason": "Counted wrong",
+            "changes": [
+              {
+                "field": "Opening capital",
+                "before": "₹5,00,000",
+                "after": "₹4,50,000"
+              }
+            ],
+            "meta": {
+              "entryType": "openingCapital",
+              "entryId": "vf-36",
+              "accountId": "cash",
+              "reversesEntryId": "vf-2",
+              "previousPaise": 50000000,
+              "corrected": true
+            },
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "owner disbursement stamped cash",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "transactions/tx-disb",
+          "data": {
+            "contractId": "c1",
+            "borrowerId": "b1",
+            "borrowerName": "Anita Sharma",
+            "loanNo": 1,
+            "contractActive": true,
+            "type": "disbursement",
+            "amountPaise": 100000,
+            "paidOn": "2026-12-17",
+            "mode": null,
+            "reference": null,
+            "note": null,
+            "reversesTxId": null,
+            "relatedContractId": null,
+            "rescheduleInfo": null,
+            "origin": "live",
+            "openingBalance": false,
+            "accountId": "cash",
+            "recordedBy": "uid-owner",
+            "recordedByName": "uid-owner",
+            "recordedAt": {
+              "__server": true
+            },
+            "clientRecordedAt": {
+              "__ts": [
+                1797481800,
+                0
+              ]
+            },
+            "deviceId": "dev-uid-owner",
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "owner payment stamped hdfc",
+      "uid": "uid-owner",
+      "batch": [
+        {
+          "op": "set",
+          "path": "transactions/tx-own",
+          "data": {
+            "contractId": "c1",
+            "borrowerId": "b1",
+            "borrowerName": "Anita Sharma",
+            "loanNo": 1,
+            "contractActive": true,
+            "type": "payment",
+            "amountPaise": 100000,
+            "paidOn": "2026-12-17",
+            "mode": "upi",
+            "reference": null,
+            "note": null,
+            "reversesTxId": null,
+            "relatedContractId": null,
+            "rescheduleInfo": null,
+            "origin": "live",
+            "openingBalance": false,
+            "accountId": "vf-1",
+            "recordedBy": "uid-owner",
+            "recordedByName": "uid-owner",
+            "recordedAt": {
+              "__server": true
+            },
+            "clientRecordedAt": {
+              "__ts": [
+                1797481800,
+                0
+              ]
+            },
+            "deviceId": "dev-uid-owner",
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "collector UPI payment stamped default bank",
+      "uid": "col",
+      "batch": [
+        {
+          "op": "set",
+          "path": "transactions/tx-col-upi",
+          "data": {
+            "contractId": "c1",
+            "borrowerId": "b1",
+            "borrowerName": "Anita Sharma",
+            "loanNo": 1,
+            "contractActive": true,
+            "type": "payment",
+            "amountPaise": 100000,
+            "paidOn": "2026-12-17",
+            "mode": "upi",
+            "reference": null,
+            "note": null,
+            "reversesTxId": null,
+            "relatedContractId": null,
+            "rescheduleInfo": null,
+            "origin": "live",
+            "openingBalance": false,
+            "accountId": "vf-5",
+            "recordedBy": "col",
+            "recordedByName": "col",
+            "recordedAt": {
+              "__server": true
+            },
+            "clientRecordedAt": {
+              "__ts": [
+                1797481800,
+                0
+              ]
+            },
+            "deviceId": "dev-col",
+            "schemaVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "collector cash payment stamped cash",
+      "uid": "col",
+      "batch": [
+        {
+          "op": "set",
+          "path": "transactions/tx-col-cash",
+          "data": {
+            "contractId": "c1",
+            "borrowerId": "b1",
+            "borrowerName": "Anita Sharma",
+            "loanNo": 1,
+            "contractActive": true,
+            "type": "payment",
+            "amountPaise": 100000,
+            "paidOn": "2026-12-17",
+            "mode": "cash",
+            "reference": null,
+            "note": null,
+            "reversesTxId": null,
+            "relatedContractId": null,
+            "rescheduleInfo": null,
+            "origin": "live",
+            "openingBalance": false,
+            "accountId": "cash",
+            "recordedBy": "col",
+            "recordedByName": "col",
+            "recordedAt": {
+              "__server": true
+            },
+            "clientRecordedAt": {
+              "__ts": [
+                1797481800,
+                0
+              ]
+            },
+            "deviceId": "dev-col",
+            "schemaVersion": 1
+          }
+        }
+      ]
+    }
+  ]
+}

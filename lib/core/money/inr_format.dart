@@ -22,6 +22,19 @@ String groupIndianDigits(int value) {
   return '${groups.join(',')},$last3';
 }
 
+/// Groups the whole part of an unsigned decimal string the Indian way:
+/// "123456.7" → "1,23,456.7", "12" → "12". Returned as is when the whole
+/// part is not a plain int that fits (for example exponent form, ≥ 1e21).
+String groupIndianDecimal(String unsigned) {
+  final dot = unsigned.indexOf('.');
+  final wholeText = dot < 0 ? unsigned : unsigned.substring(0, dot);
+  final whole = int.tryParse(wholeText);
+  if (whole == null || whole < 0 || wholeText.startsWith('+')) {
+    return unsigned;
+  }
+  return '${groupIndianDigits(whole)}${dot < 0 ? '' : unsigned.substring(dot)}';
+}
+
 /// Amount without the `₹` sign or minus: "1,00,000" or "1,234.50".
 String formatInrPlain(Money money) {
   final abs = money.paise.abs();

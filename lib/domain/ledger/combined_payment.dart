@@ -154,7 +154,10 @@ List<ValidationError> validateCombinedSplit(
   final totalCap = Money.sum(loans.map((CombinedLoanDue l) => l.cap));
   if (!total.isPositive) {
     errors.add(
-      const ValidationError(LedgerFields.amount, 'Amount must be more than ₹0.'),
+      const ValidationError(
+        LedgerFields.amount,
+        'Amount must be more than ₹0.',
+      ),
     );
   } else if (total > totalCap) {
     errors.add(

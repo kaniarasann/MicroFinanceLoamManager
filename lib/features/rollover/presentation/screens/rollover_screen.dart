@@ -22,6 +22,7 @@ import '../../../contracts/application/loan_number.dart';
 import '../../../contracts/presentation/widgets/loan_amount_fields.dart';
 import '../../../contracts/presentation/widgets/loan_schedule_fields.dart';
 import '../../../contracts/presentation/widgets/loan_terms_controller.dart';
+import '../../../vault/presentation/widgets/account_picker_field.dart';
 import '../../application/rollover_providers.dart';
 import '../../data/rollover_repository.dart';
 import '../widgets/closing_contract_card.dart';
@@ -52,6 +53,9 @@ class _RolloverScreenState extends ConsumerState<RolloverScreen> {
   /// in the local cache before the server ack).
   final FormGate _gate = FormGate();
   String? _error;
+
+  /// The owner's Vault pick for the net cash payout (null = Cash).
+  String? _accountId;
 
   @override
   void dispose() {
@@ -123,7 +127,7 @@ class _RolloverScreenState extends ConsumerState<RolloverScreen> {
     try {
       final r = await ref
           .read(rolloverActionsProvider)
-          .rollover(view: view, draft: draft);
+          .rollover(view: view, draft: draft, accountId: _accountId);
       messenger?.showSnackBar(
         SnackBar(
           content: Text(
@@ -236,6 +240,16 @@ class _RolloverScreenState extends ConsumerState<RolloverScreen> {
                   oldLoanNo: c.loanNo,
                   error: netError,
                 ),
+                // Owners with a Vault, only when cash is handed over (E-1).
+                if (quote.netCash.isPositive)
+                  AccountPickerField(
+                    type: TxType.disbursement,
+                    picked: _accountId,
+                    enabled: !_gate.saving,
+                    onPicked: (String id) => setState(() => _accountId = id),
+                    outflow: quote.netCash,
+                    outflowOn: draft.disbursedOn,
+                  ),
                 _heading('New schedule'),
                 LoanScheduleFields(
                   terms: terms,

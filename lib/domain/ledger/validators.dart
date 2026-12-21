@@ -73,8 +73,7 @@ abstract final class LedgerFields {
 
   /// Field of an error on one loan's share of a combined payment:
   /// `combinedShare.<contractId>`.
-  static String combinedShare(String contractId) =>
-      'combinedShare.$contractId';
+  static String combinedShare(String contractId) => 'combinedShare.$contractId';
 
   /// The row index of a [pastPayment] field, or null for any other field.
   static int? pastPaymentIndex(String field) {

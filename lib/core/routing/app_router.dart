@@ -30,6 +30,12 @@ import '../../features/settings/presentation/screens/legal_screen.dart';
 import '../../features/splash/presentation/splash_screen.dart';
 import '../../features/splash/presentation/theme_gallery_screen.dart';
 import '../../features/timeline/presentation/screens/contract_timeline_screen.dart';
+import '../../features/vault/presentation/screens/lenders_screen.dart';
+import '../../features/vault/presentation/screens/vault_home_screen.dart';
+import '../../features/vault/presentation/widgets/lender_entry_sheet.dart'
+    show lenderInterestPage;
+import '../../features/vault/presentation/screens/vault_set_up_screen.dart';
+import '../../features/vault/presentation/screens/vault_settings_screen.dart';
 import '../../firebase_options.dart';
 import '../validation/onboarding_validators.dart';
 
@@ -70,6 +76,24 @@ abstract final class AppRoutes {
   /// Recent activity feed (owners only; header bell).
   static const String activity = '/activity';
 
+  /// The Vault (2026-12-17 run): owners only, see [vaultRedirect].
+  static const String vault = '/vault';
+
+  /// Set up the Vault (pushed from the Vault home before set-up).
+  static const String vaultSetup = '$vault/setup';
+
+  /// Vault settings (accounts, default bank, start date, opening capital,
+  /// categories), pushed from the Vault home's "Manage".
+  static const String vaultSettings = '$vault/settings';
+
+  /// Capital lenders (owners only): the list, a lender (compact windows;
+  /// expanded windows show it in the list-detail split) and its Record
+  /// interest form (the lender-interest notification opens it).
+  static const String vaultLenders = '$vault/lenders';
+  static String vaultLender(String id) =>
+      '$vaultLenders/${Uri.encodeComponent(id)}';
+  static String vaultLenderInterest(String id) => '${vaultLender(id)}/interest';
+
   /// In-app routes reachable once a company is ready.
   static const Set<String> companyShell = <String>{
     home,
@@ -79,6 +103,7 @@ abstract final class AppRoutes {
     overdue,
     reports,
     activity,
+    vault,
   };
 
   /// Privacy policy and terms: reachable in every auth stage (sign-in and
@@ -117,11 +142,13 @@ abstract final class AppRoutes {
   static bool inCompanyShell(String path) =>
       companyShell.contains(path) ||
       path.startsWith('$borrowers/') ||
-      path.startsWith('$contracts/');
+      path.startsWith('$contracts/') ||
+      path.startsWith('$vault/');
 
   /// Whether [location] is a place a notification may open: Due Today,
-  /// the overdue tracker or a contract's Record Payment. Anything else in a
-  /// payload is ignored.
+  /// the overdue tracker, a contract's Record Payment or a Vault lender's
+  /// Record interest (owner only; [vaultRedirect] still guards it). Anything
+  /// else in a payload is ignored.
   ///
   /// A target may carry the company it was planned for as `c={cid}` (see
   /// [withCompany]); any other extra query parameter is refused.
@@ -136,8 +163,13 @@ abstract final class AppRoutes {
     if (base == dueToday || base == overdue) return true;
     final b = Uri.parse(base);
     final s = b.pathSegments;
-    return !b.hasQuery &&
-        s.length == 3 &&
+    if (b.hasQuery) return false;
+    if (s.length == 4) {
+      return '/${s[0]}/${s[1]}' == vaultLenders &&
+          s[2].isNotEmpty &&
+          s[3] == 'interest';
+    }
+    return s.length == 3 &&
         '/${s[0]}' == contracts &&
         s[1].isNotEmpty &&
         s[1] != 'new' &&
@@ -270,6 +302,11 @@ String? companyArrivedRedirect(
 /// after the role has loaded.
 String? reportsRedirect(Role? role) =>
     role == Role.owner ? null : AppRoutes.home;
+
+/// `/vault/**` guard (A-1): anyone but an owner goes home. A role that is
+/// not known yet (null) is sent home too; the Vault is only opened from the
+/// dashboard or Settings, after the role has loaded.
+String? vaultRedirect(Role? role) => role == Role.owner ? null : AppRoutes.home;
 
 /// Auth-only view of [appRedirect] for a user whose company is ready (kept
 /// for the Sprint 3 redirect tests).
@@ -453,6 +490,55 @@ GoRouter appRouter(Ref ref) {
             : null,
         builder: (BuildContext context, GoRouterState state) =>
             const ActivityScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.vault,
+        // Owner only (the rules deny collectors every Vault read too).
+        redirect: (BuildContext context, GoRouterState state) =>
+            vaultRedirect(ref.read(currentRoleProvider)),
+        builder: (BuildContext context, GoRouterState state) =>
+            const VaultHomeScreen(),
+        routes: <RouteBase>[
+          GoRoute(
+            path: 'setup',
+            redirect: (BuildContext context, GoRouterState state) =>
+                vaultRedirect(ref.read(currentRoleProvider)),
+            builder: (BuildContext context, GoRouterState state) =>
+                const VaultSetUpScreen(),
+          ),
+          GoRoute(
+            path: 'settings',
+            redirect: (BuildContext context, GoRouterState state) =>
+                vaultRedirect(ref.read(currentRoleProvider)),
+            builder: (BuildContext context, GoRouterState state) =>
+                const VaultSettingsScreen(),
+          ),
+          GoRoute(
+            path: 'lenders',
+            redirect: (BuildContext context, GoRouterState state) =>
+                vaultRedirect(ref.read(currentRoleProvider)),
+            builder: (BuildContext context, GoRouterState state) =>
+                const LendersScreen(),
+            routes: <RouteBase>[
+              GoRoute(
+                path: ':id',
+                redirect: (BuildContext context, GoRouterState state) =>
+                    vaultRedirect(ref.read(currentRoleProvider)),
+                builder: (BuildContext context, GoRouterState state) =>
+                    LendersScreen(lenderId: state.pathParameters['id']),
+                routes: <RouteBase>[
+                  GoRoute(
+                    path: 'interest',
+                    redirect: (BuildContext context, GoRouterState state) =>
+                        vaultRedirect(ref.read(currentRoleProvider)),
+                    pageBuilder: (BuildContext context, GoRouterState state) =>
+                        lenderInterestPage(state),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
       ),
       GoRoute(
         path: AppRoutes.members,

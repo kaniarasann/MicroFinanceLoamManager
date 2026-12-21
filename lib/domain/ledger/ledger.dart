@@ -33,6 +33,15 @@ export 'tx_order.dart';
 export 'upfront.dart';
 export 'validators.dart';
 export 'notification_plan.dart';
+export 'financial_year.dart';
+export 'vault_accounts.dart';
+export 'vault_ledger.dart';
+export 'vault_validation.dart';
+export 'lender_interest.dart';
+export 'lender_validation.dart';
+export 'lender_notification_plan.dart';
+export 'xirr.dart';
+export 'vault_xirr.dart';
 
 /// Projects any loan: upfront loans through [projectContract] (events
 /// ignored), interest loans through [projectInterestLoan] +

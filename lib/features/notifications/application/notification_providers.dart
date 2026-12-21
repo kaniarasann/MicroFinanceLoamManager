@@ -15,6 +15,7 @@ import '../../auth/application/lock_controller.dart';
 import '../../auth/application/session_controller.dart';
 import '../../company/application/company_providers.dart';
 import '../../dashboard/application/portfolio_providers.dart';
+import '../../vault/application/vault_providers.dart';
 import '../data/local_notification_gateway.dart';
 
 part 'notification_providers.g.dart';
@@ -46,6 +47,9 @@ String notificationPayload(PlannedNotification n) {
     NotificationKind.overdue => AppRoutes.overdue,
     NotificationKind.installment => AppRoutes.recordPayment(n.contractId!),
     NotificationKind.promise => AppRoutes.recordPayment(n.contractId!),
+    NotificationKind.lenderInterest => AppRoutes.vaultLenderInterest(
+      n.lenderId!,
+    ),
   };
   final cid = n.companyId;
   return cid == null ? base : AppRoutes.withCompany(base, cid);
@@ -177,11 +181,14 @@ class NotificationPermission {
 ///   changes;
 /// - the active company (switch), the signed-in user, `user_settings`
 ///   notification prefs, the IST day;
+/// - the Vault lenders' figures (`lenderStatesProvider`: a lender added or
+///   edited, a lender entry or reversal) and the role (owner or not);
 /// - app start (the first build).
 ///
 /// Signed out, no company or an account deletion in progress → everything
-/// is cancelled. The plan itself is [planCollectionNotifications]; an
-/// unchanged plan is not re-sent to the OS. State is the last plan sent
+/// is cancelled. The plan is [planCollectionNotifications] merged with
+/// [planLenderNotifications] (owners with a Vault only) into one
+/// `replaceAll`; an unchanged plan is not re-sent to the OS. State is the last plan sent
 /// (null before the first run).
 @Riverpod(keepAlive: true)
 class CollectionNotificationScheduler
@@ -200,6 +207,9 @@ class CollectionNotificationScheduler
     ref
       ..listen<Object?>(portfolioProvider, poke)
       ..listen<Object?>(notificationPrefsProvider, poke)
+      // Vault lender reminders (owners with a Vault only).
+      ..listen<Object?>(lenderStatesProvider, poke)
+      ..listen<Object?>(vaultReadableProvider, poke)
       ..listen<AsyncValue<String?>>(activeCompanyIdProvider, (_, next) {
         _onCompanyChanged(next.value);
         _schedule();
@@ -320,19 +330,46 @@ class CollectionNotificationScheduler
       // midnight, before the day ticker re-projects).
       nowMinute = nowDate.isAfter(today) ? 24 * 60 : 0;
     }
-    return planCollectionNotifications(
-      prefs: ref.read(notificationPrefsProvider),
-      today: today,
-      nowMinuteOfDay: nowMinute,
-      rows: metrics.dueItemsBetween(
-        today,
-        today.addDays(notificationWindowDays - 1),
-      ),
-      overdue: metrics.overdueList,
-      promised: metrics.promisedLoans,
-      companyName: ref.read(activeCompanyNameProvider) ?? 'Nordic Ledger',
-      companyId: cid,
+    final prefs = ref.read(notificationPrefsProvider);
+    final companyName = ref.read(activeCompanyNameProvider) ?? 'Nordic Ledger';
+    // One plan for the gateway: it replaces everything, so the loan and
+    // lender plans are never scheduled separately.
+    // Capped as a whole so the merged plan stays under Android's alarm
+    // limit; the soonest notifications are always kept.
+    return List<PlannedNotification>.unmodifiable(
+      capNotificationPlan(<PlannedNotification>[
+        ...planCollectionNotifications(
+          prefs: prefs,
+          today: today,
+          nowMinuteOfDay: nowMinute,
+          rows: metrics.dueItemsBetween(
+            today,
+            today.addDays(notificationWindowDays - 1),
+          ),
+          overdue: metrics.overdueList,
+          promised: metrics.promisedLoans,
+          companyName: companyName,
+          companyId: cid,
+        ),
+        ...planLenderNotifications(
+          prefs: prefs,
+          today: today,
+          nowMinuteOfDay: nowMinute,
+          lenders: _lenders(),
+          companyName: companyName,
+          companyId: cid,
+        ),
+      ]),
     );
+  }
+
+  /// The Vault lenders' figures: none for anyone but an owner, before the
+  /// Vault is set up, while they load or on an error (the collection plan
+  /// never waits for them). A replay for another day than the portfolio's
+  /// (around midnight) is skipped by the plan; the next re-plan catches up.
+  List<LenderState> _lenders() {
+    if (!ref.read(vaultReadableProvider)) return const <LenderState>[];
+    return ref.read(lenderStatesProvider).value ?? const <LenderState>[];
   }
 
   /// Cancels every notification (sign-out, account deletion).

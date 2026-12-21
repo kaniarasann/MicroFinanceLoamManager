@@ -198,7 +198,8 @@ class SettingsActions {
     final turnedOn =
         (prefs.digestEnabled && !before.digestEnabled) ||
         (prefs.perInstallmentEnabled && !before.perInstallmentEnabled) ||
-        (prefs.overdueNudgeEnabled && !before.overdueNudgeEnabled);
+        (prefs.overdueNudgeEnabled && !before.overdueNudgeEnabled) ||
+        (prefs.lenderReminderEnabled && !before.lenderReminderEnabled);
     if (turnedOn) {
       final allowed = await _ref
           .read(localNotificationGatewayProvider)

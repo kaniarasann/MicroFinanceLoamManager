@@ -116,6 +116,18 @@ const _$ActivityTypeEnumMap = {
   ActivityType.promiseRecorded: 'promiseRecorded',
   ActivityType.promiseWithdrawn: 'promiseWithdrawn',
   ActivityType.combinedPaymentRecorded: 'combinedPaymentRecorded',
+  ActivityType.vaultSetUp: 'vaultSetUp',
+  ActivityType.vaultStartChanged: 'vaultStartChanged',
+  ActivityType.vaultAccountAdded: 'vaultAccountAdded',
+  ActivityType.vaultAccountEdited: 'vaultAccountEdited',
+  ActivityType.vaultAccountArchived: 'vaultAccountArchived',
+  ActivityType.vaultDefaultBankChanged: 'vaultDefaultBankChanged',
+  ActivityType.vaultEntryRecorded: 'vaultEntryRecorded',
+  ActivityType.vaultTransferRecorded: 'vaultTransferRecorded',
+  ActivityType.vaultEntryReversed: 'vaultEntryReversed',
+  ActivityType.lenderAdded: 'lenderAdded',
+  ActivityType.lenderEdited: 'lenderEdited',
+  ActivityType.vaultCategoryAdded: 'vaultCategoryAdded',
 };
 
 const _$ActivityCategoryEnumMap = {
@@ -134,6 +146,8 @@ const _$ActivitySubjectKindEnumMap = {
   ActivitySubjectKind.member: 'member',
   ActivitySubjectKind.invite: 'invite',
   ActivitySubjectKind.company: 'company',
+  ActivitySubjectKind.vault: 'vault',
+  ActivitySubjectKind.lender: 'lender',
 };
 
 const _$PaymentModeEnumMap = {

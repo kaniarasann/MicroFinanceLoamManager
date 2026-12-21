@@ -16,6 +16,7 @@ import '../../attachments/application/attachment_providers.dart'
 import '../../auth/application/device_id_provider.dart';
 import '../../auth/application/session_controller.dart';
 import '../../company/application/company_providers.dart';
+import '../../vault/application/account_stamp.dart';
 import '../data/contract_event_repository.dart';
 import '../data/contract_repository.dart';
 import 'contract_draft.dart';
@@ -300,11 +301,14 @@ class ContractActions {
     String? notes,
     String? purpose,
     String? name,
+    String? accountId,
     List<PreparedAttachment> attachments = const <PreparedAttachment>[],
   }) async {
     final actor = await _actor();
     final cid = _cid;
     final loanBase = await resolveCachedNextLoanNo(_ref, cid);
+    // Gate 1: the owner's pick, else Cash; nothing without a Vault (E-2).
+    final stamp = await readAccountStamp(_ref);
     // [attachments] are copied to the outbox first; their docs ride in the
     // contract's batch (a copy failure writes nothing).
     return runWithAttachments<LedgerWriteResult>(
@@ -335,6 +339,7 @@ class ContractActions {
               purpose: purpose,
               name: name,
               tenure: draft.tenure,
+              accountId: stamp.stampFor(TxType.disbursement, picked: accountId),
               attachments: attachments,
             ),
           ),
@@ -368,6 +373,8 @@ class ContractActions {
     final actor = await _actor();
     final cid = _cid;
     final loanBase = await resolveCachedNextLoanNo(_ref, cid);
+    // Gate 1: auto-stamped (no picker), computed once at plan time.
+    final stamp = await readAccountStamp(_ref);
     final r = await runWithAttachments<LedgerWriteResult>(
       _ref,
       cid: cid,
@@ -399,6 +406,8 @@ class ContractActions {
               notes: notes,
               purpose: purpose,
               name: name,
+              stampAccounts: stamp.stamps,
+              defaultBankAccountId: stamp.defaultBankId,
               attachments: attachments,
             ),
           ),
@@ -433,11 +442,13 @@ class ContractActions {
     String? notes,
     String? purpose,
     String? name,
+    String? accountId,
     List<PreparedAttachment> attachments = const <PreparedAttachment>[],
   }) async {
     final actor = await _actor();
     final cid = _cid;
     final loanBase = await resolveCachedNextLoanNo(_ref, cid);
+    final stamp = await readAccountStamp(_ref);
     return runWithAttachments<LedgerWriteResult>(
       _ref,
       cid: cid,
@@ -467,6 +478,7 @@ class ContractActions {
               notes: notes,
               purpose: purpose,
               name: name,
+              accountId: stamp.stampFor(TxType.disbursement, picked: accountId),
               attachments: attachments,
             ),
           ),

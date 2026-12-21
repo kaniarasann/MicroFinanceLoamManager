@@ -13,6 +13,11 @@ abstract class NotificationPrefs with _$NotificationPrefs {
     @Default('08:00') String digestTime,
     @Default(false) bool perInstallmentEnabled,
     @Default(true) bool overdueNudgeEnabled,
+
+    /// Vault lender interest reminders (D-5), at the digest time on each
+    /// lender's due date. Shown to owners with a Vault only; collectors'
+    /// devices never plan them.
+    @Default(true) bool lenderReminderEnabled,
   }) = _NotificationPrefs;
 
   factory NotificationPrefs.fromJson(Map<String, dynamic> json) =>

@@ -24,6 +24,7 @@ import '../widgets/overdue_alert_card.dart';
 import '../widgets/promises_card.dart';
 import '../widgets/receivable_breakdown_card.dart';
 import '../widgets/today_due_card.dart';
+import '../../../vault/presentation/widgets/vault_card.dart';
 
 /// The Dashboard destination: KPIs (2×2 on phones, 4-up on tablets), the
 /// overdue alert, the Promises card, the collections chart and receivable
@@ -158,6 +159,10 @@ class _DashboardBodyState extends ConsumerState<_DashboardBody> {
             principalThisMonth: m.principalRecoveredThisMonth,
           )
         : null;
+    // Owners only (A-1, I-1): cash in hand, Cash vs bank and both XIRRs.
+    final vault = isOwner
+        ? const VaultCard(key: ValueKey<String>('dashboard_vault'))
+        : null;
     final chart = CollectionsChart(allowYear: !size.isCompact);
     final breakdown = ReceivableBreakdownCard(
       receivable: m.sanctionedReceivable,
@@ -213,6 +218,7 @@ class _DashboardBodyState extends ConsumerState<_DashboardBody> {
                   if (alert != null) ...<Widget>[gap, alert],
                   if (promises != null) ...<Widget>[gap, promises],
                   if (excess != null) ...<Widget>[gap, excess],
+                  if (vault != null) ...<Widget>[gap, vault],
                 ],
               ),
             ),
@@ -227,6 +233,7 @@ class _DashboardBodyState extends ConsumerState<_DashboardBody> {
         if (alert != null) ...<Widget>[gap, alert],
         if (promises != null) ...<Widget>[gap, promises],
         if (excess != null) ...<Widget>[gap, excess],
+        if (vault != null) ...<Widget>[gap, vault],
         gap,
         chart,
         gap,

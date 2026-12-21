@@ -46,6 +46,13 @@ abstract class LedgerTransaction with _$LedgerTransaction {
     /// across a borrower's loans). Absent (not null) on every other
     /// transaction, so older write shapes are unchanged.
     @JsonKey(includeIfNull: false) String? groupId,
+
+    /// Vault account the money moved in (`cash` or a `vaultAccounts` id).
+    /// Stamped at creation on disbursement and payment txs only, once the
+    /// Vault is set up; absent (not null) on every other transaction, so
+    /// older write shapes are unchanged. A tx without it falls back by
+    /// `resolveTxAccount` (`domain/ledger/vault_accounts.dart`).
+    @JsonKey(includeIfNull: false) String? accountId,
     required String recordedBy,
     required String recordedByName,
 

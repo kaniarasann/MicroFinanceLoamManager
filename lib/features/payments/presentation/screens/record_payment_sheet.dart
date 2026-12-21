@@ -33,6 +33,7 @@ import '../../application/payment_providers.dart';
 import '../../data/payment_repository.dart';
 import '../widgets/interest_due_header.dart';
 import '../widgets/interest_split_card.dart';
+import '../../../vault/presentation/widgets/account_picker_field.dart';
 import '../widgets/payment_mode_selector.dart';
 import '../widgets/receipt_share_panel.dart';
 
@@ -74,6 +75,9 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
   bool _waive = false;
   CivilDate? _date;
   PaymentMode _mode = PaymentMode.upi;
+
+  /// The owner's Vault account pick (null = untouched: the mode's default).
+  String? _accountId;
 
   /// One error source for the amount / reason and Confirm. While a save is
   /// in flight it freezes the [ContractView] the errors are checked against:
@@ -269,6 +273,7 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
             mode: _mode,
             reference: _reference.text,
             note: _note.text,
+            accountId: _accountId,
             attachments: _files,
           );
       final queued = r.outcome == WriteOutcome.queued;
@@ -712,6 +717,15 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
       selected: _mode,
       onChanged: (PaymentMode m) => setState(() => _mode = m),
     ),
+    // Owners with a Vault only (E-1); a waiver close is not stamped.
+    if (!waiving)
+      AccountPickerField(
+        type: TxType.payment,
+        paymentMode: _mode,
+        picked: _accountId,
+        enabled: !_gate.saving,
+        onPicked: (String id) => setState(() => _accountId = id),
+      ),
     const SizedBox(height: AppSpacing.md),
     TextField(
       key: const ValueKey<String>('pay_reference'),

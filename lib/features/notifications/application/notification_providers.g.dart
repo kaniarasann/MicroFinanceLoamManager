@@ -442,11 +442,14 @@ String _$notificationPermissionHash() =>
 ///   changes;
 /// - the active company (switch), the signed-in user, `user_settings`
 ///   notification prefs, the IST day;
+/// - the Vault lenders' figures (`lenderStatesProvider`: a lender added or
+///   edited, a lender entry or reversal) and the role (owner or not);
 /// - app start (the first build).
 ///
 /// Signed out, no company or an account deletion in progress → everything
-/// is cancelled. The plan itself is [planCollectionNotifications]; an
-/// unchanged plan is not re-sent to the OS. State is the last plan sent
+/// is cancelled. The plan is [planCollectionNotifications] merged with
+/// [planLenderNotifications] (owners with a Vault only) into one
+/// `replaceAll`; an unchanged plan is not re-sent to the OS. State is the last plan sent
 /// (null before the first run).
 
 @ProviderFor(CollectionNotificationScheduler)
@@ -464,11 +467,14 @@ final collectionNotificationSchedulerProvider =
 ///   changes;
 /// - the active company (switch), the signed-in user, `user_settings`
 ///   notification prefs, the IST day;
+/// - the Vault lenders' figures (`lenderStatesProvider`: a lender added or
+///   edited, a lender entry or reversal) and the role (owner or not);
 /// - app start (the first build).
 ///
 /// Signed out, no company or an account deletion in progress → everything
-/// is cancelled. The plan itself is [planCollectionNotifications]; an
-/// unchanged plan is not re-sent to the OS. State is the last plan sent
+/// is cancelled. The plan is [planCollectionNotifications] merged with
+/// [planLenderNotifications] (owners with a Vault only) into one
+/// `replaceAll`; an unchanged plan is not re-sent to the OS. State is the last plan sent
 /// (null before the first run).
 final class CollectionNotificationSchedulerProvider
     extends
@@ -487,11 +493,14 @@ final class CollectionNotificationSchedulerProvider
   ///   changes;
   /// - the active company (switch), the signed-in user, `user_settings`
   ///   notification prefs, the IST day;
+  /// - the Vault lenders' figures (`lenderStatesProvider`: a lender added or
+  ///   edited, a lender entry or reversal) and the role (owner or not);
   /// - app start (the first build).
   ///
   /// Signed out, no company or an account deletion in progress → everything
-  /// is cancelled. The plan itself is [planCollectionNotifications]; an
-  /// unchanged plan is not re-sent to the OS. State is the last plan sent
+  /// is cancelled. The plan is [planCollectionNotifications] merged with
+  /// [planLenderNotifications] (owners with a Vault only) into one
+  /// `replaceAll`; an unchanged plan is not re-sent to the OS. State is the last plan sent
   /// (null before the first run).
   CollectionNotificationSchedulerProvider._()
     : super(
@@ -521,7 +530,7 @@ final class CollectionNotificationSchedulerProvider
 }
 
 String _$collectionNotificationSchedulerHash() =>
-    r'ddd899bc51c606e5bbb489f2f85a1f5291775147';
+    r'a5cada3eadcf0fbbeb27dbfbb7fcb03b3c4d0550';
 
 /// Keeps the device's local notifications in line with the active
 /// company's schedule.
@@ -534,11 +543,14 @@ String _$collectionNotificationSchedulerHash() =>
 ///   changes;
 /// - the active company (switch), the signed-in user, `user_settings`
 ///   notification prefs, the IST day;
+/// - the Vault lenders' figures (`lenderStatesProvider`: a lender added or
+///   edited, a lender entry or reversal) and the role (owner or not);
 /// - app start (the first build).
 ///
 /// Signed out, no company or an account deletion in progress → everything
-/// is cancelled. The plan itself is [planCollectionNotifications]; an
-/// unchanged plan is not re-sent to the OS. State is the last plan sent
+/// is cancelled. The plan is [planCollectionNotifications] merged with
+/// [planLenderNotifications] (owners with a Vault only) into one
+/// `replaceAll`; an unchanged plan is not re-sent to the OS. State is the last plan sent
 /// (null before the first run).
 
 abstract class _$CollectionNotificationScheduler

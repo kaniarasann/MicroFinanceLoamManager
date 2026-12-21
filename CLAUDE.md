@@ -126,6 +126,14 @@ Breakpoints in `core/theme/app_breakpoints.dart`, consumed only via `AdaptiveSca
   - The 7-day window and the one-open-promise rule are enforced in the client / repository, not in the rules.
   - Any member may record a promise. Only its recorder or an owner may withdraw it.
 - **Reliability score** is computed on the device (`domain/ledger/reliability_score.dart`), per company, advisory only, and never stored.
+- **Vault** (the owner's capital ledger; `domain/ledger/vault_*.dart`, `features/vault/`):
+  - Five collections under `companies/{cid}/`: `vaultSettings` (one doc, id `main`), `vaultAccounts`, `vaultEntries`, `vaultLenders`, `vaultCategories`. Company fields `vaultEnabled` (goes false → true once, in the set-up batch, never back) and `defaultBankAccountId` (null or an unarchived bank).
+  - **Owner only**: owners read and create (and edit the allow-listed fields of settings, accounts and lenders); collectors and non-members can neither read nor write any `vault*` doc. Vault providers check `vaultReadableProvider` first and attach nothing for anyone else.
+  - Cash has the fixed id `cash` (`cashAccountId`, kind `cash`, never archived). Banks, entries, lenders and categories use uuid v4 ids. Preset expense categories are code constants, never stored.
+  - Nothing is deleted. Accounts are archived, never removed. `vaultEntries` are create-only; a correction is a `reversal` entry with the deterministic id `rev-<originalId>` (the original's amount and accounts, a reason, never dated before the original), so a second reversal is an update and is denied offline without a transaction. No other entry may use a `rev-` id.
+  - Every action is one `WriteBatch` (`VaultRepository`) with exactly one activity entry; every create carries `activityId` plus the usual stamps. Set-up is capped at `maxSetUpBanks` (10) to stay inside production's per-batch rules lookup budget.
+  - Loan disbursements and payments are stamped with `accountId` at save time (`AccountStamp`, `defaultAccountFor`): Cash for a disbursement or a cash payment, the default bank (else Cash) for UPI / bank. Owners may pick the account; collectors stamp the default silently. Never on reversals, waivers, reschedules or rollover settlements, and nothing is stamped without a Vault. A tx with no (or an unknown) `accountId` falls back via `resolveTxAccount` (disbursement / cash → Cash; UPI / bank → the current default bank, else Cash). A loan reversal takes its original's account.
+  - Balances, FY figures, lender dues, cash in hand, XIRR and the statement are **derived, never stored**: `vaultFlows` → `vaultYear` / `balancesAsOf`, `replayLender`, `vaultXirrFlows` + `vaultXirr`, `buildVaultStatement`. `vaultFlows` + `vaultYear` stay synchronous (< 150 ms for 5,000 txs). The XIRR and the statement export run in `compute` (< 3 s for 500 loans / 20,000 txs).
 
 ## Roles
 

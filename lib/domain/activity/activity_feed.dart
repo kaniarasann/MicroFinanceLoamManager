@@ -341,7 +341,8 @@ ActivityTone activityTone(ActivityType t) => switch (t) {
   ActivityType.memberRemoved ||
   ActivityType.inviteRevoked ||
   ActivityType.attachmentRemoved ||
-  ActivityType.interestWaived => ActivityTone.destructive,
+  ActivityType.interestWaived ||
+  ActivityType.vaultEntryReversed => ActivityTone.destructive,
   ActivityType.installmentRescheduled ||
   ActivityType.interestDeferred ||
   ActivityType.promiseRecorded => ActivityTone.schedule,
@@ -382,6 +383,18 @@ String activityTypeLabel(ActivityType t) => switch (t) {
   ActivityType.promiseRecorded => 'Promise recorded',
   ActivityType.promiseWithdrawn => 'Promise withdrawn',
   ActivityType.combinedPaymentRecorded => 'Combined payment',
+  ActivityType.vaultSetUp => 'Vault set up',
+  ActivityType.vaultStartChanged => 'Vault start changed',
+  ActivityType.vaultAccountAdded => 'Account added',
+  ActivityType.vaultAccountEdited => 'Account edited',
+  ActivityType.vaultAccountArchived => 'Account archived',
+  ActivityType.vaultDefaultBankChanged => 'Default bank changed',
+  ActivityType.vaultEntryRecorded => 'Vault entry',
+  ActivityType.vaultTransferRecorded => 'Transfer',
+  ActivityType.vaultEntryReversed => 'Vault entry reversed',
+  ActivityType.lenderAdded => 'Lender added',
+  ActivityType.lenderEdited => 'Lender edited',
+  ActivityType.vaultCategoryAdded => 'Category added',
 };
 
 /// "1 field updated" / "3 fields updated", or null without changes.

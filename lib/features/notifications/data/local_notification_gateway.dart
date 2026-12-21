@@ -81,6 +81,17 @@ abstract final class NotificationChannels {
     color: AppColors.primary,
   );
 
+  static const AndroidNotificationDetails lenderInterest =
+      AndroidNotificationDetails(
+        'vault_lender_interest',
+        'Lender interest reminders',
+        channelDescription:
+            "A reminder on each capital lender's interest due date",
+        category: AndroidNotificationCategory.reminder,
+        icon: smallIcon,
+        color: AppColors.primary,
+      );
+
   /// Monochrome white status-bar glyph (res/drawable/ic_stat_ledger.xml),
   /// tinted navy in the shade. Never the launcher icon.
   static const String smallIcon = 'ic_stat_ledger';
@@ -90,6 +101,7 @@ abstract final class NotificationChannels {
     NotificationKind.installment => installment,
     NotificationKind.overdue => overdue,
     NotificationKind.promise => promise,
+    NotificationKind.lenderInterest => lenderInterest,
   };
 }
 

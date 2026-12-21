@@ -55,7 +55,27 @@ enum ActivityType {
 
   /// One payment split across several of a borrower's loans (any member):
   /// one entry on the borrower; `meta.parts` lists each loan's share.
-  combinedPaymentRecorded;
+  combinedPaymentRecorded,
+
+  // Vault (2026-12-17 run): owner only, primary category money.
+  /// The Vault was set up (settings, Cash + banks, opening capital).
+  vaultSetUp,
+
+  /// The Vault start date moved (`changes`: Start date before → after).
+  vaultStartChanged,
+  vaultAccountAdded,
+  vaultAccountEdited,
+  vaultAccountArchived,
+  vaultDefaultBankChanged,
+
+  /// A Vault entry (`meta.entryType`, `meta.accountId`); also "Correct
+  /// opening capital" (a reversal + a new opening entry, one action).
+  vaultEntryRecorded,
+  vaultTransferRecorded,
+  vaultEntryReversed,
+  lenderAdded,
+  lenderEdited,
+  vaultCategoryAdded;
 
   /// The fixed primary category (the rules check `categories[0]`).
   ActivityCategory get primaryCategory => switch (this) {
@@ -77,7 +97,19 @@ enum ActivityType {
     interestDeferred ||
     promiseRecorded ||
     promiseWithdrawn ||
-    combinedPaymentRecorded => ActivityCategory.money,
+    combinedPaymentRecorded ||
+    vaultSetUp ||
+    vaultStartChanged ||
+    vaultAccountAdded ||
+    vaultAccountEdited ||
+    vaultAccountArchived ||
+    vaultDefaultBankChanged ||
+    vaultEntryRecorded ||
+    vaultTransferRecorded ||
+    vaultEntryReversed ||
+    lenderAdded ||
+    lenderEdited ||
+    vaultCategoryAdded => ActivityCategory.money,
     borrowerAdded ||
     borrowerEdited ||
     borrowerArchived ||
@@ -118,6 +150,12 @@ enum ActivitySubjectKind {
   member,
   invite,
   company,
+
+  /// The Vault (set-up, start date, accounts, entries, categories).
+  vault,
+
+  /// A capital lender (Vault).
+  lender,
 }
 
 /// One edited field, as pre-formatted display strings (≤ 120 chars).

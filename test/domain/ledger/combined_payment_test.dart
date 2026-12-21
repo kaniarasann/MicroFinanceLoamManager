@@ -79,9 +79,7 @@ void main() {
       final due = combinedLoanDueFor(
         contract: c,
         installments: scheduleFor(c),
-        transactions: <LedgerTransaction>[
-          tx('c1', rs(25000), d(2023, 10, 31)),
-        ],
+        transactions: <LedgerTransaction>[tx('c1', rs(25000), d(2023, 10, 31))],
         events: const <ContractEvent>[],
         paidOn: d(2023, 11, 14),
       );
@@ -154,10 +152,12 @@ void main() {
       final y = loan('y', 2, dueRs: 5000, oldest: d(2026, 12, 1));
       final n1 = loan('n1', 8, dueRs: 5000);
       final n2 = loan('n2', 3, dueRs: 5000);
-      expect(
-        suggestCombinedSplit(<CombinedLoanDue>[n1, x, n2, y], rs(12000)),
-        {'n1': Money.zero, 'x': rs(5000), 'n2': rs(2000), 'y': rs(5000)},
-      );
+      expect(suggestCombinedSplit(<CombinedLoanDue>[n1, x, n2, y], rs(12000)), {
+        'n1': Money.zero,
+        'x': rs(5000),
+        'n2': rs(2000),
+        'y': rs(5000),
+      });
     });
 
     test('extra: each loan its dueNow, the rest unassigned', () {

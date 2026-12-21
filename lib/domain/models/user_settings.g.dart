@@ -12,6 +12,7 @@ _NotificationPrefs _$NotificationPrefsFromJson(Map<String, dynamic> json) =>
       digestTime: json['digestTime'] as String? ?? '08:00',
       perInstallmentEnabled: json['perInstallmentEnabled'] as bool? ?? false,
       overdueNudgeEnabled: json['overdueNudgeEnabled'] as bool? ?? true,
+      lenderReminderEnabled: json['lenderReminderEnabled'] as bool? ?? true,
     );
 
 Map<String, dynamic> _$NotificationPrefsToJson(_NotificationPrefs instance) =>
@@ -20,6 +21,7 @@ Map<String, dynamic> _$NotificationPrefsToJson(_NotificationPrefs instance) =>
       'digestTime': instance.digestTime,
       'perInstallmentEnabled': instance.perInstallmentEnabled,
       'overdueNudgeEnabled': instance.overdueNudgeEnabled,
+      'lenderReminderEnabled': instance.lenderReminderEnabled,
     };
 
 _UserSettings _$UserSettingsFromJson(Map<String, dynamic> json) =>

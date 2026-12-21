@@ -24,6 +24,7 @@ import '../../application/contract_providers.dart';
 import '../../application/interest_loan_draft.dart';
 import '../../application/loan_number.dart';
 import '../../data/contract_repository.dart';
+import '../../../vault/presentation/widgets/account_picker_field.dart';
 import '../widgets/borrower_card.dart';
 import '../widgets/contract_kind_toggle.dart';
 import '../widgets/interest_schedule_fields.dart';
@@ -81,6 +82,9 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
   /// One error source for the borrower / terms and Save (see [_errors]).
   final FormGate _gate = FormGate();
   String? _error;
+
+  /// The owner's Vault pick for the payout (null = untouched: Cash).
+  String? _accountId;
 
   /// Agreement photos / PDFs picked before saving (written in the
   /// contract's batch; discarded if the form is abandoned).
@@ -150,6 +154,7 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
           notes: _notes.text,
           purpose: _purpose,
           name: _name.text,
+          accountId: _accountId,
           attachments: _files,
         );
   }
@@ -203,6 +208,7 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
                   notes: _notes.text,
                   purpose: _purpose,
                   name: _name.text,
+                  accountId: _accountId,
                   attachments: _files,
                 );
       // Saved with the contract: nothing left to discard.
@@ -306,6 +312,15 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
                     draft: interest,
                     showAllErrors: _gate.submitted,
                   ),
+                  // Owners with a Vault only (E-1); defaults to Cash.
+                  AccountPickerField(
+                    type: TxType.disbursement,
+                    picked: _accountId,
+                    enabled: !_gate.saving,
+                    onPicked: (String id) => setState(() => _accountId = id),
+                    outflow: interest.netDisbursed,
+                    outflowOn: interest.disbursedOn,
+                  ),
                   _step('Step 2', 'Repayment schedule'),
                   InterestScheduleFields(
                     terms: _terms,
@@ -324,6 +339,15 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
                     sanctioned: draft.sanctioned ?? Money.zero,
                     upfront: draft.upfront,
                     net: draft.netDisbursed,
+                  ),
+                  // Owners with a Vault only (E-1); defaults to Cash.
+                  AccountPickerField(
+                    type: TxType.disbursement,
+                    picked: _accountId,
+                    enabled: !_gate.saving,
+                    onPicked: (String id) => setState(() => _accountId = id),
+                    outflow: draft.netDisbursed,
+                    outflowOn: draft.disbursedOn,
                   ),
                   _step('Step 2', 'Recovery schedule'),
                   LoanScheduleFields(

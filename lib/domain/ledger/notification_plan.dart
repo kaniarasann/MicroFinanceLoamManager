@@ -14,6 +14,41 @@ const int notificationWindowDays = 14;
 /// daily digest still covers those rows).
 const int maxInstallmentReminders = 300;
 
+/// Upper bound on promise reminders in one plan, so their ids
+/// ([promiseIdBase] + n) never reach the lender range
+/// ([lenderInterestIdBase]). Reminders are numbered by promised date, then
+/// by contract id; past the cap the latest-due ones are dropped (the
+/// overdue nudge still counts their money from the day after).
+const int maxPromiseReminders = 900;
+
+/// Upper bound on every scheduled notification together (digests, nudges,
+/// installment, promise and lender reminders), kept under Android's limit
+/// of about 500 pending alarms per app with room to spare.
+const int maxScheduledNotifications = 450;
+
+/// The [max] soonest notifications of [plan] (by date, then time, then id),
+/// in their original order. Ids are kept, so they stay unique and stable.
+/// What is dropped is always the furthest away; it is planned again as the
+/// window moves.
+List<PlannedNotification> capNotificationPlan(
+  List<PlannedNotification> plan, {
+  int max = maxScheduledNotifications,
+}) {
+  if (plan.length <= max) return plan;
+  final bySoonest = <PlannedNotification>[...plan]
+    ..sort((PlannedNotification a, PlannedNotification b) {
+      final byDate = a.date.compareTo(b.date);
+      if (byDate != 0) return byDate;
+      final byTime = a.time.minuteOfDay.compareTo(b.time.minuteOfDay);
+      return byTime != 0 ? byTime : a.id.compareTo(b.id);
+    });
+  final keep = <int>{for (final n in bySoonest.take(max)) n.id};
+  return <PlannedNotification>[
+    for (final n in plan)
+      if (keep.contains(n.id)) n,
+  ];
+}
+
 /// The kinds of collection notification.
 enum NotificationKind {
   /// "5 collections due today · ₹42,500" → Dashboard, Due Today.
@@ -30,6 +65,11 @@ enum NotificationKind {
   /// → Record Payment for that loan (B-6). Follows the overdue-nudge
   /// setting.
   promise,
+
+  /// "Interest due to Ramesh Capital: ₹15,000 today" on a Vault lender's
+  /// interest due date → that lender's Record interest form (D-5). Owners
+  /// with a Vault only; see `planLenderNotifications`.
+  lenderInterest,
 }
 
 /// A wall-clock time of day in IST.
@@ -89,10 +129,13 @@ final class PlannedNotification {
     required this.body,
     this.contractId,
     this.companyId,
+    this.lenderId,
   });
 
   /// Stable within a plan: digests 100+day, nudges 200+day, reminders
-  /// 1000+n, promise reminders 2000+n. The scheduler cancels everything before re-scheduling.
+  /// 1000+n (n < [maxInstallmentReminders]), promise reminders 2000+n
+  /// (n < [maxPromiseReminders]), lender interest reminders 3000+n.
+  /// The scheduler cancels everything before re-scheduling.
   final int id;
   final NotificationKind kind;
   final CivilDate date;
@@ -108,6 +151,9 @@ final class PlannedNotification {
   /// notification never opens inside another company).
   final String? companyId;
 
+  /// [NotificationKind.lenderInterest]: the Vault lender to pay.
+  final String? lenderId;
+
   @override
   bool operator ==(Object other) =>
       other is PlannedNotification &&
@@ -118,11 +164,21 @@ final class PlannedNotification {
       other.title == title &&
       other.body == body &&
       other.contractId == contractId &&
-      other.companyId == companyId;
+      other.companyId == companyId &&
+      other.lenderId == lenderId;
 
   @override
-  int get hashCode =>
-      Object.hash(id, kind, date, time, title, body, contractId, companyId);
+  int get hashCode => Object.hash(
+    id,
+    kind,
+    date,
+    time,
+    title,
+    body,
+    contractId,
+    companyId,
+    lenderId,
+  );
 
   @override
   String toString() =>
@@ -134,6 +190,7 @@ const int digestIdBase = 100;
 const int overdueIdBase = 200;
 const int installmentIdBase = 1000;
 const int promiseIdBase = 2000;
+const int lenderInterestIdBase = 3000;
 
 /// Builds the local-notification plan for the active company.
 ///
@@ -173,7 +230,19 @@ List<PlannedNotification> planCollectionNotifications({
   String? companyId,
   int windowDays = notificationWindowDays,
   int maxReminders = maxInstallmentReminders,
+  int maxPromises = maxPromiseReminders,
 }) {
+  assert(
+    promiseIdBase + maxPromises <= lenderInterestIdBase,
+    'promise ids must stay below the lender range',
+  );
+  // Deterministic numbering: by promised date (the day loop), then by
+  // contract id, whatever order the caller passed.
+  final promisedSorted = <PromisedLoan>[...promised]
+    ..sort((PromisedLoan a, PromisedLoan b) {
+      final byDate = a.promisedOn.compareTo(b.promisedOn);
+      return byDate != 0 ? byDate : a.contractId.compareTo(b.contractId);
+    });
   final time = DigestTime.parse(prefs.digestTime);
   final last = today.addDays(windowDays - 1);
   final open = <DueRowItem>[
@@ -236,7 +305,8 @@ List<PlannedNotification> planCollectionNotifications({
     }
 
     if (prefs.overdueNudgeEnabled) {
-      for (final l in promised) {
+      for (final l in promisedSorted) {
+        if (promiseReminders >= maxPromises) break;
         if (l.promisedOn != date) continue;
         out.add(
           PlannedNotification(

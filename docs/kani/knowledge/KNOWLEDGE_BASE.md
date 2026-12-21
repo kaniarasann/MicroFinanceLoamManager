@@ -4,6 +4,42 @@
 
 <!-- NEW_ENTRY_MARKER -->
 
+## 2026-12-20 — Vault (financial-year capital ledger) and XIRR (`feature`)
+**Run ID:** 2026-12-17-vault-financial-year-capital-ledger-and-xirr
+**Knowledge doc:** `docs/kani/knowledge/features/2026-12-17-vault-financial-year-capital-ledger-and-xirr.md`
+**Living doc:** `docs/kani/runs/2026-12-17-vault-financial-year-capital-ledger-and-xirr.md`
+
+**Summary:** This run delivered an owner-only Vault for each financial year (April to March). It covers:
+- Cash and named banks, with transfers, entries and reversals;
+- capital lenders with interest reminders;
+- an Account stamp on new loan payouts and payments;
+- derived cash in hand that carries forward each year;
+- two XIRR views;
+- a CSV and PDF statement, and a dashboard card.
+
+All 7 sprints passed. The regression passed 49 of 49 rows after one low-severity fix (3,587 Flutter tests, 1,235 rules tests). 42 of 42 criteria are met. The rules are deployed, and the work is not committed.
+
+**Business Impact:**
+- Owners see how much money the business holds and in which account, what they owe capital lenders, and the year's real return. They can export a statement for their accountant.
+- Collectors see no Vault, but their UPI and bank payments are filed under the default bank in the background.
+- Loan and payment flows are never blocked, and nothing changes when no Vault exists.
+
+**Key Patterns/Decisions:**
+- **One cash ledger:** `vaultFlows` is the single source for the screen, the year summary, the XIRR and the statement. Everything is derived and nothing is stored.
+- **Gate before watch:** owner-only providers check `vaultReadableProvider` before attaching any listener.
+- **Reversals:** the `rev-<id>` reversal id gives "reverse at most once" offline. Opening capital and its reversals are always booked at the current start date.
+- **Gotchas:**
+  - The emulator does not enforce production's per-batch lookup budget, so prove big batches live (the 10-bank set-up was).
+  - A `pw.Table` row cannot span pages.
+  - On a paused Riverpod 3 provider, `ref.read(.future)` hangs.
+- **Alarm cap:** one shared cap of 450 across all reminder kinds keeps the plan under Android's ~500-alarm limit.
+- **Still open:**
+  - The 20,000-row PDF has not been timed on a mid-range phone.
+  - Several flows were tested only by tests, not on a device.
+  - Branch coverage could not be measured (line coverage is 100%).
+
+---
+
 ## 2026-12-17 — Extra phone numbers, multi-loan payment split, loan tenure (`feature`)
 **Run ID:** 2026-12-15-extra-phone-numbers-multi-loan-payment-split-loan-tenure
 **Knowledge doc:** `docs/kani/knowledge/features/2026-12-15-extra-phone-numbers-multi-loan-payment-split-loan-tenure.md`

@@ -10,6 +10,7 @@ import '../widgets/profile_card.dart';
 import '../widgets/reports_settings_group.dart';
 import '../widgets/security_settings_group.dart';
 import '../widgets/sync_status_card.dart';
+import '../widgets/vault_settings_group.dart';
 
 /// The Settings destination (Stitch "10. Settings"): profile, sync status,
 /// company, collection notifications, security, about and account.
@@ -37,6 +38,7 @@ class SettingsScreen extends StatelessWidget {
       SizedBox(height: AppSpacing.lg),
       CompanySettingsGroup(),
       ReportsSettingsGroup(),
+      VaultSettingsGroup(),
       NotificationSettingsGroup(),
     ];
     const right = <Widget>[

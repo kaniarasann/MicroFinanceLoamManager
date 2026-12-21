@@ -16,6 +16,8 @@ _Company _$CompanyFromJson(Map<String, dynamic> json) => _Company(
       .map((e) => e as String)
       .toList(),
   nextLoanNo: (json['nextLoanNo'] as num?)?.toInt() ?? 1,
+  vaultEnabled: json['vaultEnabled'] as bool? ?? false,
+  defaultBankAccountId: json['defaultBankAccountId'] as String?,
   createdBy: json['createdBy'] as String,
   createdAt: DateTime.parse(json['createdAt'] as String),
   schemaVersion: (json['schemaVersion'] as num?)?.toInt() ?? 1,

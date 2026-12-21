@@ -76,6 +76,7 @@ final class RecordPaymentCommand {
     required this.actor,
     this.reference,
     this.note,
+    this.accountId,
     this.attachments = const <PreparedAttachment>[],
   });
 
@@ -87,6 +88,10 @@ final class RecordPaymentCommand {
   final LedgerActor actor;
   final String? reference;
   final String? note;
+
+  /// The Vault account the money went into (Gate 1). Null (no Vault)
+  /// writes no `accountId` key (E-2).
+  final String? accountId;
 
   /// Files attached in the Record Payment sheet (≤ 10), already in the
   /// outbox. Their docs ride in the payment's atomic batch and the
@@ -109,7 +114,12 @@ final class AddOnboardingPaymentCommand {
     required this.role,
     this.reference,
     this.openingBalance = false,
+    this.accountId,
   });
+
+  /// The Vault account stamped on the payment (Gate 1: the mode's default,
+  /// computed by the caller). Null (no Vault) writes no `accountId` key.
+  final String? accountId;
 
   final String cid;
   final ContractSnapshot snapshot;
@@ -405,6 +415,7 @@ final class RecordCombinedPaymentCommand {
     required this.actor,
     this.reference,
     this.note,
+    this.accountId,
     this.attachments = const <PreparedAttachment>[],
   });
 
@@ -416,6 +427,10 @@ final class RecordCombinedPaymentCommand {
   final LedgerActor actor;
   final String? reference;
   final String? note;
+
+  /// The one Vault account of the whole payment (Gate 1), copied onto
+  /// every part tx. Null (no Vault) writes no `accountId` key (E-2).
+  final String? accountId;
 
   /// Files attached to the payment (≤ 10), already in the outbox. Their
   /// docs are parented on the largest share's payment.
@@ -719,6 +734,7 @@ class PaymentRepository {
       cmd.note,
       cmd.actor,
       now: now,
+      accountId: cmd.accountId,
     );
     final out = ChunkedBatch(_db, limit: batchLimit)
       ..primary(_setTx(cmd.cid, plan.payment))
@@ -822,6 +838,7 @@ class PaymentRepository {
     LedgerActor actor, {
     required DateTime now,
     String? groupId,
+    String? accountId,
   }) {
     final c = snap.contract;
     final interest = _checkPayment(snap, amount, paidOn);
@@ -851,6 +868,7 @@ class PaymentRepository {
       reference: optionalText(reference),
       note: optionalText(note),
       groupId: groupId,
+      accountId: accountId,
       recordedBy: actor.uid,
       recordedByName: actor.name,
       clientRecordedAt: now,
@@ -976,6 +994,7 @@ class PaymentRepository {
             cmd.actor,
             now: now,
             groupId: groupId,
+            accountId: cmd.accountId,
           ),
         );
       } on ValidationFailure catch (f) {
@@ -1138,6 +1157,7 @@ class PaymentRepository {
       amount: cmd.amount,
       paidOn: cmd.paidOn,
       mode: cmd.mode,
+      accountId: cmd.accountId,
       reference: optionalText(cmd.reference),
       note: cmd.openingBalance ? openingBalanceNote : null,
       origin: TxOrigin.onboarding,

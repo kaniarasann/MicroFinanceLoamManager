@@ -11,7 +11,8 @@ export '../auth/auth_fakes.dart';
 
 /// Signs Asha in (MPIN 2468) as [role] of "A Co" (`a`), optionally with a
 /// co-owner and a collector, pumps the real app at [width] and unlocks.
-/// [openSettings] then switches to the Settings tab.
+/// [openSettings] then switches to the Settings tab. [vaultEnabled] marks
+/// the company's Vault as set up (the company doc flag only).
 Future<AuthHarness> pumpSettingsApp(
   WidgetTester tester, {
   double width = 400,
@@ -24,6 +25,7 @@ Future<AuthHarness> pumpSettingsApp(
   bool openSettings = true,
   List<Override> extraOverrides = const <Override>[],
   bool withCompany = true,
+  bool vaultEnabled = false,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, height);
@@ -51,6 +53,11 @@ Future<AuthHarness> pumpSettingsApp(
       name: 'A Co',
       owners: owners,
     );
+    if (vaultEnabled) {
+      await h.db.doc('companies/a').update(<String, Object?>{
+        'vaultEnabled': true,
+      });
+    }
     await OnboardingFixtures.membership(
       h.db,
       uid: kAsha.uid,

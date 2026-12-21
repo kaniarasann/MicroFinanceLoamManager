@@ -363,9 +363,7 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
                   pickKey: ValueKey<String>('other_phone_pick_$i'),
                   controller: row.phone,
                   label: 'Other number ${i + 1}',
-                  onPickContact: busy
-                      ? null
-                      : () => unawaited(_pickOther(row)),
+                  onPickContact: busy ? null : () => unawaited(_pickOther(row)),
                 ),
               ),
               const SizedBox(width: AppSpacing.xs),
