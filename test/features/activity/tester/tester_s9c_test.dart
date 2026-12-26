@@ -92,8 +92,8 @@ void main() {
   testWidgets('T5 rename: whitespace-only rejected, exactly 80 accepted', (
     WidgetTester tester,
   ) async {
-    final h = await pumpSettingsApp(tester);
-    await tapSetting(tester, 'settings_company_name');
+    final h = await pumpSettingsApp(tester, openMore: true);
+    await tapCompanySetting(tester, 'more_company_rename');
     const field = ValueKey<String>('company_name_field');
     const save = ValueKey<String>('company_name_save');
     await tester.enterText(find.byKey(field), '    ');
@@ -112,7 +112,7 @@ void main() {
 
   testWidgets('T6 switcher falls back to the membership name when the '
       'company doc is unavailable', (WidgetTester tester) async {
-    final h = await pumpSettingsApp(tester);
+    final h = await pumpSettingsApp(tester, openMore: true);
     await tester.runAsync(
       () => OnboardingFixtures.membership(
         h.db,
@@ -124,7 +124,7 @@ void main() {
       ),
     );
     await settle(tester);
-    await tapSetting(tester, 'settings_company');
+    await tapSetting(tester, 'more_switch_company');
     final sheet = find.byKey(const ValueKey<String>('company_switcher'));
     expect(
       find.descendant(of: sheet, matching: find.text('Cached Co')),

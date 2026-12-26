@@ -14,6 +14,7 @@ import 'package:nordic_ledger/features/payments/data/payment_repository.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../contracts/contract_widget_harness.dart';
+import '../../contracts/loan_detail_test_helpers.dart';
 import '../payment_test_support.dart';
 
 // Tester, Sprint 7c: M1 (installment spill + balanced increments), M2
@@ -260,6 +261,7 @@ void main() {
           initial: '/contracts/$id',
           seed: _seedOf(s),
         );
+        await expandNotices(tester);
         expect(
           find.textContaining(
             'Onboarding incomplete: ${sync.synced} of 150 payments synced',
@@ -296,6 +298,7 @@ void main() {
         seed: _seedOf(s),
       );
       for (var i = 0; i < missing; i++) {
+        await expandNotices(tester);
         expect(
           find.textContaining(
             'Onboarding incomplete: ${sync.synced + i} of 6 payments synced',
@@ -345,7 +348,9 @@ void main() {
         initial: '/contracts/$id',
         seed: _seedOf(await _snap(tester, full, id)),
       );
+      await expandNotices(tester);
       expect(find.byKey(k('onboarding_incomplete_banner')), findsNothing);
+      await openLoanTab(tester, 'History');
       await tester.ensureVisible(find.text('Reverse').first);
       await tester.tap(find.text('Reverse').first);
       await tester.pumpAndSettle();
@@ -382,6 +387,7 @@ void main() {
         role: Role.collector,
         seed: _seedOf(s),
       );
+      await expandNotices(tester);
       expect(find.byKey(k('onboarding_incomplete_banner')), findsOneWidget);
       expect(find.byKey(k('add_missing_onboarding_payment')), findsNothing);
       Object? err;
@@ -438,14 +444,15 @@ void main() {
             ),
           ),
         );
+        await openLoanTab(tester, 'History');
         expect(find.text('Opening balance'), findsNWidgets(6));
         expect(find.text('Reverse'), findsNothing);
         if (status == ContractStatus.rolledOver) {
-          expect(find.byKey(k('contract_menu')), findsNothing);
+          await expectNoOwnerLoanActions(tester);
         } else {
           // 7c attempt 5 (F2): a cancelled loan with unreversed onboarding
           // payments offers only "Finish cancelling".
-          await tester.tap(find.byKey(k('contract_menu')));
+          await tester.tap(find.byKey(k('action_bar_overflow')));
           await tester.pumpAndSettle();
           expect(find.text('Reverse opening balance'), findsNothing);
           expect(find.text('Finish cancelling'), findsWidgets);
@@ -542,8 +549,12 @@ void main() {
       final s = await _snap(tester, full, id);
       expect(s.contract.status, ContractStatus.closed);
       await pumpContracts(tester, initial: '/contracts/$id', seed: _seedOf(s));
+      await openLoanTab(tester, 'History');
       expect(find.text('Reverse'), findsWidgets);
-      expect(find.byKey(k('contract_menu')), findsOneWidget);
+      expect(find.byKey(k('action_bar_overflow')), findsOneWidget);
+      await openLoanMenu(tester);
+      expect(find.byKey(k('menu_reverse_payment')), findsOneWidget);
+      await closeLoanMenu(tester);
     });
   });
 
@@ -577,7 +588,7 @@ void main() {
         width: 1024,
         seed: _seedOf(await _snap(tester, full, id)),
       );
-      await tester.tap(find.byKey(k('contract_menu')));
+      await tester.tap(find.byKey(k('action_bar_overflow')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Reverse opening balance'));
       await tester.pumpAndSettle();
@@ -610,10 +621,11 @@ void main() {
       expect(c['totalPaidPaise'], 1000000);
       expect(c['status'], 'active');
       expect((await _snap(tester, db, id)).outstanding, rs(90000));
+      await openLoanTab(tester, 'History');
       expect(find.text('Reversed'), findsNWidgets(6));
       // Attempt 4: the menu stays for "Cancel onboarded loan"; only the
       // opening-balance action is gone.
-      await tester.tap(find.byKey(k('contract_menu')));
+      await tester.tap(find.byKey(k('action_bar_overflow')));
       await tester.pumpAndSettle();
       expect(find.text('Reverse opening balance'), findsNothing);
       expect(find.text('Cancel onboarded loan'), findsOneWidget);

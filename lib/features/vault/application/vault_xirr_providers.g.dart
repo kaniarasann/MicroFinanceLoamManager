@@ -159,6 +159,11 @@ String _$vaultXirrRunnerHash() => r'c5cfbb9dc54137cd6f10972c2458e706d403fb22';
 /// - A Vault change afterwards (loan money, an entry or reversal, a lender
 ///   edit, an account / default bank change) re-loads and re-solves after
 ///   [vaultXirrDebounce]; the previous figures stay on screen meanwhile.
+/// - So does a promise or contract event recorded afterwards (a promise
+///   can shield a 90+ day loan; a rate change, waiver, capitalisation or
+///   deferral re-prices an interest loan). Those two company listeners are
+///   attached only after the owner gate, and their first delivery does not
+///   re-solve (the FY load already holds the server's docs).
 /// - A company, role, start date or day change rebuilds it from scratch.
 
 @ProviderFor(VaultXirrNotifier)
@@ -172,6 +177,11 @@ final vaultXirrProvider = VaultXirrNotifierFamily._();
 /// - A Vault change afterwards (loan money, an entry or reversal, a lender
 ///   edit, an account / default bank change) re-loads and re-solves after
 ///   [vaultXirrDebounce]; the previous figures stay on screen meanwhile.
+/// - So does a promise or contract event recorded afterwards (a promise
+///   can shield a 90+ day loan; a rate change, waiver, capitalisation or
+///   deferral re-prices an interest loan). Those two company listeners are
+///   attached only after the owner gate, and their first delivery does not
+///   re-solve (the FY load already holds the server's docs).
 /// - A company, role, start date or day change rebuilds it from scratch.
 final class VaultXirrNotifierProvider
     extends $AsyncNotifierProvider<VaultXirrNotifier, VaultXirrFigures?> {
@@ -183,6 +193,11 @@ final class VaultXirrNotifierProvider
   /// - A Vault change afterwards (loan money, an entry or reversal, a lender
   ///   edit, an account / default bank change) re-loads and re-solves after
   ///   [vaultXirrDebounce]; the previous figures stay on screen meanwhile.
+  /// - So does a promise or contract event recorded afterwards (a promise
+  ///   can shield a 90+ day loan; a rate change, waiver, capitalisation or
+  ///   deferral re-prices an interest loan). Those two company listeners are
+  ///   attached only after the owner gate, and their first delivery does not
+  ///   re-solve (the FY load already holds the server's docs).
   /// - A company, role, start date or day change rebuilds it from scratch.
   VaultXirrNotifierProvider._({
     required VaultXirrNotifierFamily super.from,
@@ -220,7 +235,7 @@ final class VaultXirrNotifierProvider
   }
 }
 
-String _$vaultXirrNotifierHash() => r'12f2ccbf8844f43af93478dc940c418ec9a6e1c5';
+String _$vaultXirrNotifierHash() => r'f315e35a8a1ebbf7ed8a7cfccfc7eeafcdf332f2';
 
 /// `vaultXirrProvider(fy)`: [fy]'s lending and net-of-funding XIRR.
 ///
@@ -230,6 +245,11 @@ String _$vaultXirrNotifierHash() => r'12f2ccbf8844f43af93478dc940c418ec9a6e1c5';
 /// - A Vault change afterwards (loan money, an entry or reversal, a lender
 ///   edit, an account / default bank change) re-loads and re-solves after
 ///   [vaultXirrDebounce]; the previous figures stay on screen meanwhile.
+/// - So does a promise or contract event recorded afterwards (a promise
+///   can shield a 90+ day loan; a rate change, waiver, capitalisation or
+///   deferral re-prices an interest loan). Those two company listeners are
+///   attached only after the owner gate, and their first delivery does not
+///   re-solve (the FY load already holds the server's docs).
 /// - A company, role, start date or day change rebuilds it from scratch.
 
 final class VaultXirrNotifierFamily extends $Family
@@ -258,6 +278,11 @@ final class VaultXirrNotifierFamily extends $Family
   /// - A Vault change afterwards (loan money, an entry or reversal, a lender
   ///   edit, an account / default bank change) re-loads and re-solves after
   ///   [vaultXirrDebounce]; the previous figures stay on screen meanwhile.
+  /// - So does a promise or contract event recorded afterwards (a promise
+  ///   can shield a 90+ day loan; a rate change, waiver, capitalisation or
+  ///   deferral re-prices an interest loan). Those two company listeners are
+  ///   attached only after the owner gate, and their first delivery does not
+  ///   re-solve (the FY load already holds the server's docs).
   /// - A company, role, start date or day change rebuilds it from scratch.
 
   VaultXirrNotifierProvider call(FinancialYear fy) =>
@@ -275,6 +300,11 @@ final class VaultXirrNotifierFamily extends $Family
 /// - A Vault change afterwards (loan money, an entry or reversal, a lender
 ///   edit, an account / default bank change) re-loads and re-solves after
 ///   [vaultXirrDebounce]; the previous figures stay on screen meanwhile.
+/// - So does a promise or contract event recorded afterwards (a promise
+///   can shield a 90+ day loan; a rate change, waiver, capitalisation or
+///   deferral re-prices an interest loan). Those two company listeners are
+///   attached only after the owner gate, and their first delivery does not
+///   re-solve (the FY load already holds the server's docs).
 /// - A company, role, start date or day change rebuilds it from scratch.
 
 abstract class _$VaultXirrNotifier extends $AsyncNotifier<VaultXirrFigures?> {

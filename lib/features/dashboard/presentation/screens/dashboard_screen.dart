@@ -13,23 +13,22 @@ import '../../../../core/widgets/empty_state.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../../../domain/models/enums.dart';
 import '../../../company/application/company_providers.dart';
+import '../../application/dashboard_filters.dart';
 import '../../application/portfolio_providers.dart';
 import '../../application/promise_dashboard_providers.dart';
-import '../widgets/collections_chart.dart';
+import '../widgets/business_overview_section.dart';
 import '../widgets/due_today_list.dart';
 import '../widgets/excess_review_card.dart';
-import '../widgets/interest_earned_card.dart';
-import '../widgets/kpi_grid.dart';
-import '../widgets/overdue_alert_card.dart';
 import '../widgets/promises_card.dart';
-import '../widgets/receivable_breakdown_card.dart';
-import '../widgets/today_due_card.dart';
-import '../../../vault/presentation/widgets/vault_card.dart';
+import '../widgets/today_kpi_strip.dart';
 
-/// The Dashboard destination: KPIs (2×2 on phones, 4-up on tablets), the
-/// overdue alert, the Promises card, the collections chart and receivable
-/// breakdown (8/4 on tablets), today's due and the Due Today list. Every
-/// figure comes from [portfolioProvider] and, for the Promises card,
+/// The Today destination (ia-redesign §7.1): the header (date, New loan
+/// for owners), the excess-review row (only with excess), the Today KPI
+/// strip (Due today · Collected today · Overdue · Promised today; 2×2 on
+/// phones), the Due today list, the month's Promises card and, for owners
+/// only, the collapsible Business overview (open beside today, 8 | 4, on
+/// expanded windows). Every figure comes from [portfolioProvider] and, for
+/// the promise figures,
 /// [promiseDashboardStatsProvider] (the offline cache through
 /// `lib/domain/ledger/`).
 class DashboardScreen extends ConsumerWidget {
@@ -39,7 +38,7 @@ class DashboardScreen extends ConsumerWidget {
     super.key,
   });
 
-  /// Switches the shell to the Calendar tab ("View schedule").
+  /// Switches the shell to the Calendar tab ("View calendar").
   final VoidCallback? onOpenCalendar;
 
   /// When non-zero, the Due Today list is scrolled into view (the daily
@@ -88,6 +87,11 @@ class _DashboardBody extends ConsumerStatefulWidget {
 class _DashboardBodyState extends ConsumerState<_DashboardBody> {
   final GlobalKey _dueTodayKey = GlobalKey(debugLabel: 'due_today');
 
+  /// The due list's chip, also set by the Collected today tile.
+  final ValueNotifier<DueTodayFilter> _filter = ValueNotifier<DueTodayFilter>(
+    DueTodayFilter.all,
+  );
+
   @override
   void initState() {
     super.initState();
@@ -98,6 +102,12 @@ class _DashboardBodyState extends ConsumerState<_DashboardBody> {
   void didUpdateWidget(_DashboardBody oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.focusDueToday != oldWidget.focusDueToday) _scrollToDueToday();
+  }
+
+  @override
+  void dispose() {
+    _filter.dispose();
+    super.dispose();
   }
 
   void _scrollToDueToday() {
@@ -115,133 +125,105 @@ class _DashboardBodyState extends ConsumerState<_DashboardBody> {
 
   @override
   Widget build(BuildContext context) {
-    final metrics = widget.metrics;
-    final onOpenCalendar = widget.onOpenCalendar;
+    final m = widget.metrics;
     final size = WindowSize.of(context);
     final isOwner = ref.watch(currentRoleProvider) == Role.owner;
     final today = ref.watch(todayProvider);
     void openOverdue() => unawaited(context.push<void>(AppRoutes.overdue));
+    void openLoan(String id) =>
+        unawaited(context.push<void>(AppRoutes.contract(id)));
 
-    final m = metrics;
     final header = _Header(
       today: today,
       // On expanded windows the rail carries the "New loan" FAB.
       showNewLoan: isOwner && !size.isExpanded,
     );
-    final kpis = KpiGrid(
-      metrics: m,
-      columns: size.tileColumns,
-      onOverdueTap: openOverdue,
-    );
-    final alert = m.totalOverdue.isPositive
-        ? OverdueAlertCard(metrics: m, onOpen: openOverdue)
-        : null;
-    // Both roles. Never blocks the dashboard: hidden until the promises
-    // listener has delivered (and while it is in error).
-    final promiseStats = ref.watch(promiseDashboardStatsProvider);
-    final promises = promiseStats == null
-        ? null
-        : PromisesCard(
-            stats: promiseStats,
-            // The loan detail (promise card + Collect), directly for one
-            // promise due today or from the card's list for several.
-            onOpenLoan: (String id) =>
-                unawaited(context.push<void>(AppRoutes.contract(id))),
-          );
+    // Both roles, each with its own copy; only while there is excess.
     final excess = m.excessToReview.isEmpty
         ? null
         : ExcessReviewCard(items: m.excessToReview, isOwner: isOwner);
-    // Only companies with an interest loan (or interest earned) see it.
-    final interest = m.showsInterestEarned
-        ? InterestEarnedCard(
-            key: const ValueKey<String>('interest_earned_card'),
-            interestThisMonth: m.interestEarnedThisMonth,
-            principalThisMonth: m.principalRecoveredThisMonth,
-          )
-        : null;
-    // Owners only (A-1, I-1): cash in hand, Cash vs bank and both XIRRs.
-    final vault = isOwner
-        ? const VaultCard(key: ValueKey<String>('dashboard_vault'))
-        : null;
-    final chart = CollectionsChart(allowYear: !size.isCompact);
-    final breakdown = ReceivableBreakdownCard(
-      receivable: m.sanctionedReceivable,
-      breakdown: m.receivableBreakdown,
-      onViewOverdue: openOverdue,
+    // 2×2 on compact and at large text sizes, 4-up otherwise.
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.15;
+    // Both roles. Never blocks Today: null until the promises listener has
+    // delivered (and while it is in error).
+    final promiseStats = ref.watch(promiseDashboardStatsProvider);
+    final strip = TodayKpiStrip(
+      metrics: m,
+      // The tile reads ₹0 · None while [promiseStats] is null.
+      promises: promiseStats,
+      columns: size.isCompact || largeText ? 2 : 4,
+      onDueToday: () {
+        _filter.value = DueTodayFilter.all;
+        _scrollToDueToday();
+      },
+      onCollectedToday: () {
+        _filter.value = DueTodayFilter.collected;
+        _scrollToDueToday();
+      },
+      onOverdue: openOverdue,
+      onOpenLoan: openLoan,
     );
-    final todayCard = TodayDueCard(todayDue: m.todayDue);
     final dueList = KeyedSubtree(
       key: _dueTodayKey,
       child: DueTodayList(
         items: m.todayDue.items,
-        onViewSchedule: onOpenCalendar,
+        onViewSchedule: widget.onOpenCalendar,
+        filter: _filter,
       ),
     );
+    // Owners only (ia-redesign §9): collectors never build it, so none of
+    // its chart or Vault providers are attached for them.
+    final overview = isOwner
+        ? BusinessOverviewSection(metrics: m, onViewOverdue: openOverdue)
+        : null;
 
     const gap = SizedBox(height: AppSpacing.md);
-    final List<Widget> children;
-    if (size.isExpanded) {
-      children = <Widget>[
-        header,
-        kpis,
+    final todayColumn = <Widget>[
+      header,
+      if (excess != null) ...<Widget>[excess, gap],
+      strip,
+      dueList,
+      // This month's kept / broken and promised vs collected (both roles),
+      // below today's work; Promised today itself is the KPI tile.
+      if (promiseStats != null) ...<Widget>[
         gap,
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Expanded(flex: 8, child: chart),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              flex: 4,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  if (interest != null) ...<Widget>[interest, gap],
-                  breakdown,
-                ],
+        PromisesCard(stats: promiseStats, onOpenLoan: openLoan),
+      ],
+    ];
+    final stacked = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        ...todayColumn,
+        if (overview != null) ...<Widget>[gap, overview],
+      ],
+    );
+    final Widget content;
+    if (size.isExpanded && overview != null) {
+      // 12 columns: today 8, Business overview 4 (open by default). A
+      // window too narrow for a usable 4-column side (a landscape phone
+      // beside the rail) stacks the overview under today instead.
+      content = LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints c) {
+          final side = (c.maxWidth - AppSpacing.lg) * 4 / 12;
+          if (side < AppSizes.dashboardSideMinWidth) return stacked;
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                flex: 8,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: todayColumn,
+                ),
               ),
-            ),
-          ],
-        ),
-        gap,
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Expanded(flex: 8, child: dueList),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              flex: 4,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  const SizedBox(height: AppSpacing.lg),
-                  todayCard,
-                  if (alert != null) ...<Widget>[gap, alert],
-                  if (promises != null) ...<Widget>[gap, promises],
-                  if (excess != null) ...<Widget>[gap, excess],
-                  if (vault != null) ...<Widget>[gap, vault],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ];
+              const SizedBox(width: AppSpacing.lg),
+              Expanded(flex: 4, child: overview),
+            ],
+          );
+        },
+      );
     } else {
-      children = <Widget>[
-        header,
-        kpis,
-        if (interest != null) ...<Widget>[gap, interest],
-        if (alert != null) ...<Widget>[gap, alert],
-        if (promises != null) ...<Widget>[gap, promises],
-        if (excess != null) ...<Widget>[gap, excess],
-        if (vault != null) ...<Widget>[gap, vault],
-        gap,
-        chart,
-        gap,
-        breakdown,
-        gap,
-        todayCard,
-        dueList,
-      ];
+      content = stacked;
     }
 
     // A Column (not a lazy list) so the Due Today anchor is always laid
@@ -249,10 +231,7 @@ class _DashboardBodyState extends ConsumerState<_DashboardBody> {
     return SingleChildScrollView(
       key: const ValueKey<String>('dashboard'),
       padding: AppInsets.pageBody,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
-      ),
+      child: content,
     );
   }
 }
@@ -279,7 +258,7 @@ class _Header extends StatelessWidget {
             children: <Widget>[
               Semantics(
                 header: true,
-                child: const Text('Dashboard', style: AppTextStyles.headlineXl),
+                child: const Text('Today', style: AppTextStyles.headlineXl),
               ),
               Text(
                 '${formatCivilDateWithWeekday(today)} ${today.year}',

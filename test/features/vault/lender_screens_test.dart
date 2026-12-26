@@ -430,6 +430,8 @@ void main() {
   ) async {
     final db = await _lenderDb(tester);
     await pumpVaultForms(tester, db, textScale: 1.3);
+    // Sprint 7: the lender summary is in the Lenders tab.
+    await vTab(tester, 'Lenders');
     expect(vKey('vault_lender_summary'), findsOneWidget);
     expect(
       find.descendant(

@@ -25,7 +25,7 @@ import 'vault_xirr_rate.dart';
 ///
 /// - Before set-up: "Set up Vault" (it reads only the company doc's
 ///   `vaultEnabled`, so no Vault listener is attached).
-/// - After: total cash in hand today, the Cash vs bank split, and this
+/// - After: the total across accounts today, the Cash vs bank split, and this
 ///   FY's lending and net-of-funding XIRR (or "Not enough data"). Tapping
 ///   it opens the Vault.
 ///
@@ -71,7 +71,7 @@ class _SetUp extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.sm),
         Text(
-          'See cash in hand, lender money and your yearly return in one '
+          'See your cash and bank balances, lender money and your yearly return in one '
           'place.',
           style: AppTextStyles.bodyMd.copyWith(color: AppColors.textSecondary),
         ),
@@ -106,13 +106,13 @@ class _Figures extends ConsumerWidget {
       final cash = b.of(cashAccountId);
       final bank = b.total - cash;
       moneyLabel =
-          'Cash in hand ${formatInr(b.total)}: cash ${formatInr(cash)}, '
+          'Total across accounts ${formatInr(b.total)}: cash ${formatInr(cash)}, '
           'bank ${formatInr(bank)}';
       money = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Text(
-            'Cash in hand',
+            'Total across accounts',
             style: AppTextStyles.bodyMd.copyWith(
               color: AppColors.textSecondary,
             ),
@@ -148,13 +148,13 @@ class _Figures extends ConsumerWidget {
         ],
       );
     } else if (balances.hasError) {
-      moneyLabel = "Cash in hand couldn't load";
+      moneyLabel = "Vault balances couldn't load";
       money = const _Note(
         icon: Icons.cloud_off_outlined,
         text: "Couldn't load the Vault.",
       );
     } else {
-      moneyLabel = 'Cash in hand loading';
+      moneyLabel = 'Vault balances loading';
       money = const _Spinner(key: ValueKey<String>('vault_card_loading'));
     }
 
@@ -207,16 +207,20 @@ class _Figures extends ConsumerWidget {
                 const _Badge(),
                 const SizedBox(width: AppSpacing.md),
                 const Expanded(
-                  child: Text('Vault', style: AppTextStyles.titleMd),
+                  child: Text(
+                    'Vault',
+                    style: AppTextStyles.titleMd,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
                 const SizedBox(width: AppSpacing.sm),
-                Flexible(
-                  child: StatusPill(
-                    key: const ValueKey<String>('vault_card_fy'),
-                    label: fy.label,
-                    kind: StatusKind.info,
-                    icon: Icons.calendar_today_outlined,
-                  ),
+                // Natural width, so "FY 2026-27" is never cut; the title gives.
+                StatusPill(
+                  key: const ValueKey<String>('vault_card_fy'),
+                  label: fy.label,
+                  kind: StatusKind.info,
+                  icon: Icons.calendar_today_outlined,
                 ),
                 const Icon(Icons.chevron_right, color: AppColors.textSecondary),
               ],

@@ -206,8 +206,8 @@ void main() {
     testWidgets('blocked: 1 character, nothing renamed', (
       WidgetTester t,
     ) async {
-      final h = await settings.pumpSettingsApp(t);
-      await settings.tapSetting(t, 'settings_company_name');
+      final h = await settings.pumpSettingsApp(t, openMore: true);
+      await settings.tapCompanySetting(t, 'more_company_rename');
       await t.enterText(find.byKey(_k('company_name_field')), 'A');
       await t.pump();
       await tapSave(t, 'company_name_save');
@@ -220,8 +220,8 @@ void main() {
     testWidgets('clean: renamed once, no red error while saving', (
       WidgetTester t,
     ) async {
-      final h = await settings.pumpSettingsApp(t);
-      await settings.tapSetting(t, 'settings_company_name');
+      final h = await settings.pumpSettingsApp(t, openMore: true);
+      await settings.tapCompanySetting(t, 'more_company_rename');
       await t.enterText(
         find.byKey(_k('company_name_field')),
         'Sri Lakshmi Finance',

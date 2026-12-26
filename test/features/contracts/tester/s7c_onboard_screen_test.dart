@@ -22,6 +22,8 @@ import 'package:nordic_ledger/features/dashboard/presentation/screens/dashboard_
 
 import '../contract_test_support.dart';
 import '../contract_widget_harness.dart' show k, pumpFrames, typeInto;
+import '../../borrowers/profile_test_helpers.dart';
+import '../loan_detail_test_helpers.dart';
 
 // Tester, Sprint 7c (Task 21 UI + L1 + O2). Today: Tue 7 Nov 2023
 // (fixtureClock). The scenario loan: ₹1,00,000 weekly at ₹10,000,
@@ -260,7 +262,7 @@ void main() {
       await _scrollTimelineTo(tester, _inTimeline(find.text('Added')));
 
       await _submit(tester);
-      expect(find.text('Loan schedule'), findsOneWidget);
+      expect(find.byKey(k('loan_summary_header')), findsOneWidget);
       expect(find.text('Onboarded 7 Nov 2023'), findsOneWidget);
       expect(find.text('Ref Book 3 / 117'), findsOneWidget);
       // Same figures as the preview.
@@ -268,6 +270,7 @@ void main() {
         find.text('4 overdue installments · ₹35,000 · 28d late'),
         findsOneWidget,
       );
+      await openLoanTab(tester, 'History');
       expect(find.text('Opening balance'), findsNWidgets(6));
       expect(find.textContaining('Send receipt'), findsNothing);
 
@@ -302,11 +305,25 @@ void main() {
       router.go('/home');
       await pumpFrames(tester);
       await pumpFrames(tester);
-      expect(find.byKey(k('today_due_card')), findsOneWidget);
+      expect(find.byKey(k('kpi_collected_today')), findsOneWidget);
       // Nothing received today; today's ₹10,000 row stays due (L1).
       expect(
+        find.descendant(
+          of: find.byKey(k('kpi_due_today')),
+          matching: find.text('₹10,000'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(k('kpi_collected_today')),
+          matching: find.text('₹0'),
+        ),
+        findsOneWidget,
+      );
+      expect(
         tester.widget<Text>(find.byKey(k('today_received'))).data,
-        '₹0 / ₹10,000 (0%)',
+        '0 collected · 0% of due',
       );
     });
 
@@ -340,8 +357,11 @@ void main() {
       await pumpFrames(tester);
       // Received today stays ₹0 (the ₹5,000 advance is dated 31 Oct).
       expect(
-        tester.widget<Text>(find.byKey(k('today_received'))).data,
-        startsWith('₹0 /'),
+        find.descendant(
+          of: find.byKey(k('kpi_collected_today')),
+          matching: find.text('₹0'),
+        ),
+        findsOneWidget,
       );
     });
 
@@ -399,6 +419,7 @@ void main() {
       );
 
       await _submit(tester);
+      await openLoanTab(tester, 'History');
       expect(find.text('Recorded at onboarding'), findsNWidgets(8));
       final pays = await _payments(tester, db);
       expect(pays, hasLength(8));
@@ -581,7 +602,9 @@ void main() {
       WidgetTester tester,
     ) async {
       await _pump(tester, initial: '/borrowers/b1');
-      await _tap(tester, 'borrower_existing_loan');
+      // Sprint 6 Task 14: Onboard existing loan is in the ⋮ menu.
+      await tapProfileMenuItem(tester, 'borrower_existing_loan');
+      await tester.pumpAndSettle();
       expect(find.text('Onboard existing loan'), findsOneWidget);
       expect(find.text('Anita Sharma'), findsWidgets);
       await tester.tap(find.text('New loan').first);
@@ -595,7 +618,14 @@ void main() {
       WidgetTester tester,
     ) async {
       await _pump(tester, initial: '/borrowers/b1', role: Role.collector);
+      if (find.byKey(k('borrower_menu')).evaluate().isNotEmpty) {
+        await openProfileMenu(tester);
+      }
       expect(find.byKey(k('borrower_existing_loan')), findsNothing);
+      await tester.tapAt(Offset.zero);
+      await pumpFrames(tester);
+      // Call is a header button for every role; no New loan FAB.
+      expect(find.byKey(k('borrower_call')), findsOneWidget);
       expect(find.byKey(k('borrower_new_loan')), findsNothing);
     });
 

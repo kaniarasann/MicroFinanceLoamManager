@@ -127,7 +127,6 @@ void main() {
       stage: stage,
       company: gate,
       uri: Uri.parse(AppRoutes.members),
-      devRoutes: false,
     );
     expect(go(CompanyGate.ready, AuthStage.unlocked), isNull);
     expect(

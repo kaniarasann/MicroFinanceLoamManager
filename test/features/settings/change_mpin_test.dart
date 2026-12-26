@@ -4,7 +4,7 @@ import 'package:nordic_ledger/features/auth/application/session_controller.dart'
 import 'package:nordic_ledger/features/auth/presentation/screens/mpin_setup_screen.dart';
 import 'package:nordic_ledger/features/auth/presentation/screens/sign_in_screen.dart';
 import 'package:nordic_ledger/features/settings/presentation/screens/change_mpin_screen.dart';
-import 'package:nordic_ledger/features/settings/presentation/screens/settings_screen.dart';
+import 'package:nordic_ledger/features/settings/presentation/screens/more_hub_screen.dart';
 
 import 'settings_test_support.dart';
 
@@ -22,7 +22,7 @@ Future<AuthHarness> openChangeMpin(
   double textScale = 1,
 }) async {
   final h = await pumpSettingsApp(tester, width: width, textScale: textScale);
-  await tapSetting(tester, 'settings_change_mpin');
+  await tapMoreRow(tester, 'more_change_mpin');
   expect(find.byType(ChangeMpinScreen), findsOneWidget);
   return h;
 }
@@ -39,7 +39,7 @@ void main() {
     expect(find.text('Confirm new MPIN'), findsOneWidget);
     await enter(tester, '1357');
     expect(find.text(ChangeMpinScreen.changedMessage), findsOneWidget);
-    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(find.byType(MoreHubScreen), findsOneWidget);
 
     final ok = await tester.runAsync(() => h.mpin.verify(kAsha.uid, '1357'));
     expect(ok!.ok, isTrue);

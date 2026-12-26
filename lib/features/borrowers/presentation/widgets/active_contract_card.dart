@@ -11,11 +11,13 @@ import '../../../../domain/ledger/ledger.dart';
 import '../../../contracts/application/loan_label.dart';
 import 'standing_pill.dart';
 
-/// One active contract on the borrower profile: Loan #, frequency chip, due
-/// badge, disbursed date, Sanctioned / Paid / Remaining, the cleared % bar,
-/// next due, cycles and "Record ₹X". An interest loan shows Principal /
-/// Outstanding / Interest collected and "Next due 22 Dec ₹147" instead (no
-/// cycles: it is open-ended). Tapping opens the contract.
+/// One active contract on the borrower profile (v2 compact): Loan # with
+/// the frequency and standing chips (they wrap under the title when
+/// narrow), "Disbursed … · n/N cycles", Sanctioned / Paid / Remaining and
+/// the cleared bar, then a footer with "Next ₹X · date" and "Record ₹X". An
+/// interest loan shows Principal / Outstanding / Interest collected and
+/// "Next due 22 Dec ₹147" instead (no cycles: it is open-ended). Tapping
+/// opens the contract.
 class ActiveContractCard extends StatelessWidget {
   const ActiveContractCard({
     required this.projection,
@@ -42,6 +44,36 @@ class ActiveContractCard extends StatelessWidget {
     final ip = p.interest;
     final onboarded = onboardedLabel(c);
     final ref = c.isOnboarded ? c.previousRef : null;
+    final interestDue = ip?.nextDue;
+    final Widget? nextLine = ip == null
+        ? (next == null
+              ? null
+              : Text(
+                  'Next ${formatInr(next.remaining)} · '
+                  '${formatCivilDateWithWeekday(next.dueDate)}',
+                  key: ValueKey<String>('next_due_${c.id}'),
+                  style: AppTextStyles.bodyMdTabular,
+                  maxLines: 2,
+                ))
+        : (interestDue == null || ip.isClosed
+              ? null
+              : Text(
+                  'Next due ${formatCivilDateDayMonth(interestDue.date)} '
+                  '${formatInr(interestDue.amount)}',
+                  key: ValueKey<String>('interest_next_${c.id}'),
+                  style: AppTextStyles.bodyMdTabular,
+                  maxLines: 2,
+                ));
+    final record = next == null
+        ? null
+        : FilledButton(
+            key: ValueKey<String>('record_${c.id}'),
+            onPressed: onRecord,
+            child: Text('Record ${formatInr(next.remaining)}'),
+          );
+    final cycles = ip == null
+        ? ' · ${p.cyclesPaid}/${p.cyclesTotal} cycles'
+        : '';
     return AppCard(
       key: ValueKey<String>('contract_card_${c.id}'),
       onTap: onOpen,
@@ -49,58 +81,66 @@ class ActiveContractCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          // Title left, chips right; the chips wrap under it when narrow.
           Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             spacing: AppSpacing.sm,
             runSpacing: AppSpacing.xs,
-            crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
               Text(loanName(c), style: AppTextStyles.titleMdTabular),
-              StatusPill(
-                label: frequencyLabel(c.frequency),
-                kind: StatusKind.info,
-                icon: Icons.repeat,
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  StatusPill(
+                    label: frequencyLabel(c.frequency),
+                    kind: StatusKind.info,
+                    icon: Icons.repeat,
+                  ),
+                  StandingPill(
+                    standing: contractStanding(p, promise),
+                    daysOverdue: effectiveMaxDaysOverdue(p, promise),
+                    promisedOn: promise?.open?.promisedOn,
+                  ),
+                  if (onboarded != null)
+                    StatusPill(
+                      key: ValueKey<String>('onboarded_${c.id}'),
+                      label: onboarded,
+                      kind: StatusKind.info,
+                      icon: Icons.history,
+                    ),
+                ],
               ),
-              StandingPill(
-                standing: contractStanding(p, promise),
-                daysOverdue: effectiveMaxDaysOverdue(p, promise),
-                promisedOn: promise?.open?.promisedOn,
-              ),
-              if (onboarded != null)
-                StatusPill(
-                  key: ValueKey<String>('onboarded_${c.id}'),
-                  label: onboarded,
-                  kind: StatusKind.info,
-                  icon: Icons.history,
-                ),
             ],
           ),
           if (ref != null && ref.isNotEmpty)
             Text('Ref $ref', style: AppTextStyles.bodySmTabular),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Disbursed ${formatCivilDate(c.disbursedOn)}',
-            style: AppTextStyles.bodySmTabular,
+            'Disbursed ${formatCivilDate(c.disbursedOn)}$cycles',
+            key: ValueKey<String>('disbursed_${c.id}'),
+            style: AppTextStyles.bodyMdTabular.copyWith(
+              color: AppColors.textSecondary,
+            ),
           ),
           const SizedBox(height: AppSpacing.md),
           if (ip != null)
-            ..._interestFigures(ip, c.sanctioned)
+            _interestFigures(ip, c.sanctioned)
           else
             ..._upfrontFigures(p),
-          if (next != null) ...<Widget>[
-            if (ip == null) ...<Widget>[
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                'Next ${formatInr(next.remaining)} · '
-                '${formatCivilDateWithWeekday(next.dueDate)}',
-                style: AppTextStyles.bodyMdTabular,
-                maxLines: 2,
-              ),
-            ],
+          if (nextLine != null || record != null) ...<Widget>[
             const SizedBox(height: AppSpacing.sm),
-            FilledButton(
-              key: ValueKey<String>('record_${c.id}'),
-              onPressed: onRecord,
-              child: Text('Record ${formatInr(next.remaining)}'),
+            const Divider(),
+            const SizedBox(height: AppSpacing.xs),
+            // Next due left, Record right; stacks when it does not fit.
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: <Widget>[?nextLine, ?record],
             ),
           ],
         ],
@@ -108,8 +148,7 @@ class ActiveContractCard extends StatelessWidget {
     );
   }
 
-  /// Upfront loans: Sanctioned / Paid / Remaining, the cleared bar and
-  /// cycles.
+  /// Upfront loans: Sanctioned / Paid / Remaining and the cleared bar.
   List<Widget> _upfrontFigures(ContractProjection p) {
     final pct = p.clearedBps ~/ 100;
     return <Widget>[
@@ -138,49 +177,24 @@ class ActiveContractCard extends StatelessWidget {
         ),
       ),
       const SizedBox(height: AppSpacing.xs),
-      Row(
-        children: <Widget>[
-          Expanded(
-            child: Text('$pct% cleared', style: AppTextStyles.bodySmTabular),
-          ),
-          Text(
-            '${p.cyclesPaid}/${p.cyclesTotal} cycles',
-            style: AppTextStyles.bodySmTabular,
-          ),
-        ],
-      ),
+      Text('$pct% cleared', style: AppTextStyles.bodySmTabular),
     ];
   }
 
   /// Interest loans (open-ended, no cycles): Principal / Outstanding /
-  /// Interest collected and the next period's due.
-  List<Widget> _interestFigures(InterestProjection ip, Money principal) {
-    final due = ip.nextDue;
-    return <Widget>[
-      Row(
-        key: ValueKey<String>('interest_figures_${projection.contract.id}'),
-        children: <Widget>[
-          _Figure(label: 'Principal', value: principal),
-          _Figure(label: 'Outstanding', value: ip.principalOutstanding),
-          _Figure(
-            label: 'Interest collected',
-            value: ip.interestCollected,
-            color: AppColors.collected,
-          ),
-        ],
+  /// Interest collected.
+  Widget _interestFigures(InterestProjection ip, Money principal) => Row(
+    key: ValueKey<String>('interest_figures_${projection.contract.id}'),
+    children: <Widget>[
+      _Figure(label: 'Principal', value: principal),
+      _Figure(label: 'Outstanding', value: ip.principalOutstanding),
+      _Figure(
+        label: 'Interest collected',
+        value: ip.interestCollected,
+        color: AppColors.collected,
       ),
-      if (due != null && !ip.isClosed) ...<Widget>[
-        const SizedBox(height: AppSpacing.md),
-        Text(
-          'Next due ${formatCivilDateDayMonth(due.date)} '
-          '${formatInr(due.amount)}',
-          key: ValueKey<String>('interest_next_${projection.contract.id}'),
-          style: AppTextStyles.bodyMdTabular,
-          maxLines: 2,
-        ),
-      ],
-    ];
-  }
+    ],
+  );
 }
 
 class _Figure extends StatelessWidget {

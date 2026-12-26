@@ -6,6 +6,7 @@ import 'package:nordic_ledger/features/dashboard/presentation/screens/dashboard_
 
 import '../../domain/ledger/promise_fixtures.dart';
 import '../contracts/contract_test_support.dart';
+import '../contracts/loan_detail_test_helpers.dart';
 import '../contracts/interest_widget_harness.dart'
     show day, interestLoan, pumpInterest, referenceTxs;
 import '../dashboard/dashboard_test_support.dart' show pumpLedgerScreen;
@@ -61,7 +62,7 @@ void main() {
           width: width,
           textScale: scale,
         );
-        await tapKey(tester, 'promise_to_pay');
+        await tapLoanAction(tester, 'promise_to_pay');
         await pumpFrames(tester);
         expect(find.byKey(k('promise_sheet')), findsOneWidget);
         expect(find.byType(width < 600 ? BottomSheet : Dialog), findsOneWidget);
@@ -106,7 +107,7 @@ void main() {
         expect(find.byKey(k('promise_sheet')), findsNothing);
         expect(find.byKey(k('promise_card')), findsOneWidget);
         expect(find.text('Promised ₹14,000 for 4 Dec'), findsOneWidget);
-        expect(find.byKey(k('promise_to_pay')), findsNothing);
+        expect(await loanMenuHas(tester, 'promise_to_pay'), isFalse);
         expect(tester.takeException(), isNull);
       });
 
@@ -124,7 +125,7 @@ void main() {
         expect(find.text('Recorded by Suresh · 3 Dec'), findsOneWidget);
         expect(find.text('Collected ₹0 of ₹14,000'), findsOneWidget);
         expect(find.byKey(k('promise_withdraw')), findsOneWidget);
-        expect(find.byKey(k('promise_to_pay')), findsNothing);
+        expect(await loanMenuHas(tester, 'promise_to_pay'), isFalse);
         expect(tester.takeException(), isNull);
       });
     }
@@ -134,7 +135,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final db = await pumpPayments(tester, initial: '/contracts/c1');
-    await tapKey(tester, 'promise_to_pay');
+    await tapLoanAction(tester, 'promise_to_pay');
     await pumpFrames(tester);
     await tapKey(tester, 'promise_date_7');
     await typeInto(tester, 'promise_amount', '5000');
@@ -221,7 +222,7 @@ void main() {
       await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000));
       await pumpFrames(tester);
       expect(find.byKey(k('overdue_banner')), findsOneWidget);
-      expect(find.byKey(k('promise_to_pay')), findsOneWidget);
+      expect(await loanMenuHas(tester, 'promise_to_pay'), isTrue);
     });
   }
 
@@ -317,7 +318,7 @@ void main() {
       today: day(2026, 12, 28),
       txs: referenceTxs(),
     );
-    await tapKey(tester, 'promise_to_pay');
+    await tapLoanAction(tester, 'promise_to_pay');
     await pumpFrames(tester);
     expect(find.byKey(k('promise_sheet')), findsOneWidget);
     expect(find.text('Due now ₹392'), findsOneWidget);
@@ -332,5 +333,6 @@ void main() {
     expect(find.byKey(k('promise_card')), findsOneWidget);
     // Reschedule stays upfront only.
     expect(find.text('Reschedule'), findsNothing);
+    expect(await loanMenuHas(tester, 'menu_reschedule'), isFalse);
   });
 }

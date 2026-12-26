@@ -6,6 +6,8 @@ import 'package:nordic_ledger/core/time/civil_date.dart';
 import 'package:nordic_ledger/domain/models/models.dart';
 
 import '../contracts/interest_widget_harness.dart';
+import '../contracts/loan_detail_test_helpers.dart';
+import 'payment_widget_harness.dart' show openSplit;
 
 // Reference loan on Mon 28 Dec 2026: payoff ₹10,192.
 final CivilDate kToday = day(2026, 12, 28);
@@ -40,6 +42,7 @@ void main() {
         initial: '/contracts/c1/pay',
       );
       await typeInto(t, 'pay_amount', '10192');
+      await openSplit(t);
       expect(find.byKey(k('split_closes')), findsOneWidget);
       expect(_inKey('split_principal_after', '₹0'), findsOneWidget);
       expect(_confirm(t), isNotNull);
@@ -98,7 +101,8 @@ void main() {
       expect(find.text('Interest due now ₹196'), findsOneWidget);
       expect(find.byKey(k('split_deferred')), findsNothing);
       await _tap(t, 'chip_close');
-      expect(find.text('Close loan ₹10,192'), findsOneWidget);
+      expect(find.text('Full balance ₹10,192'), findsOneWidget);
+      await openSplit(t);
       expect(_inKey('split_deferred', '₹196'), findsOneWidget);
       expect(_inKey('split_principal_after', '₹0'), findsOneWidget);
       expect(t.takeException(), isNull);
@@ -176,6 +180,8 @@ void main() {
         ],
       );
       expect(t.takeException(), isNull);
+      await openLoanTab(t, 'Schedule');
+      expect(t.takeException(), isNull);
       // Each status pill carries a label and an icon, not colour only.
       for (var i = 1; i <= 7; i++) {
         final pill = find.byKey(k('period_status_$i'));
@@ -203,7 +209,9 @@ void main() {
         txs: referenceTxs(),
         actions: fake,
       );
-      await _tap(t, 'period_actions_3');
+      // Overflow › "Interest actions": one overdue period opens its sheet.
+      await _tap(t, 'action_bar_overflow');
+      await _tap(t, 'menu_interest_actions');
       await _tap(t, 'owner_action_waive');
       await typeInto(t, 'owner_action_note', '   ');
       expect(
@@ -226,7 +234,7 @@ void main() {
         txs: referenceTxs(),
         actions: FakeEventActions(),
       );
-      await _tap(t, 'contract_menu');
+      await _tap(t, 'action_bar_overflow');
       await _tap(t, 'menu_change_rate');
       final sheet = find.byKey(k('rate_change_sheet'));
       expect(sheet, findsOneWidget);
@@ -258,7 +266,7 @@ void main() {
       );
       expect(find.byKey(k('chip_close')), findsOneWidget);
       await _tap(t, 'chip_close');
-      expect(find.byKey(k('waive_toggle')), findsNothing);
+      expect(find.byKey(k('waive_toggle'), skipOffstage: false), findsNothing);
       expect(_confirm(t), isNotNull);
     });
   });

@@ -12,6 +12,7 @@ import 'package:uuid/uuid.dart';
 
 import 'contract_test_support.dart';
 import 'contract_widget_harness.dart';
+import 'loan_detail_test_helpers.dart';
 
 // Today: Tue 7 Nov 2023 (fixtureClock).
 
@@ -110,9 +111,10 @@ void main() {
       expect(find.byKey(k('onboarded_pill')), findsOneWidget);
       expect(find.text('Onboarded 7 Nov 2023'), findsOneWidget);
       expect(find.text('Ref Book 3 / 117'), findsOneWidget);
+      await openLoanTab(tester, 'History');
       expect(find.text('Opening balance'), findsNWidgets(6));
       expect(find.byKey(k('onboarding_incomplete_banner')), findsNothing);
-      expect(find.byKey(k('contract_menu')), findsOneWidget);
+      expect(find.byKey(k('action_bar_overflow')), findsOneWidget);
     });
 
     testWidgets('incomplete onboarding: banner and the owner repair @$w', (
@@ -124,6 +126,7 @@ void main() {
         width: width,
         seed: onboardedSeed(dropLast: true),
       );
+      await expandNotices(tester);
       expect(
         find.textContaining(
           'Onboarding incomplete: 5 of 6 payments synced · ₹5,000 missing',
@@ -166,6 +169,7 @@ void main() {
       );
       expect(added['origin'], 'onboarding');
       expect(added['openingBalance'], true);
+      await openLoanTab(tester, 'History');
       expect(find.text('Opening balance'), findsNWidgets(6));
     });
 
@@ -183,6 +187,7 @@ void main() {
           ),
         ],
       );
+      await expandNotices(tester);
       expect(find.text('Waiting for sync…'), findsOneWidget);
       final button = tester.widget<OutlinedButton>(
         find.byKey(k('add_missing_onboarding_payment')),
@@ -209,6 +214,7 @@ void main() {
         width: width,
         seed: seed,
       );
+      await expandNotices(tester);
       expect(
         find.text(
           'Onboarding payments exceed what was onboarded by ₹5,000. Review '
@@ -230,9 +236,11 @@ void main() {
       role: Role.collector,
       seed: onboardedSeed(dropLast: true),
     );
+    await expandNotices(tester);
     expect(find.byKey(k('onboarding_incomplete_banner')), findsOneWidget);
     expect(find.byKey(k('add_missing_onboarding_payment')), findsNothing);
-    expect(find.byKey(k('contract_menu')), findsNothing);
+    await expectNoOwnerLoanActions(tester);
+    await openLoanTab(tester, 'History');
     expect(find.text('Reverse'), findsNothing);
   });
 
@@ -245,7 +253,7 @@ void main() {
       width: 1024,
       seed: onboardedSeed(),
     );
-    await tester.tap(find.byKey(k('contract_menu')));
+    await tester.tap(find.byKey(k('action_bar_overflow')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Reverse opening balance'));
     await tester.pumpAndSettle();
@@ -270,10 +278,11 @@ void main() {
       reversals.any((Map<String, dynamic> m) => m['paidOn'] == '2023-11-07'),
       isFalse,
     );
+    await openLoanTab(tester, 'History');
     expect(find.text('Reversed'), findsNWidgets(6));
     // Nothing left to reverse: that action is gone; the menu keeps
     // "Cancel onboarded loan" (attempt 4).
-    await tester.tap(find.byKey(k('contract_menu')));
+    await tester.tap(find.byKey(k('action_bar_overflow')));
     await tester.pumpAndSettle();
     expect(find.text('Reverse opening balance'), findsNothing);
     expect(find.text('Cancel onboarded loan'), findsOneWidget);
@@ -291,14 +300,16 @@ void main() {
         initial: '/contracts/onb',
         seed: onboardedSeed(status: status),
       );
+      await openLoanTab(tester, 'History');
       expect(find.text('Opening balance'), findsNWidgets(6));
       expect(find.text('Reverse'), findsNothing);
       if (status == ContractStatus.rolledOver) {
-        expect(find.byKey(k('contract_menu')), findsNothing);
+        // A finished loan keeps no owner options (only "Add attachment").
+        await expectNoOwnerLoanActions(tester);
       } else {
         // Attempt 5 (F2): a cancelled loan whose onboarding payments are
         // not reversed offers only "Finish cancelling".
-        await tester.tap(find.byKey(k('contract_menu')));
+        await tester.tap(find.byKey(k('action_bar_overflow')));
         await tester.pumpAndSettle();
         expect(find.text('Reverse opening balance'), findsNothing);
         expect(find.text('Finish cancelling'), findsWidgets);
@@ -344,6 +355,7 @@ void main() {
         );
         await addQueue(tester, db);
         await pumpFrames(tester);
+        await expandNotices(tester);
         expect(
           find.textContaining('Finishing onboarding sync… 5 of 6 payments'),
           findsOneWidget,
@@ -362,6 +374,7 @@ void main() {
       );
       await addQueue(tester, db, status: 'complete');
       await pumpFrames(tester);
+      await expandNotices(tester);
       expect(find.byKey(k('onboarding_finishing_banner')), findsNothing);
       expect(find.byKey(k('onboarding_incomplete_banner')), findsOneWidget);
     });
@@ -377,8 +390,9 @@ void main() {
       );
       await addQueue(tester, db);
       await pumpFrames(tester);
+      await expandNotices(tester);
       expect(find.byKey(k('onboarding_finishing_banner')), findsOneWidget);
-      expect(find.byKey(k('contract_menu')), findsNothing);
+      await expectNoOwnerLoanActions(tester);
     });
 
     testWidgets('owner "Cancel onboarded loan": reason required, every '
@@ -391,7 +405,7 @@ void main() {
         width: 1024,
         seed: onboardedSeed(),
       );
-      await tester.tap(find.byKey(k('contract_menu')));
+      await tester.tap(find.byKey(k('action_bar_overflow')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel onboarded loan'));
       await tester.pumpAndSettle();
@@ -435,6 +449,7 @@ void main() {
       // for untyped batch updates, so the stored status is asserted here;
       // the status pill itself is covered by contract_header_card.
       await pumpFrames(tester);
+      await openLoanTab(tester, 'History');
       expect(find.text('Reverse'), findsNothing);
     });
 
@@ -451,7 +466,7 @@ void main() {
         width: 1024,
         seed: seed,
       );
-      await tester.tap(find.byKey(k('contract_menu')));
+      await tester.tap(find.byKey(k('action_bar_overflow')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel onboarded loan'));
       await tester.pumpAndSettle();
@@ -471,6 +486,7 @@ void main() {
       );
       await addQueue(tester, db);
       await pumpFrames(tester);
+      await expandNotices(tester);
       expect(find.byKey(k('onboarding_finishing_banner')), findsNothing);
       expect(find.byKey(k('onboarding_incomplete_banner')), findsOneWidget);
       // The repair is only for active loans.
@@ -534,7 +550,7 @@ void main() {
       );
       expect(find.byKey(k('cancel_unfinished_banner')), findsOneWidget);
       expect(find.byKey(k('finish_cancelling')), findsNothing);
-      expect(find.byKey(k('contract_menu')), findsNothing);
+      await expectNoOwnerLoanActions(tester);
     });
   });
   group('attempt 6: a cancelled loan renders neutral', () {
@@ -566,11 +582,16 @@ void main() {
       return seed;
     }
 
-    void expectNeutral(WidgetTester tester) {
+    Future<void> expectNeutral(WidgetTester tester) async {
+      await expandNotices(tester);
       expect(find.byKey(k('overdue_banner')), findsNothing);
       expect(find.byKey(k('excess_banner')), findsNothing);
       expect(find.byKey(k('extension_note')), findsNothing);
       expect(find.byKey(k('cancelled_note')), findsOneWidget);
+      // No "How this loan works" explainer on a cancelled loan.
+      expect(find.byKey(k('how_this_loan_works')), findsNothing);
+      expect(find.byKey(k('overdue_pill')), findsNothing);
+      await openLoanTab(tester, 'Schedule');
       expect(find.byKey(k('overdue_rail')), findsNothing);
       expect(find.textContaining('Overdue by'), findsNothing);
       expect(find.textContaining('· Added'), findsNothing);
@@ -595,7 +616,7 @@ void main() {
         );
         expect(find.byKey(k('contract_status')), findsOneWidget);
         expect(find.text('Cancelled'), findsWidgets);
-        expectNeutral(tester);
+        await expectNeutral(tester);
         expect(find.byKey(k('cancel_unfinished_banner')), findsNothing);
       });
 
@@ -609,7 +630,7 @@ void main() {
           width: width,
           seed: cancelledSeed(netted: false),
         );
-        expectNeutral(tester);
+        await expectNeutral(tester);
         expect(find.byKey(k('cancel_unfinished_banner')), findsOneWidget);
       });
     }

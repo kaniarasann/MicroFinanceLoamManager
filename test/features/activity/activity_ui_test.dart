@@ -54,7 +54,7 @@ void main() {
         appContainer(tester).read(appRouterProvider).go(AppRoutes.activity);
         await settle(tester);
         expect(find.byType(ActivityScreen), findsNothing);
-        expect(find.text('Dashboard'), findsWidgets);
+        expect(find.text('Today'), findsWidgets);
         // No badge listener is opened for a collector.
         expect(appContainer(tester).read(unreadActivityCountProvider), 0);
       });

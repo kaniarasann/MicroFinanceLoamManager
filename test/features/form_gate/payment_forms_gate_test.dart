@@ -10,6 +10,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import '../contracts/interest_widget_harness.dart' as ih;
+import '../contracts/loan_detail_test_helpers.dart';
 import '../payments/payment_widget_harness.dart';
 import 'form_gate_support.dart';
 
@@ -160,6 +161,7 @@ void main() {
   group('reversal', () {
     Future<SlowAckFirestore> open(WidgetTester t) async {
       final db = await _upfront(t, initial: '/contracts/c1');
+      await openLoanTab(t, 'History');
       await tapKey(t, 'reverse_tx-4');
       await pumpFrames(t);
       return db;

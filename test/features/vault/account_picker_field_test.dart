@@ -222,6 +222,8 @@ void main() {
           company: _vault(),
           extraOverrides: _accounts(),
         );
+        // The picker / files live in Record payment's More options.
+        await openMoreOptions(t);
         expect(_picker, findsOneWidget);
         expect(find.text('Into account'), findsOneWidget);
         // UPI (the sheet's default mode) → the default bank, marked.

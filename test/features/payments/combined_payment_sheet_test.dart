@@ -424,7 +424,8 @@ void main() {
         width: width,
         seed: _seed(withC3: false, c2Status: ContractStatus.rolledOver),
       );
-      expect(find.byKey(k('borrower_call')), findsOneWidget);
+      // Record payment (one loan) is the action bar's primary instead.
+      expect(find.byKey(k('profile_record_payment')), findsOneWidget);
       expect(find.byKey(k('combined_payment_button')), findsNothing);
       expect(tester.takeException(), isNull);
     });
@@ -440,7 +441,8 @@ void main() {
         width: width,
         seed: seed,
       );
-      expect(find.byKey(k('borrower_call')), findsOneWidget);
+      // Record payment (one loan) is the action bar's primary instead.
+      expect(find.byKey(k('profile_record_payment')), findsOneWidget);
       expect(find.byKey(k('combined_payment_button')), findsNothing);
     });
 

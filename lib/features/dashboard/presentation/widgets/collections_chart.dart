@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -143,7 +145,22 @@ class _CollectionsChartState extends ConsumerState<CollectionsChart> {
     final perBar = buckets.isEmpty
         ? width
         : (width - AppSizes.chartAxisReserved) / buckets.length;
-    final labelEvery = perBar < AppSizes.chartMinLabelSlot ? 2 : 1;
+    // Show every n-th label, n from the widest label at the current text
+    // scale (never less than the minimum slot), so labels never touch.
+    final scaler = MediaQuery.textScalerOf(context);
+    var widest = 0.0;
+    for (final b in buckets) {
+      final painter = TextPainter(
+        text: TextSpan(text: b.label, style: AppTextStyles.bodySmTabular),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      if (painter.width > widest) widest = painter.width;
+      painter.dispose();
+    }
+    final slot = math.max(widest + AppSpacing.sm, AppSizes.chartMinLabelSlot);
+    final labelEvery = perBar <= 0 ? 1 : math.max(1, (slot / perBar).ceil());
 
     return BarChart(
       BarChartData(
@@ -185,7 +202,9 @@ class _CollectionsChartState extends ConsumerState<CollectionsChart> {
                 final show =
                     i >= 0 &&
                     i < buckets.length &&
-                    (i % labelEvery == 0 || i == buckets.length - 1);
+                    // Counted back from the newest bucket, so the current one is
+                    // always labelled and two labels are never adjacent.
+                    (buckets.length - 1 - i) % labelEvery == 0;
                 return SideTitleWidget(
                   meta: meta,
                   child: Text(

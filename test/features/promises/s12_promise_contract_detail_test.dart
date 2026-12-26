@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../domain/ledger/promise_fixtures.dart';
 import '../contracts/contract_test_support.dart';
+import '../contracts/loan_detail_test_helpers.dart';
 import '../payments/payment_widget_harness.dart';
 
 // Sprint 4 Task 7 (B-4): the Stitch loan (c1, Loan #04) on Sun 3 Dec 2023
@@ -52,7 +53,15 @@ void main() {
         final card = find.byKey(k('promise_card'));
         expect(card, findsOneWidget);
         expect(find.text('Promised ₹14,000 for 5 Dec'), findsOneWidget);
-        expect(find.textContaining('Promised · 5 Dec'), findsWidgets);
+        // The held rows are on the Schedule tab.
+        await openLoanTab(tester, 'Schedule');
+        expect(
+          find.descendant(
+            of: find.byKey(k('row_4')),
+            matching: find.textContaining('Promised · 5 Dec'),
+          ),
+          findsWidgets,
+        );
         expect(tester.takeException(), isNull);
       });
     }
@@ -67,6 +76,9 @@ void main() {
       seed: _seed(amountRs: 4000),
     );
     await pumpFrames(tester);
+    // Overdue ranks above the promise; the card is one tap away.
+    expect(find.byKey(k('overdue_banner')), findsOneWidget);
+    await expandNotices(tester);
     expect(find.byKey(k('promise_card')), findsOneWidget);
     expect(
       find.descendant(

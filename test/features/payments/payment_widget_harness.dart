@@ -118,8 +118,44 @@ Future<void> settleWrites(WidgetTester tester) async {
   await pumpFrames(tester);
 }
 
-/// Taps [key] after scrolling it into view.
+/// Record payment: opens the "More options" section (date, mode, account,
+/// reference, note, files, waive, roll over) when it is collapsed.
+Future<void> openMoreOptions(WidgetTester tester) async {
+  final section = find.byKey(k('more_options'));
+  if (section.evaluate().isEmpty) return;
+  // Open: its first field is on stage.
+  if (find.byKey(k('pay_reference')).evaluate().isNotEmpty) return;
+  final header = find
+      .descendant(of: section, matching: find.byType(InkWell))
+      .first;
+  await tester.ensureVisible(header);
+  await tester.pump();
+  await tester.tap(header);
+  await pumpFrames(tester);
+}
+
+/// Record payment (interest loans): opens the one-line split summary to
+/// the full split card, when it is shown and still closed.
+Future<void> openSplit(WidgetTester tester) async {
+  if (find.byKey(k('interest_split')).evaluate().isNotEmpty) return;
+  final line = find.byKey(k('split_summary'));
+  if (line.evaluate().isEmpty) return;
+  final tap = find.descendant(of: line, matching: find.byType(InkWell)).first;
+  await tester.ensureVisible(tap);
+  await tester.pump();
+  await tester.tap(tap);
+  await pumpFrames(tester);
+}
+
+/// Whether [key] is built but hidden in a collapsed section.
+bool isHiddenOffstage(String key) =>
+    find.byKey(k(key)).evaluate().isEmpty &&
+    find.byKey(k(key), skipOffstage: false).evaluate().isNotEmpty;
+
+/// Taps [key] after scrolling it into view (opening Record payment's
+/// "More options" first when [key] is inside it).
 Future<void> tapKey(WidgetTester tester, String key) async {
+  if (isHiddenOffstage(key)) await openMoreOptions(tester);
   final f = find.byKey(k(key));
   await tester.ensureVisible(f);
   await tester.pump();

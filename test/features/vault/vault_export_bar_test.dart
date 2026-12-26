@@ -79,6 +79,12 @@ void main() {
           textScale: scale,
         );
         expect(tester.takeException(), isNull);
+        // Sprint 7: no sticky export bar on the page; Export statement is
+        // in the ⋮ and opens a sheet (compact) / dialog (wider).
+        expect(_key('vault_export_bar'), findsNothing);
+        await tapVaultMenuItem(tester, 'vault_export');
+        expect(tester.takeException(), isNull);
+        expect(_key('vault_export_sheet'), findsOneWidget);
         expect(_key('vault_export_bar'), findsOneWidget);
         expect(
           _text(tester, 'vault_export_status'),
@@ -91,9 +97,14 @@ void main() {
           expect(size.height, greaterThanOrEqualTo(48));
           expect(size.width, greaterThanOrEqualTo(48));
         }
-        // Sticky at the bottom of the window.
-        final bar = tester.getRect(_key('vault_export_bar'));
-        expect(bar.bottom, tester.view.physicalSize.height);
+        // A bottom sheet on a phone, a dialog on a tablet.
+        expect(
+          find.ancestor(
+            of: _key('vault_export_sheet'),
+            matching: find.byType(width >= 600 ? Dialog : BottomSheet),
+          ),
+          findsOneWidget,
+        );
         if (width >= 840) {
           // Capped like a dialog on a tablet.
           expect(
@@ -113,6 +124,8 @@ void main() {
           width: width,
           textScale: scale,
         );
+        // Sprint 7: Export statement is in the Vault home's ⋮.
+        await tapVaultMenuItem(tester, 'vault_export');
         await tester.tap(_key('vault_export_csv'));
         await pumpFrames(tester);
         expect(tester.takeException(), isNull);
@@ -142,6 +155,8 @@ void main() {
     final gate = Completer<Uint8List>();
     final r = _Recorder(run: (VaultExportJob job) => gate.future);
     await pumpVaultRoute(tester, overrides: _overrides(r));
+    // Sprint 7: Export statement is in the Vault home's ⋮.
+    await tapVaultMenuItem(tester, 'vault_export');
     await tester.tap(_key('vault_export_pdf'));
     await pumpFrames(tester);
     expect(_key('vault_export_progress'), findsOneWidget);
@@ -176,6 +191,8 @@ void main() {
       run: (VaultExportJob job) async => throw StateError('disk full'),
     );
     await pumpVaultRoute(tester, overrides: _overrides(r));
+    // Sprint 7: Export statement is in the Vault home's ⋮.
+    await tapVaultMenuItem(tester, 'vault_export');
     await tester.tap(_key('vault_export_pdf'));
     await pumpFrames(tester);
     expect(find.text("Couldn't create the PDF. Try again."), findsOneWidget);

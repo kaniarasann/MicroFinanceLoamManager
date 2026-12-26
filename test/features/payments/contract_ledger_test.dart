@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nordic_ledger/domain/models/models.dart';
 
 import '../contracts/contract_test_support.dart';
+import '../contracts/loan_detail_test_helpers.dart';
 import 'payment_widget_harness.dart';
 
 void main() {
@@ -10,6 +11,7 @@ void main() {
     WidgetTester t,
   ) async {
     await pumpPayments(t, initial: '/contracts/c1', height: 6000);
+    await openLoanTab(t, 'History');
     expect(find.byKey(k('payment_ledger')), findsOneWidget);
     for (final id in <String>['tx-1', 'tx-2', 'tx-3', 'tx-4']) {
       expect(find.byKey(k('ledger_tx_$id')), findsOneWidget);
@@ -25,6 +27,7 @@ void main() {
       height: 6000,
       role: Role.collector,
     );
+    await openLoanTab(t, 'History');
     expect(find.byKey(k('ledger_tx_tx-4')), findsOneWidget);
     expect(find.byKey(k('reverse_tx-4')), findsNothing);
   });
@@ -33,6 +36,10 @@ void main() {
     WidgetTester t,
   ) async {
     await pumpPayments(t, initial: '/contracts/c1', height: 6000);
+    // Overflow › "Reverse a payment" opens History with the Reverse buttons.
+    await openLoanMenu(t);
+    await t.tap(find.byKey(k('menu_reverse_payment')));
+    await t.pumpAndSettle();
     await tapKey(t, 'reverse_tx-4');
     await pumpFrames(t);
     expect(find.byKey(k('reverse_dialog')), findsOneWidget);
@@ -87,9 +94,12 @@ void main() {
       )
       ..add(old.copyWith(id: 'c2', loanNo: 7, rolledOverFromContractId: 'c1'));
     await pumpPayments(t, initial: '/contracts/c1', seed: seed);
+    await expandNotices(t);
     expect(find.text('Rolled over → Loan #07'), findsOneWidget);
+    await t.ensureVisible(find.byKey(k('rolled_over_to')));
     await t.tap(find.byKey(k('rolled_over_to')));
     await pumpFrames(t);
+    await expandNotices(t);
     expect(find.text('Rolled over from Loan #04'), findsOneWidget);
   });
 }

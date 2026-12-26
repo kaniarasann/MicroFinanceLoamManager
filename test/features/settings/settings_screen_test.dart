@@ -23,32 +23,42 @@ void main() {
       await pumpSettingsApp(tester, width: width, textScale: scale);
       expect(find.byType(SettingsScreen), findsOneWidget);
       for (final k in <String>[
-        'settings_profile',
         'settings_sync',
-        'settings_company',
-        'settings_members',
         'notif_digest',
         'notif_installment',
         'notif_overdue',
-        'settings_change_mpin',
         'settings_biometric',
         'settings_autolock',
         'settings_privacy',
         'settings_terms',
         'settings_version',
-        'settings_sign_out',
-        'settings_delete_account',
       ]) {
         await tester.ensureVisible(key(k));
         await tester.pump();
         expect(key(k), findsOneWidget, reason: k);
       }
+      // IA §4: these live on the More hub only.
+      for (final k in <String>[
+        'settings_profile',
+        'settings_company',
+        'settings_company_name',
+        'settings_members',
+        'settings_join',
+        'settings_register',
+        'settings_reports',
+        'settings_vault',
+        'settings_change_mpin',
+        'settings_sign_out',
+        'settings_delete_account',
+      ]) {
+        expect(key(k), findsNothing, reason: k);
+      }
       expect(tester.takeException(), isNull);
       if (width >= 840) {
-        // Two columns: Security sits right of the profile card.
+        // Two columns: Security sits right of the sync card.
         expect(
-          tester.getTopLeft(key('settings_change_mpin')).dx,
-          greaterThan(tester.getTopRight(key('settings_profile')).dx),
+          tester.getTopLeft(key('settings_biometric')).dx,
+          greaterThan(tester.getTopRight(key('settings_sync')).dx),
         );
       }
     });
@@ -62,22 +72,33 @@ void main() {
     expect(find.textContaining('SMS'), findsNothing);
     expect(find.textContaining('SQLite'), findsNothing);
     expect(find.textContaining('All changes synced'), findsOneWidget);
+  });
+
+  testWidgets('More profile card: the member doc name wins', (
+    WidgetTester tester,
+  ) async {
+    await pumpSettingsApp(tester, openMore: true);
+    expect(key('settings_profile'), findsOneWidget);
     expect(find.text('Asha Rao'), findsNothing); // member doc name wins
     expect(find.text(kAsha.uid), findsOneWidget);
     expect(find.text('Members & invites'), findsOneWidget);
-    expect(find.text('1 member'), findsOneWidget);
+    expect(find.textContaining('All changes synced'), findsOneWidget);
   });
 
-  testWidgets('a collector sees "Members"', (WidgetTester tester) async {
+  testWidgets('a collector sees "Members" (view only)', (
+    WidgetTester tester,
+  ) async {
     await pumpSettingsApp(
       tester,
       role: 'collector',
       owners: const <String>['uid-owner'],
       otherMembers: const <String>['uid-owner'],
+      openMore: true,
     );
     expect(find.text('Members'), findsOneWidget);
+    expect(find.text('View only'), findsOneWidget);
     expect(find.text('Members & invites'), findsNothing);
-    await tapSetting(tester, 'settings_members');
+    await tapSetting(tester, 'more_members');
     expect(find.byType(MembersScreen), findsOneWidget);
   });
 
@@ -123,10 +144,7 @@ void main() {
     final h = await pumpSettingsApp(tester);
     h.notifications.permissionGranted = false;
     // Re-read the permission.
-    await tester.tap(find.text('Dashboard'));
-    await settle(tester);
-    await tester.tap(find.text('Settings').last);
-    await settle(tester);
+    await reopenAppSettings(tester);
     expect(key('notifications_blocked'), findsOneWidget);
     final before = h.notifications.permissionRequests;
     await tapSetting(tester, 'notifications_allow');
@@ -187,14 +205,14 @@ void main() {
   testWidgets('sign out asks first, cancels notifications, signs out', (
     WidgetTester tester,
   ) async {
-    final h = await pumpSettingsApp(tester);
-    await tapSetting(tester, 'settings_sign_out');
+    final h = await pumpSettingsApp(tester, openMore: true);
+    await tapSetting(tester, 'more_sign_out');
     expect(key('sign_out_dialog'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await settle(tester);
     expect(h.repo.signOutCalls, 0);
 
-    await tapSetting(tester, 'settings_sign_out');
+    await tapSetting(tester, 'more_sign_out');
     await tester.tap(key('sign_out_confirm'));
     await settle(tester);
     expect(h.repo.signOutCalls, 1);

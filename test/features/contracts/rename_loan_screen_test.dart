@@ -27,7 +27,7 @@ void main() {
           textScale: scale,
           seed: mistakeSeed(),
         );
-        await tester.tap(find.byKey(k('contract_menu')));
+        await tester.tap(find.byKey(k('action_bar_overflow')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(k('menu_rename_loan')));
         await tester.pumpAndSettle();
@@ -55,7 +55,7 @@ void main() {
         expect(find.textContaining('Shop stock'), findsWidgets);
 
         // Cleared: back to the default name.
-        await tester.tap(find.byKey(k('contract_menu')));
+        await tester.tap(find.byKey(k('action_bar_overflow')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(k('menu_rename_loan')));
         await tester.pumpAndSettle();
@@ -79,8 +79,8 @@ void main() {
       seed: mistakeSeed(),
     );
     expect(find.byKey(k('menu_rename_loan')), findsNothing);
-    if (find.byKey(k('contract_menu')).evaluate().isNotEmpty) {
-      await tester.tap(find.byKey(k('contract_menu')));
+    if (find.byKey(k('action_bar_overflow')).evaluate().isNotEmpty) {
+      await tester.tap(find.byKey(k('action_bar_overflow')));
       await tester.pumpAndSettle();
       expect(find.byKey(k('menu_rename_loan')), findsNothing);
     }

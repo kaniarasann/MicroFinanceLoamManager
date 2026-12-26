@@ -4,39 +4,38 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/money/inr_format.dart';
 import '../../../../core/money/money.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_breakpoints.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/time/civil_date.dart';
-import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/action_bar.dart';
+import '../../../../core/widgets/detail_section.dart';
+import '../../../../core/widgets/detail_tabs.dart';
 import '../../../../core/widgets/empty_state.dart';
-import '../../../../core/widgets/money_text.dart';
 import '../../../../core/widgets/status_pill.dart';
+import '../../../../domain/attachments/attachment_rules.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../../../domain/models/models.dart';
 import '../../../attachments/application/attachment_providers.dart';
+import '../../../attachments/presentation/attachment_flows.dart';
 import '../../../attachments/presentation/widgets/attachment_strip.dart';
 import '../../../attachments/presentation/widgets/payment_attachments_sheet.dart';
 import '../../../company/application/company_providers.dart';
 import '../../../payments/application/payment_providers.dart';
 import '../../../payments/data/payment_repository.dart';
-import '../../../payments/presentation/widgets/add_onboarding_payment_sheet.dart';
 import '../../../payments/presentation/widgets/cancel_loan_dialog.dart';
 import '../../../payments/presentation/widgets/cancel_onboarded_dialog.dart';
 import '../../../payments/presentation/widgets/payment_ledger_list.dart';
 import '../../../payments/presentation/widgets/reverse_opening_dialog.dart';
 import '../../../payments/presentation/widgets/reverse_payment_dialog.dart';
 import '../../../promises/application/promise_providers.dart';
-import '../../../promises/presentation/widgets/contract_promise_section.dart';
-import '../../../rollover/presentation/widgets/rollover_link_banner.dart';
+import '../../../promises/presentation/widgets/promise_sheet.dart';
 import '../../../timeline/presentation/widgets/loan_timeline_view.dart';
 import '../../application/contract_providers.dart';
 import '../../application/interest_labels.dart';
 import '../../application/loan_label.dart';
 import '../../application/onboarding_resumer.dart';
-import '../widgets/contract_header_card.dart';
+import '../widgets/contract_notice_stack.dart';
 import '../widgets/installment_row_card.dart';
 import '../widgets/interest_events_card.dart';
 import '../widgets/interest_owner_action_sheet.dart';
@@ -44,15 +43,18 @@ import '../widgets/interest_period_card.dart';
 import '../widgets/interest_rate_change_sheet.dart';
 import '../widgets/interest_rate_history_card.dart';
 import '../widgets/interest_summary_tiles.dart';
-import '../widgets/undo_interest_event_dialog.dart';
 import '../widgets/ledger_banner.dart';
-import '../widgets/reschedule_sheet.dart';
+import '../widgets/loan_key_terms.dart';
+import '../widgets/loan_summary_header.dart';
 import '../widgets/rename_loan_dialog.dart';
+import '../widgets/reschedule_sheet.dart';
+import '../widgets/undo_interest_event_dialog.dart';
 
-/// `/contracts/{id}`: header, banners, the auto-extension note, filter
-/// chips and the installment timeline (Stitch "7. Contract Installment
-/// Schedule"). Expanded windows show the header left and the timeline
-/// right. Owners and collectors.
+/// `/contracts/{id}` (Stitch v2 "Loan detail", IA § 7.2), for upfront and
+/// interest loans alike: a [LoanSummaryHeader], one [ContractNoticeStack],
+/// a [PrimaryActionBar] (Record payment + the gated overflow) and
+/// [DetailTabs] (Overview · Schedule · History · Files). Expanded windows
+/// keep the loan timeline as a right pane. Owners and collectors.
 class ContractDetailScreen extends ConsumerStatefulWidget {
   const ContractDetailScreen({required this.contractId, super.key});
 
@@ -63,14 +65,32 @@ class ContractDetailScreen extends ConsumerStatefulWidget {
       _ContractDetailScreenState();
 }
 
+/// The tab indexes of [DetailTabs].
+abstract final class _Tab {
+  static const int overview = 0;
+  static const int schedule = 1;
+  static const int history = 2;
+}
+
 class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
   TimelineFilter _filter = TimelineFilter.all;
 
-  /// Expanded windows: the loan timeline replaces the right pane.
+  /// Expanded windows: the loan timeline in the right pane.
   bool _timelineOpen = false;
+
+  /// The selected tab, and a counter that rebuilds [DetailTabs] when an
+  /// overflow action jumps to a tab.
+  int _tab = _Tab.overview;
+  int _tabJump = 0;
 
   void _pay() =>
       unawaited(context.push<void>(AppRoutes.recordPayment(widget.contractId)));
+
+  void _openTab(int tab, {TimelineFilter? filter}) => setState(() {
+    _tab = tab;
+    _tabJump++;
+    if (filter != null) _filter = filter;
+  });
 
   /// C-4: a full-screen route on compact / medium windows, the right pane
   /// (toggled) on expanded ones.
@@ -134,185 +154,406 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
   Widget build(BuildContext context) {
     final async = ref.watch(contractViewProvider(widget.contractId));
     final view = async.value;
-    final Widget body;
-    if (view != null) {
-      body = _body(view);
-    } else if (async.hasError) {
-      body = const EmptyState(
-        title: "Couldn't load this loan",
-        message: 'Check your connection and try again.',
-        icon: Icons.error_outline,
-      );
-    } else if (async.isLoading) {
-      body = const Center(child: CircularProgressIndicator());
-    } else {
-      body = const EmptyState(
-        title: 'Loan not found',
-        message: 'It may have been removed or you no longer have access.',
-        icon: Icons.search_off,
+    if (view == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Loan')),
+        body: SafeArea(
+          top: false,
+          child: async.hasError
+              ? const EmptyState(
+                  title: "Couldn't load this loan",
+                  message: 'Check your connection and try again.',
+                  icon: Icons.error_outline,
+                )
+              : async.isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : const EmptyState(
+                  title: 'Loan not found',
+                  message:
+                      'It may have been removed or you no longer have access.',
+                  icon: Icons.search_off,
+                ),
+        ),
       );
     }
-    final isOwner = ref.watch(currentRoleProvider) == Role.owner;
-    final canReverseOpening =
-        view != null &&
-        isOwner &&
-        canReverseIn(view.contract.status) &&
-        unreversedOpeningBalance(view.snapshot).isNotEmpty;
-    // F2: a cancelled loan whose onboarding payments are not all reversed
-    // yet offers "Finish cancelling".
-    final finishingCancel = view != null && isCancelUnfinished(view.snapshot);
-    final canCancel =
-        view != null &&
-        isOwner &&
-        view.contract.isOnboarded &&
-        (view.contract.status == ContractStatus.active ||
-            view.contract.status == ContractStatus.closed ||
-            finishingCancel);
-    // Task 17b: standard loans get "Cancel loan"; onboarded ones keep
-    // "Cancel onboarded loan" above (exactly one of the two is offered).
-    // Shown on every non-cancelled standard loan so a blocked one explains
-    // why (payments recorded, rolled over).
-    final canCancelLoan =
-        view != null &&
-        isOwner &&
-        !view.contract.isOnboarded &&
-        view.contract.status != ContractStatus.cancelled;
-    final canChangeRate =
-        view != null &&
-        isOwner &&
-        view.contract.isInterest &&
-        view.contract.isActive &&
-        view.interest != null &&
-        !view.interest!.isClosed;
-    // Active and closed loans only: a cancelled or rolled-over loan is
-    // finished, and its page keeps no options menu.
-    final canRename =
-        view != null &&
-        isOwner &&
-        (view.contract.status == ContractStatus.active ||
-            view.contract.status == ContractStatus.closed);
-    final queuePending =
-        ref
-            .watch(onboardingQueueProvider(widget.contractId))
-            .value
-            ?.isPending ??
-        false;
+    final actions = _overflow(view);
+    final bar = _showBar(view)
+        ? PrimaryActionBar(
+            key: const ValueKey<String>('loan_action_bar'),
+            primary: BarAction(
+              key: const ValueKey<String>('record_repayment'),
+              icon: Icons.payments_outlined,
+              label: 'Record payment',
+              onPressed: _pay,
+            ),
+            secondary: actions,
+            overflowKey: const ValueKey<String>('action_bar_overflow'),
+            overflowTooltip: 'Loan options',
+            fillWidth: !WindowSize.of(context).isExpanded,
+          )
+        // No Record payment (closed, cancelled or settled): the same ⋮
+        // stays, inline under the notices, with the same items and gates.
+        : actions.isEmpty
+        ? null
+        : PrimaryActionBar.overflowOnly(
+            key: const ValueKey<String>('loan_overflow_bar'),
+            secondary: actions,
+            overflowKey: const ValueKey<String>('action_bar_overflow'),
+            overflowTooltip: 'Loan options',
+          );
+    final sticky = bar != null && bar.primary != null;
+    final expanded = WindowSize.of(context).isExpanded;
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          view == null
-              ? 'Loan'
-              : view.contract.isInterest
-              ? 'Interest loan'
-              : 'Loan schedule',
+          '${loanLabel(view.contract.loanNo)} · ${view.contract.borrowerName}',
+          overflow: TextOverflow.ellipsis,
         ),
         actions: <Widget>[
-          if (view != null)
-            IconButton(
-              key: const ValueKey<String>('open_timeline'),
-              tooltip: _timelineOpen ? 'Close timeline' : 'Timeline',
-              isSelected: _timelineOpen,
-              icon: const Icon(Icons.timeline),
-              onPressed: _toggleTimeline,
-            ),
-          if (canRename ||
-              canReverseOpening ||
-              canCancel ||
-              canCancelLoan ||
-              canChangeRate)
-            PopupMenuButton<String>(
-              key: const ValueKey<String>('contract_menu'),
-              tooltip: 'Loan options',
-              icon: const Icon(Icons.more_vert),
-              onSelected: (String v) => unawaited(switch (v) {
-                'cancel_onboarded' => showCancelOnboardedDialog(
-                  context,
-                  view: view,
-                  queuePending: queuePending,
-                ),
-                'cancel_loan' => showCancelLoanDialog(context, view: view),
-                'rename' => showRenameLoanDialog(
-                  context,
-                  contract: view.contract,
-                ),
-                'change_rate' => showInterestRateChangeSheet(
-                  context,
-                  view: view,
-                ),
-                _ => showReverseOpeningDialog(context, view: view),
-              }),
-              itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-                if (canRename)
-                  const PopupMenuItem<String>(
-                    key: ValueKey<String>('menu_rename_loan'),
-                    value: 'rename',
-                    child: Text('Rename loan'),
-                  ),
-                if (canChangeRate)
-                  const PopupMenuItem<String>(
-                    key: ValueKey<String>('menu_change_rate'),
-                    value: 'change_rate',
-                    child: Text('Change interest rate'),
-                  ),
-                if (canReverseOpening)
-                  const PopupMenuItem<String>(
-                    key: ValueKey<String>('reverse_opening_balance'),
-                    value: 'reverse_opening',
-                    child: Text('Reverse opening balance'),
-                  ),
-                if (canCancel)
-                  PopupMenuItem<String>(
-                    key: const ValueKey<String>('cancel_onboarded_loan'),
-                    value: 'cancel_onboarded',
-                    child: Text(
-                      finishingCancel
-                          ? 'Finish cancelling'
-                          : 'Cancel onboarded loan',
-                    ),
-                  ),
-                if (canCancelLoan)
-                  const PopupMenuItem<String>(
-                    key: ValueKey<String>('cancel_loan'),
-                    value: 'cancel_loan',
-                    child: Text('Cancel loan'),
-                  ),
-              ],
-            ),
+          IconButton(
+            key: const ValueKey<String>('open_timeline'),
+            tooltip: _timelineOpen ? 'Close timeline' : 'Timeline',
+            isSelected: _timelineOpen,
+            icon: const Icon(Icons.timeline),
+            onPressed: _toggleTimeline,
+          ),
         ],
       ),
-      body: SafeArea(top: false, child: body),
-      bottomNavigationBar: view == null ? null : _footer(view),
+      body: SafeArea(top: false, child: _body(view, bar: bar)),
+      bottomNavigationBar: !sticky || expanded
+          ? null
+          : DecoratedBox(
+              decoration: const BoxDecoration(
+                color: AppColors.surface,
+                border: Border(top: BorderSide(color: AppColors.border)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(padding: AppInsets.cardCompact, child: bar),
+              ),
+            ),
     );
   }
 
-  Widget _body(ContractView view) {
+  /// Record payment is offered where the old footer was: an active loan
+  /// that is not settled (upfront) / not closed (interest).
+  static bool _showBar(ContractView view) {
+    final ip = view.interest;
+    if (view.contract.isInterest && ip != null) {
+      return view.contract.isActive && !ip.isClosed;
+    }
+    return view.contract.isActive && !view.projection.isSettled;
+  }
+
+  /// The loan's secondary actions, each with exactly its legacy gate.
+  List<BarAction> _overflow(ContractView view) {
+    final c = view.contract;
+    final p = view.projection;
+    final ip = view.interest;
+    final interest = c.isInterest && ip != null;
+    final isOwner = ref.watch(currentRoleProvider) == Role.owner;
+    final cancelled = c.status == ContractStatus.cancelled;
+    final promise = ref.watch(contractPromiseViewProvider(c.id));
+    // N9b: no open promise, an active loan, something overdue or due today.
+    final canPromise =
+        promise != null &&
+        !cancelled &&
+        promise.open == null &&
+        c.isActive &&
+        promisableAmount(p).isPositive;
+    // LO-17: the rows' Reschedule (active, an overdue installment doc).
+    final canReschedule =
+        !interest &&
+        c.isActive &&
+        p.rows.any(
+          (ProjectedRow r) =>
+              r.status == RowStatus.overdue && r.installmentId != null,
+        );
+    // LO-27: Record payment's Rollover entry points (owner, active, upfront).
+    final canRollover = isOwner && c.isActive && !interest;
+    final canReverse = isOwner && canReverseIn(c.status);
+    final reversed = <String>{
+      for (final t in view.transactions)
+        if (t.type == TxType.reversal && t.reversesTxId != null)
+          t.reversesTxId!,
+    };
+    final hasReversible = view.transactions.any(
+      (LedgerTransaction t) =>
+          (t.type == TxType.payment || t.type == TxType.waiver) &&
+          !reversed.contains(t.id),
+    );
+    final interestActive = interest && c.isActive && !ip.isClosed;
+    final actionable = interestActive && isOwner
+        ? <InterestPeriod>[
+            for (final period in ip.periods)
+              if (period.status == InterestPeriodStatus.overdue &&
+                  period.unpaidInterest.isPositive)
+                period,
+          ]
+        : const <InterestPeriod>[];
+    final canReverseOpening =
+        isOwner &&
+        canReverseIn(c.status) &&
+        unreversedOpeningBalance(view.snapshot).isNotEmpty;
+    // F2: a cancelled loan whose onboarding payments are not all reversed
+    // yet offers "Finish cancelling".
+    final finishingCancel = isCancelUnfinished(view.snapshot);
+    final canCancel =
+        isOwner &&
+        c.isOnboarded &&
+        (c.status == ContractStatus.active ||
+            c.status == ContractStatus.closed ||
+            finishingCancel);
+    // Task 17b: standard loans get "Cancel loan"; onboarded ones "Cancel
+    // onboarded loan" (exactly one of the two).
+    final canCancelLoan =
+        isOwner && !c.isOnboarded && c.status != ContractStatus.cancelled;
+    final canChangeRate = isOwner && interestActive;
+    // Active and closed loans only.
+    final canRename =
+        isOwner &&
+        (c.status == ContractStatus.active ||
+            c.status == ContractStatus.closed);
+    final queuePending =
+        ref.watch(onboardingQueueProvider(c.id)).value?.isPending ?? false;
+    final attachments =
+        ref.watch(attachmentsForContractProvider(c.id)).value ??
+        const <Attachment>[];
+    final own = <Attachment>[
+      for (final a
+          in attachmentsByParent(attachments)[c.id] ?? const <Attachment>[])
+        if (a.isActive) a,
+    ];
+    return <BarAction>[
+      if (canPromise)
+        BarAction(
+          key: const ValueKey<String>('promise_to_pay'),
+          icon: Icons.handshake_outlined,
+          label: 'Promise to pay',
+          onPressed: () => unawaited(showPromiseSheet(context, c.id)),
+        ),
+      if (canReschedule)
+        BarAction(
+          key: const ValueKey<String>('menu_reschedule'),
+          icon: Icons.event_repeat_outlined,
+          label: 'Reschedule',
+          onPressed: () =>
+              _openTab(_Tab.schedule, filter: TimelineFilter.missed),
+        ),
+      if (actionable.isNotEmpty)
+        BarAction(
+          key: const ValueKey<String>('menu_interest_actions'),
+          icon: Icons.tune,
+          label: 'Interest actions',
+          onPressed: () => actionable.length == 1
+              ? unawaited(
+                  showInterestOwnerActionSheet(
+                    context,
+                    view: view,
+                    period: actionable.single,
+                  ),
+                )
+              : _openTab(_Tab.schedule),
+        ),
+      if (canChangeRate)
+        BarAction(
+          key: const ValueKey<String>('menu_change_rate'),
+          icon: Icons.percent,
+          label: 'Change interest rate',
+          onPressed: () =>
+              unawaited(showInterestRateChangeSheet(context, view: view)),
+        ),
+      if (canRollover)
+        BarAction(
+          key: const ValueKey<String>('menu_rollover'),
+          icon: Icons.autorenew,
+          label: 'Roll over',
+          onPressed: () =>
+              unawaited(context.push<void>(AppRoutes.rollover(c.id))),
+        ),
+      if (canReverse && hasReversible)
+        BarAction(
+          key: const ValueKey<String>('menu_reverse_payment'),
+          icon: Icons.undo,
+          label: 'Reverse a payment',
+          onPressed: () => _openTab(_Tab.history),
+        ),
+      BarAction(
+        key: const ValueKey<String>('menu_add_attachment'),
+        icon: Icons.attach_file,
+        label: 'Add attachment',
+        onPressed: remainingAttachmentSlots(own.length) == 0
+            ? null
+            : () => unawaited(
+                addAttachmentTo(
+                  context,
+                  ref,
+                  parent: AttachmentParent.contract(c),
+                  current: own,
+                ),
+              ),
+      ),
+      if (canRename)
+        BarAction(
+          key: const ValueKey<String>('menu_rename_loan'),
+          icon: Icons.edit_outlined,
+          label: 'Rename loan',
+          onPressed: () =>
+              unawaited(showRenameLoanDialog(context, contract: c)),
+        ),
+      if (canReverseOpening)
+        BarAction(
+          key: const ValueKey<String>('reverse_opening_balance'),
+          icon: Icons.history,
+          label: 'Reverse opening balance',
+          onPressed: () =>
+              unawaited(showReverseOpeningDialog(context, view: view)),
+        ),
+      if (canCancel)
+        BarAction(
+          key: const ValueKey<String>('cancel_onboarded_loan'),
+          icon: Icons.block,
+          label: finishingCancel
+              ? 'Finish cancelling'
+              : 'Cancel onboarded loan',
+          destructive: true,
+          onPressed: () => unawaited(
+            showCancelOnboardedDialog(
+              context,
+              view: view,
+              queuePending: queuePending,
+            ),
+          ),
+        ),
+      if (canCancelLoan)
+        BarAction(
+          key: const ValueKey<String>('cancel_loan'),
+          icon: Icons.block,
+          label: 'Cancel loan',
+          destructive: true,
+          onPressed: () => unawaited(showCancelLoanDialog(context, view: view)),
+        ),
+    ];
+  }
+
+  Widget _body(ContractView view, {required PrimaryActionBar? bar}) {
+    final ip = view.interest;
+    final interest = view.contract.isInterest && ip != null;
+    return _layout(
+      view,
+      bar: bar,
+      tabs: <DetailTab>[
+        DetailTab(
+          label: 'Overview',
+          builder: (BuildContext _) =>
+              interest ? _interestOverview(view, ip) : _overview(view),
+        ),
+        DetailTab(
+          label: 'Schedule',
+          builder: (BuildContext _) =>
+              interest ? _interestSchedule(view, ip) : _schedule(view),
+        ),
+        DetailTab(
+          label: 'History',
+          builder: (BuildContext _) => _history(view),
+        ),
+        DetailTab(label: 'Files', builder: (BuildContext _) => _files(view)),
+      ],
+    );
+  }
+
+  /// The shared skeleton: header, notices, action bar (inline on expanded,
+  /// sticky on compact / medium) and tabs; the expanded timeline pane.
+  Widget _layout(
+    ContractView view, {
+    required PrimaryActionBar? bar,
+    required List<DetailTab> tabs,
+  }) {
     final window = WindowSize.of(context);
     final margin = window.margin;
-    final isOwner = ref.watch(currentRoleProvider) == Role.owner;
-    // A cancelled loan collects nothing: no overdue / excess banners, no
-    // auto-extension note or rows (attempt 6).
-    final promise = ref.watch(contractPromiseViewProvider(view.contract.id));
-    final cancelled = view.contract.status == ContractStatus.cancelled;
-    final summary = <Widget>[
-      ContractHeaderCard(projection: view.projection),
-      ..._links(view.contract),
-      ..._onboardingSync(view, isOwner: isOwner),
-      if (!cancelled) ..._banners(view.projection, promise),
-      // Task 8 hook: the promise card and its actions grow in here.
-      ContractPromiseSection(view: view, promise: promise),
-      if (cancelled) ...<Widget>[
+    final expanded = window.isExpanded;
+    final children = <Widget>[
+      LoanSummaryHeader(view: view),
+      ContractNoticeStack(view: view, expanded: expanded),
+      // Inline on expanded, and the ⋮-only bar of a loan with no Record
+      // payment; otherwise it is the sticky bottom bar.
+      if (bar != null && (expanded || bar.primary == null)) ...<Widget>[
         const SizedBox(height: AppSpacing.md),
-        LedgerBanner(
-          key: const ValueKey<String>('cancelled_note'),
-          text:
-              'This loan is cancelled'
-              '${_cancelledBy(view.contract)}. Nothing is due or collected '
-              'on it, and it is left out of the dashboard.',
-          kind: StatusKind.neutral,
-          icon: Icons.block,
+        Align(alignment: AlignmentDirectional.centerStart, child: bar),
+      ],
+      const SizedBox(height: AppSpacing.lg),
+      KeyedSubtree(
+        key: const ValueKey<String>('loan_tabs'),
+        child: DetailTabs(
+          key: ValueKey<int>(_tabJump),
+          initialIndex: _tab,
+          onChanged: (int i) => _tab = i,
+          tabs: tabs,
         ),
-      ] else ...<Widget>[
-        const SizedBox(height: AppSpacing.md),
+      ),
+    ];
+    if (!expanded) {
+      return ListView(
+        key: const ValueKey<String>('contract_timeline_pane'),
+        padding: EdgeInsets.fromLTRB(
+          margin,
+          AppSpacing.md,
+          margin,
+          AppSpacing.lg,
+        ),
+        children: children,
+      );
+    }
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: WindowSize.maxContentWidth),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              flex: 2,
+              child: ListView(
+                key: const ValueKey<String>('contract_summary_pane'),
+                padding: EdgeInsets.fromLTRB(
+                  margin,
+                  AppSpacing.md,
+                  _timelineOpen ? AppSpacing.md : margin,
+                  AppSpacing.lg,
+                ),
+                children: children,
+              ),
+            ),
+            if (_timelineOpen) Expanded(child: _timelinePane(margin)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static Widget _gapped(List<Widget> children) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: <Widget>[
+      for (var i = 0; i < children.length; i++) ...<Widget>[
+        if (i > 0) const SizedBox(height: AppSpacing.md),
+        children[i],
+      ],
+    ],
+  );
+
+  /// "How this loan works" (collapsed): the always-on explainer (N11 / I9).
+  /// A cancelled loan has none.
+  static Widget _howItWorks(Widget note) => DetailSection(
+    key: const ValueKey<String>('how_this_loan_works'),
+    title: 'How this loan works',
+    child: note,
+  );
+
+  Widget _overview(ContractView view) => _gapped(<Widget>[
+    LoanKeyTerms(projection: view.projection),
+    if (view.contract.status != ContractStatus.cancelled)
+      _howItWorks(
         const LedgerBanner(
           key: ValueKey<String>('extension_note'),
           text:
@@ -321,8 +562,54 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
           kind: StatusKind.info,
           icon: Icons.info_outline,
         ),
-      ],
-    ];
+      ),
+  ]);
+
+  Widget _interestOverview(ContractView view, InterestProjection ip) {
+    final c = view.contract;
+    final isOwner = ref.watch(currentRoleProvider) == Role.owner;
+    final active = c.isActive && !ip.isClosed;
+    final canUndo =
+        isOwner &&
+        (c.status == ContractStatus.active ||
+            c.status == ContractStatus.closed);
+    return _gapped(<Widget>[
+      InterestSummaryTiles(interest: ip),
+      LoanKeyTerms(projection: view.projection),
+      InterestRateHistoryCard(
+        interest: ip,
+        onChangeRate: isOwner && active
+            ? () => unawaited(showInterestRateChangeSheet(context, view: view))
+            : null,
+      ),
+      if (view.events.isNotEmpty)
+        InterestEventsCard(
+          events: view.events,
+          onUndo: canUndo
+              ? (ContractEvent e) => unawaited(
+                  showUndoInterestEventDialog(context, view: view, event: e),
+                )
+              : null,
+        ),
+      if (c.status != ContractStatus.cancelled)
+        _howItWorks(
+          const LedgerBanner(
+            key: ValueKey<String>('interest_note'),
+            text:
+                'Interest is charged on the principal at the start of each '
+                'period. Payments clear overdue interest first, then the '
+                'current period, then principal.',
+            kind: StatusKind.info,
+            icon: Icons.info_outline,
+          ),
+        ),
+    ]);
+  }
+
+  Widget _schedule(ContractView view) {
+    final promise = ref.watch(contractPromiseViewProvider(view.contract.id));
+    // A cancelled loan collects nothing: no auto-extension rows.
+    final cancelled = view.contract.status == ContractStatus.cancelled;
     final rows = <ProjectedRow>[
       for (final r in view.projection.rows)
         if (_filter.matches(r) && !(cancelled && r.isExtension)) r,
@@ -331,320 +618,44 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
       (ProjectedRow r) => r.countsAsCycle,
     );
     final last = cycles.isEmpty ? null : cycles.last;
-    Widget rowCard(ProjectedRow r) => Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-      child: InstallmentRowCard(
-        key: ValueKey<String>('row_${r.seq}'),
-        row: r,
-        view: view,
-        isLast: identical(r, last),
-        held: promise?.heldOn(r) ?? Money.zero,
-        promisedOn: promise?.open?.promisedOn,
-        onCollect: view.contract.isActive ? _pay : null,
-        onReschedule: view.contract.isActive && r.installmentId != null
-            ? () => unawaited(showRescheduleSheet(context, view: view, row: r))
-            : null,
-      ),
-    );
-    final attachmentsAsync = ref.watch(
-      attachmentsForContractProvider(view.contract.id),
-    );
-    final byParent = attachmentsByParent(
-      attachmentsAsync.value ?? const <Attachment>[],
-    );
-    final chips = _chips();
-    final ledger = PaymentLedgerList(
-      transactions: view.transactions,
-      // Not on rolled-over / cancelled loans (the repository refuses too).
-      canReverse: isOwner && canReverseIn(view.contract.status),
-      onReverse: (LedgerTransaction tx) =>
-          unawaited(showReversePaymentDialog(context, view: view, tx: tx)),
-      attachmentsByTx: byParent,
-      onAttachments: (LedgerTransaction tx, LedgerTransaction? reversal) =>
-          unawaited(
-            showPaymentAttachmentsSheet(
-              context,
-              contract: view.contract,
-              payment: tx,
-              reversal: reversal,
-            ),
-          ),
-    );
-    final attachments = Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.md),
-      child: AttachmentStrip(
-        key: const ValueKey<String>('contract_attachments'),
-        attachments: byParent[view.contract.id] ?? const <Attachment>[],
-        parent: AttachmentParent.contract(view.contract),
-        loading: attachmentsAsync.isLoading && !attachmentsAsync.hasValue,
-      ),
-    );
-    final ip = view.interest;
-    if (view.contract.isInterest && ip != null) {
-      return _interestBody(
-        view,
-        ip,
-        isOwner: isOwner,
-        ledger: ledger,
-        attachments: attachments,
-      );
-    }
-    final empty = Padding(
-      padding: AppInsets.emptyState,
-      child: Text(
-        'No ${_filter.label.toLowerCase()} installments.',
-        textAlign: TextAlign.center,
-        style: AppTextStyles.bodyMd.copyWith(color: AppColors.textSecondary),
-      ),
-    );
-
-    if (window.isExpanded) {
-      return Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            maxWidth: WindowSize.maxContentWidth,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Expanded(
-                flex: 2,
-                child: ListView(
-                  key: const ValueKey<String>('contract_summary_pane'),
-                  padding: EdgeInsets.fromLTRB(
-                    margin,
-                    AppSpacing.md,
-                    AppSpacing.md,
-                    AppSpacing.lg,
-                  ),
-                  children: <Widget>[...summary, ledger, attachments],
-                ),
-              ),
-              Expanded(
-                flex: 3,
-                child: _timelineOpen
-                    ? _timelinePane(margin)
-                    : ListView(
-                        key: const ValueKey<String>('contract_timeline_pane'),
-                        padding: EdgeInsets.fromLTRB(
-                          AppSpacing.md,
-                          AppSpacing.md,
-                          margin,
-                          AppSpacing.lg,
-                        ),
-                        children: <Widget>[
-                          chips,
-                          const SizedBox(height: AppSpacing.md),
-                          if (rows.isEmpty) empty,
-                          for (final r in rows) rowCard(r),
-                        ],
-                      ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    return ListView(
-      key: const ValueKey<String>('contract_timeline_pane'),
-      padding: EdgeInsets.fromLTRB(
-        margin,
-        AppSpacing.md,
-        margin,
-        AppSpacing.lg,
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        ...summary,
-        const SizedBox(height: AppSpacing.lg),
-        chips,
+        _chips(),
         const SizedBox(height: AppSpacing.md),
-        if (rows.isEmpty) empty,
-        for (final r in rows) rowCard(r),
-        ledger,
-        attachments,
+        if (rows.isEmpty)
+          Padding(
+            padding: AppInsets.emptyState,
+            child: Text(
+              'No ${_filter.label.toLowerCase()} installments.',
+              textAlign: TextAlign.center,
+              style: AppTextStyles.bodyMd.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+        for (final r in rows)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: InstallmentRowCard(
+              key: ValueKey<String>('row_${r.seq}'),
+              row: r,
+              view: view,
+              isLast: identical(r, last),
+              held: promise?.heldOn(r) ?? Money.zero,
+              promisedOn: promise?.open?.promisedOn,
+              onCollect: view.contract.isActive ? _pay : null,
+              onReschedule: view.contract.isActive && r.installmentId != null
+                  ? () => unawaited(
+                      showRescheduleSheet(context, view: view, row: r),
+                    )
+                  : null,
+            ),
+          ),
       ],
     );
   }
-
-  /// " by Ravi: Entered by mistake" when the cancel recorded who and why
-  /// (Task 17b); empty on older cancelled docs.
-  static String _cancelledBy(Contract c) {
-    final name = c.cancelledByName;
-    final reason = c.cancelledReason;
-    return '${name == null ? '' : ' by $name'}'
-        '${reason == null ? '' : ': $reason'}';
-  }
-
-  List<Widget> _links(Contract c) {
-    final to = c.rolledOverToContractId;
-    final from = c.rolledOverFromContractId;
-    return <Widget>[
-      if (to != null) ...<Widget>[
-        const SizedBox(height: AppSpacing.md),
-        RolloverLinkBanner(linkedContractId: to, forward: true),
-      ],
-      if (from != null) ...<Widget>[
-        const SizedBox(height: AppSpacing.md),
-        RolloverLinkBanner(linkedContractId: from, forward: false),
-      ],
-    ];
-  }
-
-  /// "Onboarding incomplete: X of Y payments synced" when fewer onboarding
-  /// payments are on this device than the onboarding wrote, with the
-  /// owner's "Add missing onboarding payment" action.
-  List<Widget> _onboardingSync(ContractView view, {required bool isOwner}) {
-    final sync = OnboardingSync.of(view.snapshot);
-    if (view.contract.status == ContractStatus.cancelled) {
-      if (!isCancelUnfinished(view.snapshot)) return const <Widget>[];
-      final left = unreversedOnboardingPayments(view.snapshot).length;
-      return <Widget>[
-        const SizedBox(height: AppSpacing.md),
-        LedgerBanner(
-          key: const ValueKey<String>('cancel_unfinished_banner'),
-          text:
-              'Cancel not finished: $left onboarding '
-              '${left == 1 ? 'payment is' : 'payments are'} not reversed yet.',
-          kind: StatusKind.overdue,
-          icon: Icons.report_outlined,
-        ),
-        if (isOwner) ...<Widget>[
-          const SizedBox(height: AppSpacing.sm),
-          OutlinedButton.icon(
-            key: const ValueKey<String>('finish_cancelling'),
-            onPressed: () => unawaited(
-              showCancelOnboardedDialog(
-                context,
-                view: view,
-                queuePending: false,
-              ),
-            ),
-            icon: const Icon(Icons.undo),
-            label: const Text('Finish cancelling'),
-          ),
-        ],
-      ];
-    }
-    if (sync == null) return const <Widget>[];
-    final queue = ref.watch(onboardingQueueProvider(view.contract.id)).value;
-    // F4: only an active loan is "finishing"; a pending list on a closed or
-    // rolled-over loan falls back to the incomplete banner (+ repair where
-    // valid).
-    if (queue != null &&
-        queue.isPending &&
-        sync.isIncomplete &&
-        view.contract.isActive) {
-      // The sync list is still being written (an owner device resumes it
-      // once batch 1 is on the server): not an error, no repair.
-      return <Widget>[
-        const SizedBox(height: AppSpacing.md),
-        LedgerBanner(
-          key: const ValueKey<String>('onboarding_finishing_banner'),
-          text:
-              'Finishing onboarding sync… ${sync.synced} of '
-              '${sync.expected} payments. This completes automatically on '
-              "an owner's phone when it is online.",
-          kind: StatusKind.info,
-          icon: Icons.cloud_sync_outlined,
-        ),
-      ];
-    }
-    if (sync.isOvershoot) {
-      final over = sync.overshoot;
-      final by = over.isPositive
-          ? formatInr(over)
-          : '${sync.synced - sync.expected} '
-                '${sync.synced - sync.expected == 1 ? 'payment' : 'payments'}';
-      return <Widget>[
-        const SizedBox(height: AppSpacing.md),
-        LedgerBanner(
-          key: const ValueKey<String>('onboarding_overshoot_banner'),
-          text:
-              'Onboarding payments exceed what was onboarded by $by. '
-              'Review and reverse the duplicate.',
-          kind: StatusKind.overdue,
-          icon: Icons.report_outlined,
-        ),
-      ];
-    }
-    if (!sync.isIncomplete) return const <Widget>[];
-    final missing = sync.missing;
-    final confirmed =
-        ref
-            .watch(contractTransactionsConfirmedProvider(view.contract.id))
-            .value ??
-        false;
-    final cap = sync.repairCap(view.snapshot.outstanding);
-    return <Widget>[
-      const SizedBox(height: AppSpacing.md),
-      LedgerBanner(
-        key: const ValueKey<String>('onboarding_incomplete_banner'),
-        text:
-            'Onboarding incomplete: ${sync.synced} of ${sync.expected} '
-            'payments synced'
-            '${missing.isPositive ? ' · ${formatInr(missing)} missing' : ''}. '
-            'Payments still queued on the phone that onboarded this loan '
-            'will appear when it syncs. Check that phone first.',
-        kind: StatusKind.upcoming,
-        icon: Icons.sync_problem_outlined,
-      ),
-      if (isOwner && view.contract.isActive && cap.isPositive) ...<Widget>[
-        const SizedBox(height: AppSpacing.sm),
-        OutlinedButton.icon(
-          key: const ValueKey<String>('add_missing_onboarding_payment'),
-          // Only on a server-confirmed snapshot: a cached view may simply
-          // not have the other phone's batches yet.
-          onPressed: confirmed
-              ? () => unawaited(
-                  showAddOnboardingPaymentSheet(context, view: view),
-                )
-              : null,
-          icon: Icon(confirmed ? Icons.add : Icons.cloud_sync_outlined),
-          label: Text(
-            confirmed ? 'Add missing onboarding payment' : 'Waiting for sync…',
-          ),
-        ),
-      ],
-    ];
-  }
-
-  /// The overdue banner shows what is still overdue after an open
-  /// promise's hold (B-4); without one, the projection's figures.
-  List<Widget> _banners(ContractProjection p, PromiseView? promise) {
-    final n = effectiveOverdueCount(p, promise);
-    final amount = promise?.effectiveOverdue ?? p.overdueAmount;
-    final days = effectiveMaxDaysOverdue(p, promise);
-    return <Widget>[
-      if (amount.isPositive) ...<Widget>[
-        const SizedBox(height: AppSpacing.md),
-        LedgerBanner(
-          key: const ValueKey<String>('overdue_banner'),
-          text:
-              '$n overdue '
-              '${n == 1 ? 'installment' : 'installments'} · '
-              '${formatInr(amount)} · ${days}d late',
-          kind: StatusKind.overdue,
-          icon: Icons.warning_amber_rounded,
-        ),
-      ],
-      ..._excessBanner(p),
-    ];
-  }
-
-  List<Widget> _excessBanner(ContractProjection p) => <Widget>[
-    if (p.hasExcess) ...<Widget>[
-      const SizedBox(height: AppSpacing.md),
-      LedgerBanner(
-        key: const ValueKey<String>('excess_banner'),
-        text:
-            'Excess collected ${formatInr(p.excess)}. Review and reverse '
-            'the duplicate payment.',
-        kind: StatusKind.upcoming,
-        icon: Icons.report_outlined,
-      ),
-    ],
-  ];
 
   Widget _chips() => SingleChildScrollView(
     scrollDirection: Axis.horizontal,
@@ -663,361 +674,128 @@ class _ContractDetailScreenState extends ConsumerState<ContractDetailScreen> {
     ),
   );
 
-  Widget? _footer(ContractView view) {
-    final ip = view.interest;
-    if (view.contract.isInterest && ip != null) {
-      return _interestFooter(view, ip);
-    }
-    final p = view.projection;
-    if (!view.contract.isActive || p.isSettled) return null;
-    final immediate = view.immediate;
-    final next = p.nextDue;
-    final label = immediate.isPositive
-        ? 'Immediate action · Collect ${formatInr(immediate)}'
-        : next == null
-        ? 'Outstanding ${formatInr(p.outstanding)}'
-        : 'Next due ${formatInr(next.remaining)} · '
-              '${formatCivilDateDayMonth(next.dueDate)}';
-    // The amount to collect stays the raw one (payments ignore promises);
-    // only the overdue colour follows the hold.
-    final overdue =
-        ref
-            .watch(contractPromiseViewProvider(view.contract.id))
-            ?.hasEffectiveOverdue ??
-        p.hasOverdue;
-    return _footerBar(
-      label: label,
-      color: immediate.isPositive && overdue
-          ? AppColors.overdue
-          : AppColors.textPrimary,
-    );
-  }
-
-  Widget _footerBar({required String label, required Color color}) =>
-      DecoratedBox(
-        decoration: const BoxDecoration(
-          color: AppColors.surface,
-          border: Border(top: BorderSide(color: AppColors.border)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: AppInsets.cardCompact,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Text(
-                  label,
-                  key: const ValueKey<String>('contract_footer_label'),
-                  style: AppTextStyles.labelLgTabular.copyWith(color: color),
-                  maxLines: 2,
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                FilledButton(
-                  key: const ValueKey<String>('record_repayment'),
-                  onPressed: _pay,
-                  child: const Text('Record repayment'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-
-  /// Interest loan detail (Stitch 11c): header, tiles, banners, next due,
-  /// rate history, owner actions, the period timeline, ledger and
-  /// attachments. No reschedule (periods have no installment docs).
-  Widget _interestBody(
-    ContractView view,
-    InterestProjection ip, {
-    required bool isOwner,
-    required Widget ledger,
-    required Widget attachments,
-  }) {
-    final window = WindowSize.of(context);
-    final margin = window.margin;
+  /// Interest periods (no installment docs, so no Reschedule).
+  Widget _interestSchedule(ContractView view, InterestProjection ip) {
     final c = view.contract;
-    final p = view.projection;
-    final cancelled = c.status == ContractStatus.cancelled;
+    final isOwner = ref.watch(currentRoleProvider) == Role.owner;
     final active = c.isActive && !ip.isClosed;
-    final canUndo =
-        isOwner &&
-        (c.status == ContractStatus.active ||
-            c.status == ContractStatus.closed);
-    final next = ip.nextDue;
     final promise = ref.watch(contractPromiseViewProvider(c.id));
     // The overlay only when its promise holds money (else the raw figures).
     final hold = promise != null && promise.isHolding ? promise : null;
-    final rowByPeriod = <int, ProjectedRow>{for (final r in p.rows) r.seq: r};
-    final summary = <Widget>[
-      Column(
-        key: const ValueKey<String>('interest_header'),
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(c.borrowerName, style: AppTextStyles.headlineSm),
-          Text(
-            '${hasLoanName(c) ? '${loanName(c)} · ' : ''}'
-            '${loanLabel(c.loanNo)} · Interest per period · '
-            '${frequencyLabel(c.frequency)}',
-            style: AppTextStyles.bodyMdTabular.copyWith(
-              color: AppColors.textSecondary,
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: AppSpacing.md),
-      InterestSummaryTiles(interest: ip),
-      ..._links(c),
-      if (cancelled) ...<Widget>[
-        const SizedBox(height: AppSpacing.md),
-        LedgerBanner(
-          key: const ValueKey<String>('cancelled_note'),
-          text:
-              'This loan is cancelled'
-              '${_cancelledBy(c)}. Nothing is due or collected '
-              'on it, and it is left out of the dashboard.',
-          kind: StatusKind.neutral,
-          icon: Icons.block,
-        ),
-      ] else ...<Widget>[
-        if (hold?.hasEffectiveOverdue ?? ip.hasOverdue) ...<Widget>[
-          const SizedBox(height: AppSpacing.md),
-          LedgerBanner(
-            key: const ValueKey<String>('overdue_banner'),
-            text: hold == null
-                ? interestOverdueLabel(ip)
-                : _heldInterestOverdueLabel(p, hold),
-            kind: StatusKind.overdue,
-            icon: Icons.warning_amber_rounded,
-          ),
-        ],
-        // Task 8 hook: the promise card and its actions grow in here.
-        ContractPromiseSection(view: view, promise: promise),
-        if (p.hasExcess) ...<Widget>[
-          const SizedBox(height: AppSpacing.md),
-          LedgerBanner(
-            key: const ValueKey<String>('excess_banner'),
-            text:
-                'Excess collected ${formatInr(p.excess)}. Review and reverse '
-                'the duplicate payment.',
-            kind: StatusKind.upcoming,
-            icon: Icons.report_outlined,
-          ),
-        ],
-        if (ip.isClosed) ...<Widget>[
-          const SizedBox(height: AppSpacing.md),
-          LedgerBanner(
-            key: const ValueKey<String>('interest_closed_note'),
-            text: 'Loan closed on ${formatCivilDate(ip.closedOn!)}.',
-            kind: StatusKind.collected,
-            icon: Icons.check_circle_outline,
-          ),
-        ],
-        if (active && next != null) ...<Widget>[
-          const SizedBox(height: AppSpacing.md),
-          AppCard(
-            key: const ValueKey<String>('interest_next_due'),
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    'Next due · ${formatCivilDateWithWeekday(next.date)}',
-                    style: AppTextStyles.bodyMdTabular,
-                  ),
-                ),
-                MoneyText(next.amount),
-              ],
-            ),
-          ),
-        ],
-        if (ip.deferredOutstanding.isPositive) ...<Widget>[
-          const SizedBox(height: AppSpacing.md),
-          LedgerBanner(
-            key: const ValueKey<String>('deferred_note'),
-            text:
-                '${formatInr(ip.deferredOutstanding)} interest deferred to '
-                'closing. It is collected with the final payoff.',
-            kind: StatusKind.info,
-            icon: Icons.flag_outlined,
-          ),
-        ],
-        const SizedBox(height: AppSpacing.md),
-        const LedgerBanner(
-          key: ValueKey<String>('interest_note'),
-          text:
-              'Interest is charged on the principal at the start of each '
-              'period. Payments clear overdue interest first, then the '
-              'current period, then principal.',
-          kind: StatusKind.info,
-          icon: Icons.info_outline,
-        ),
-      ],
-      const SizedBox(height: AppSpacing.md),
-      InterestRateHistoryCard(
-        interest: ip,
-        onChangeRate: isOwner && active
-            ? () => unawaited(showInterestRateChangeSheet(context, view: view))
-            : null,
-      ),
-      if (view.events.isNotEmpty) ...<Widget>[
-        const SizedBox(height: AppSpacing.md),
-        InterestEventsCard(
-          events: view.events,
-          onUndo: canUndo
-              ? (ContractEvent e) => unawaited(
-                  showUndoInterestEventDialog(context, view: view, event: e),
-                )
-              : null,
-        ),
-      ],
-    ];
+    final rowByPeriod = <int, ProjectedRow>{
+      for (final r in view.projection.rows) r.seq: r,
+    };
     final principalPaid = principalPaidByPeriod(ip);
-    final periods = <Widget>[
-      const Text(
-        'Periods',
-        key: ValueKey<String>('periods_title'),
-        style: AppTextStyles.headlineSm,
-      ),
-      const SizedBox(height: AppSpacing.sm),
-      if (ip.periods.isEmpty)
-        Padding(
-          padding: AppInsets.emptyState,
-          child: Text(
-            'No periods yet.',
-            textAlign: TextAlign.center,
-            style: AppTextStyles.bodyMd.copyWith(
-              color: AppColors.textSecondary,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        const Text(
+          'Periods',
+          key: ValueKey<String>('periods_title'),
+          style: AppTextStyles.headlineSm,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        if (ip.periods.isEmpty)
+          Padding(
+            padding: AppInsets.emptyState,
+            child: Text(
+              'No periods yet.',
+              textAlign: TextAlign.center,
+              style: AppTextStyles.bodyMd.copyWith(
+                color: AppColors.textSecondary,
+              ),
             ),
           ),
-        ),
-      for (final period in ip.periods)
-        Padding(
-          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-          child: InterestPeriodCard(
-            key: ValueKey<String>('period_${period.seq}'),
-            period: period,
-            principalPaid: principalPaid[period.seq] ?? Money.zero,
-            held: _heldOn(hold, rowByPeriod[period.seq]),
-            fullyHeld: _fullyHeldOn(hold, rowByPeriod[period.seq]),
-            promisedOn: hold?.open?.promisedOn,
-            onActions:
-                isOwner &&
-                    active &&
-                    period.status == InterestPeriodStatus.overdue &&
-                    period.unpaidInterest.isPositive
-                ? () => unawaited(
-                    showInterestOwnerActionSheet(
-                      context,
-                      view: view,
-                      period: period,
-                    ),
-                  )
-                : null,
-          ),
-        ),
-    ];
-
-    if (window.isExpanded) {
-      return Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            maxWidth: WindowSize.maxContentWidth,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Expanded(
-                flex: 2,
-                child: ListView(
-                  key: const ValueKey<String>('contract_summary_pane'),
-                  padding: EdgeInsets.fromLTRB(
-                    margin,
-                    AppSpacing.md,
-                    AppSpacing.md,
-                    AppSpacing.lg,
-                  ),
-                  children: <Widget>[...summary, ledger, attachments],
-                ),
-              ),
-              Expanded(
-                flex: 3,
-                child: _timelineOpen
-                    ? _timelinePane(margin)
-                    : ListView(
-                        key: const ValueKey<String>('contract_timeline_pane'),
-                        padding: EdgeInsets.fromLTRB(
-                          AppSpacing.md,
-                          AppSpacing.md,
-                          margin,
-                          AppSpacing.lg,
-                        ),
-                        children: periods,
+        for (final period in ip.periods)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: InterestPeriodCard(
+              key: ValueKey<String>('period_${period.seq}'),
+              period: period,
+              principalPaid: principalPaid[period.seq] ?? Money.zero,
+              held: _heldOn(hold, rowByPeriod[period.seq]),
+              fullyHeld: _fullyHeldOn(hold, rowByPeriod[period.seq]),
+              promisedOn: hold?.open?.promisedOn,
+              onActions:
+                  isOwner &&
+                      active &&
+                      period.status == InterestPeriodStatus.overdue &&
+                      period.unpaidInterest.isPositive
+                  ? () => unawaited(
+                      showInterestOwnerActionSheet(
+                        context,
+                        view: view,
+                        period: period,
                       ),
-              ),
-            ],
+                    )
+                  : null,
+            ),
           ),
-        ),
-      );
-    }
-    return ListView(
-      key: const ValueKey<String>('contract_timeline_pane'),
-      padding: EdgeInsets.fromLTRB(
-        margin,
-        AppSpacing.md,
-        margin,
-        AppSpacing.lg,
-      ),
-      children: <Widget>[
-        ...summary,
-        const SizedBox(height: AppSpacing.lg),
-        ...periods,
-        ledger,
-        attachments,
       ],
     );
   }
 
-  /// Interest loans: overdue, else the next due, else the payoff.
-  Widget? _interestFooter(ContractView view, InterestProjection ip) {
-    if (!view.contract.isActive || ip.isClosed) return null;
-    final next = ip.nextDue;
-    final promise = ref.watch(contractPromiseViewProvider(view.contract.id));
-    final hold = promise != null && promise.isHolding ? promise : null;
-    final isOverdue = hold?.hasEffectiveOverdue ?? ip.hasOverdue;
-    final overdue =
-        hold?.effectiveOverdue ?? ip.overdueInterest + ip.overduePrincipalParts;
-    final days = hold == null
-        ? ip.maxDaysOverdue
-        : effectiveMaxDaysOverdue(view.projection, hold);
-    final label = isOverdue
-        ? 'Overdue ${formatInr(overdue)} · ${days}d late'
-        : hold != null
-        ? 'Promised ${formatInr(hold.held)} · '
-              '${formatCivilDateDayMonth(hold.open!.promisedOn ?? hold.open!.recordedOnDate)}'
-        : next == null
-        ? 'Principal outstanding ${formatInr(ip.principalOutstanding)}'
-        : 'Next due ${formatInr(next.amount)} · '
-              '${formatCivilDateDayMonth(next.date)}';
-    return _footerBar(
-      label: label,
-      color: isOverdue
-          ? AppColors.overdue
-          : hold != null
-          ? AppColors.upcoming
-          : AppColors.textPrimary,
+  /// The timeline link (unless the expanded pane already shows it) and the
+  /// payment ledger.
+  Widget _history(ContractView view) {
+    final isOwner = ref.watch(currentRoleProvider) == Role.owner;
+    final paneOpen = WindowSize.of(context).isExpanded && _timelineOpen;
+    final attachmentsAsync = ref.watch(
+      attachmentsForContractProvider(view.contract.id),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (!paneOpen)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton.icon(
+              key: const ValueKey<String>('history_open_timeline'),
+              onPressed: _toggleTimeline,
+              icon: const Icon(Icons.timeline),
+              label: const Text('View loan timeline'),
+            ),
+          ),
+        PaymentLedgerList(
+          transactions: view.transactions,
+          // Not on rolled-over / cancelled loans (the repository refuses too).
+          canReverse: isOwner && canReverseIn(view.contract.status),
+          onReverse: (LedgerTransaction tx) =>
+              unawaited(showReversePaymentDialog(context, view: view, tx: tx)),
+          attachmentsByTx: attachmentsByParent(
+            attachmentsAsync.value ?? const <Attachment>[],
+          ),
+          onAttachments: (LedgerTransaction tx, LedgerTransaction? reversal) =>
+              unawaited(
+                showPaymentAttachmentsSheet(
+                  context,
+                  contract: view.contract,
+                  payment: tx,
+                  reversal: reversal,
+                ),
+              ),
+        ),
+      ],
     );
   }
-}
 
-/// The interest overdue banner while an open promise holds part of it:
-/// "₹1,200 overdue · 1 period · 12d late" (what is still overdue).
-String _heldInterestOverdueLabel(ContractProjection p, PromiseView hold) {
-  final n = effectiveOverdueCount(p, hold);
-  return '${formatInr(hold.effectiveOverdue)} overdue · '
-      '$n ${n == 1 ? 'period' : 'periods'} · '
-      '${effectiveMaxDaysOverdue(p, hold)}d late';
+  /// The loan's attachments, with "Add" on the tab itself.
+  Widget _files(ContractView view) {
+    final attachmentsAsync = ref.watch(
+      attachmentsForContractProvider(view.contract.id),
+    );
+    final byParent = attachmentsByParent(
+      attachmentsAsync.value ?? const <Attachment>[],
+    );
+    return AttachmentStrip(
+      key: const ValueKey<String>('contract_attachments'),
+      attachments: byParent[view.contract.id] ?? const <Attachment>[],
+      parent: AttachmentParent.contract(view.contract),
+      loading: attachmentsAsync.isLoading && !attachmentsAsync.hasValue,
+    );
+  }
 }
 
 Money _heldOn(PromiseView? hold, ProjectedRow? row) =>

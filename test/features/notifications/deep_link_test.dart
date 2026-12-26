@@ -117,7 +117,7 @@ void main() {
       'dashboard', (WidgetTester tester) async {
     final h = await pumpLocked(tester);
     await unlock(tester);
-    await tester.tap(find.text('Settings'));
+    await tester.tap(find.text('More'));
     await tester.pump(const Duration(milliseconds: 300));
 
     h.notifications.tap(AppRoutes.dueToday);

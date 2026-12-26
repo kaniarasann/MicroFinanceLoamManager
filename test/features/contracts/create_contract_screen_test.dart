@@ -4,6 +4,7 @@ import 'package:nordic_ledger/domain/models/models.dart';
 
 import 'contract_test_support.dart';
 import 'contract_widget_harness.dart';
+import 'loan_detail_test_helpers.dart';
 
 LedgerSeed _oneBorrower() => LedgerSeed()..borrowers.add(anita());
 
@@ -152,7 +153,8 @@ void main() {
     expect(c['firstDueDate'], '2023-11-14');
     expect(c['purpose'], 'Shop stock');
     expect(find.text('Loan created · ₹93,000 disbursed'), findsOneWidget);
-    expect(find.text('Loan schedule'), findsOneWidget);
+    expect(find.byKey(k('loan_summary_header')), findsOneWidget);
+    await openLoanTab(tester, 'Schedule');
     expect(find.text('Installment 10'), findsOneWidget);
   });
 

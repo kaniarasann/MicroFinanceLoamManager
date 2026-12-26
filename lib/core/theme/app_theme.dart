@@ -41,6 +41,10 @@ abstract final class AppColors {
   static const Color pressed = Color(0xFFF9FAFB);
   static const Color transparent = Color(0x00000000);
 
+  /// Speed-dial scrim behind the expanded mini-actions: `textPrimary` at
+  /// 32% opacity.
+  static const Color scrim = Color(0x52111827);
+
   /// Google brand colours, used only by the "Continue with Google" mark.
   static const Color googleBlue = Color(0xFF4285F4);
   static const Color googleRed = Color(0xFFEA4335);
@@ -94,6 +98,15 @@ abstract final class AppInsets {
     vertical: AppSpacing.xs,
   );
   static const EdgeInsets segmentTrack = EdgeInsets.all(AppSpacing.xs);
+
+  /// The track's horizontal inset. Its vertical 4dp belongs to each segment's
+  /// tap area ([segmentHit]), so a segment is 48dp tappable (40 visible).
+  static const EdgeInsets segmentTrackH = EdgeInsets.symmetric(
+    horizontal: AppSpacing.xs,
+  );
+  static const EdgeInsets segmentHit = EdgeInsets.symmetric(
+    vertical: AppSpacing.xs,
+  );
   static const EdgeInsets button = EdgeInsets.symmetric(
     horizontal: AppSpacing.lg,
   );
@@ -115,14 +128,44 @@ abstract final class AppInsets {
     AppSpacing.lg,
     AppSpacing.lg,
   );
+
+  /// Scrolling body of a sheet with a sticky footer (Record payment).
+  static const EdgeInsets sheetBody = EdgeInsets.fromLTRB(
+    AppSpacing.lg,
+    AppSpacing.sm,
+    AppSpacing.lg,
+    AppSpacing.md,
+  );
+
+  /// Sticky footer (Save bar) of a sheet, under a 1px top border.
+  static const EdgeInsets sheetFooter = EdgeInsets.fromLTRB(
+    AppSpacing.lg,
+    AppSpacing.sm + AppSpacing.xs,
+    AppSpacing.lg,
+    AppSpacing.md,
+  );
   static const EdgeInsets sectionHeader = EdgeInsets.only(
     top: AppSpacing.lg,
     bottom: AppSpacing.sm,
   );
   static const EdgeInsets emptyState = EdgeInsets.all(AppSpacing.xl);
 
+  /// Speed-dial label chip beside a mini-action.
+  static const EdgeInsets speedDialLabel = EdgeInsets.symmetric(
+    horizontal: AppSpacing.sm + AppSpacing.xs,
+    vertical: AppSpacing.xs + AppSpacing.xxs,
+  );
+
   /// Vertical padding of a plain list line (ledger rows, receipts).
   static const EdgeInsets listRow = EdgeInsets.symmetric(
+    vertical: AppSpacing.sm,
+  );
+
+  /// A row inside a bordered group card (settings rows and switches, More
+  /// hub, activity): the 16dp card inset on both sides, so badges, avatars
+  /// and trailing figures never touch the border.
+  static const EdgeInsets settingsRow = EdgeInsets.symmetric(
+    horizontal: AppSpacing.md,
     vertical: AppSpacing.sm,
   );
 
@@ -142,6 +185,9 @@ abstract final class AppInsets {
     top: AppSpacing.sm,
     bottom: AppSpacing.xl,
   );
+
+  /// Screen-edge gap a popup menu (the action bar's ⋮) keeps.
+  static const EdgeInsets menuReserved = EdgeInsets.all(AppSpacing.md);
 }
 
 /// Fixed component dimensions.
@@ -155,6 +201,10 @@ abstract final class AppSizes {
   /// Unread marker on activity rows.
   static const double unreadDot = 8;
   static const double segmentHeight = 40;
+
+  /// The widest share of a row a trailing amount may take before it scales
+  /// down (a ₹1 crore balance beside a name at 360dp × 1.3).
+  static const double rowAmountMaxFraction = 0.6;
   static const double pinKey = 64;
   static const double pinDot = 14;
   static const double iconSm = 16;
@@ -204,6 +254,9 @@ abstract final class AppSizes {
 
   /// Long single-column forms (create contract): content max width.
   static const double formMaxWidth = 720;
+
+  /// The More hub list: max width on expanded windows (centred).
+  static const double hubMaxWidth = 840;
 
   /// Contract timeline: overdue left rail width.
   static const double timelineRail = 4;
@@ -289,6 +342,44 @@ abstract final class AppSizes {
   /// Borrower list: the compact score badge (no taller than a `bodySm`
   /// line, so the row height is unchanged) and its glyph.
   static const double scoreBadgeIcon = 12;
+
+  /// Floating action button (speed-dial main button), square.
+  static const double fab = 56;
+
+  /// Speed-dial mini-action button (>= 48dp touch target).
+  static const double speedDialAction = minTouchTarget;
+
+  /// Collapsible section / notice-stack toggle row: minimum height.
+  static const double expandableHeader = minTouchTarget;
+
+  // --- Today (Dashboard) rebuild, Sprint 5 Task 11 ---
+
+  /// Today on expanded: the narrowest the 4-of-12 Business overview
+  /// column may be. Narrower (a landscape phone beside the rail), the
+  /// overview stacks under today's work instead.
+  static const double dashboardSideMinWidth = 280;
+
+  /// Widest a settings row's trailing value (a pill, a company name) may be,
+  /// as a fraction of the row; the title keeps the rest and the chevron
+  /// stays at the right edge.
+  static const double settingsTrailingMaxFraction = 0.4;
+
+  /// Slim expandable row inside a card (the profile's Reliability row).
+  static const double slimRow = 52;
+
+  /// Width of a popup menu panel (the action bar's ⋮). On a narrow
+  /// screen it shrinks to the screen less [AppInsets.menuReserved] on
+  /// each side, and long labels ellipsize.
+  static const double menuWidth = 296;
+}
+
+/// Motion durations for shared atoms.
+abstract final class AppMotion {
+  /// Expand / collapse of a section or notice stack.
+  static const Duration expand = Duration(milliseconds: 200);
+
+  /// Speed-dial open / close.
+  static const Duration speedDial = Duration(milliseconds: 160);
 }
 
 /// Corner radii.
@@ -309,6 +400,16 @@ abstract final class AppRadii {
     top: Radius.circular(xl),
   );
   static const BorderRadius fullAll = BorderRadius.all(Radius.circular(full));
+}
+
+/// Shared box decorations.
+abstract final class AppDecorations {
+  /// A card's 1px border painted in the foreground (`foregroundDecoration`),
+  /// so opaque full-width rows clipped to the card never cover it.
+  static final BoxDecoration cardOutline = BoxDecoration(
+    borderRadius: AppRadii.lgAll,
+    border: Border.all(color: AppColors.border),
+  );
 }
 
 /// Typography. Fonts are bundled VARIABLE fonts, so every style sets both

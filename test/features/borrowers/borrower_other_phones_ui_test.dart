@@ -14,6 +14,7 @@ import 'package:nordic_ledger/features/borrowers/presentation/widgets/borrower_n
 import 'package:nordic_ledger/features/borrowers/presentation/widgets/borrower_profile_view.dart';
 
 import 'borrower_test_support.dart';
+import 'profile_test_helpers.dart';
 
 Key k(String v) => ValueKey<String>(v);
 
@@ -304,6 +305,7 @@ void main() {
           b1Others: kExtras,
         );
         await _openProfile(tester, 'b1');
+        await openProfileTab(tester, 'Details');
         expect(find.text('+91 99001 12244 · Shop'), findsOneWidget);
         expect(find.text('+91 70123 45670'), findsOneWidget);
         final line = tester.widget<Text>(
@@ -314,7 +316,7 @@ void main() {
           contains(const FontFeature.tabularFigures()),
         );
 
-        await _tap(tester, 'borrower_call');
+        await tapProfileAction(tester, 'borrower_call');
         expect(find.byKey(k('number_picker')), findsOneWidget);
         expect(find.text('Main · +91 98450 12890'), findsOneWidget);
         expect(find.text('Shop · +91 99001 12244'), findsOneWidget);
@@ -333,10 +335,10 @@ void main() {
         expect(h.launches.launched.single.toString(), 'tel:+917012345670');
 
         // WhatsApp goes through the picker too; Cancel launches nothing.
-        await _tap(tester, 'borrower_whatsapp');
+        await tapProfileAction(tester, 'borrower_whatsapp');
         await _tap(tester, 'number_picker_cancel');
         expect(h.launches.launched, hasLength(1));
-        await _tap(tester, 'borrower_whatsapp');
+        await tapProfileAction(tester, 'borrower_whatsapp');
         await _tap(tester, 'number_pick_1');
         expect(h.launches.launched.last.host, 'wa.me');
         expect(h.launches.launched.last.path, '/919900112244');
@@ -348,7 +350,7 @@ void main() {
         final h = await _pump(tester, width: width, textScale: scale);
         await _openProfile(tester, 'b1');
         expect(find.byKey(k('profile_other_phone_0')), findsNothing);
-        await _tap(tester, 'borrower_call');
+        await tapProfileAction(tester, 'borrower_call');
         expect(find.byKey(k('number_picker')), findsNothing);
         expect(h.launches.launched.single.toString(), 'tel:+919845012890');
         expect(tester.takeException(), isNull);

@@ -26,12 +26,12 @@ void main() {
     testWidgets('an owner opens Reports from Settings', (
       WidgetTester tester,
     ) async {
-      await pumpSettingsApp(tester);
+      await pumpSettingsApp(tester, openMore: true);
       expect(
-        find.byKey(const ValueKey<String>('settings_reports')),
+        find.byKey(const ValueKey<String>('more_reports')),
         findsOneWidget,
       );
-      await tapSetting(tester, 'settings_reports');
+      await tapSetting(tester, 'more_reports');
       expect(find.byType(ReportsScreen), findsOneWidget);
       expect(find.text('Date range'), findsOneWidget);
     });
@@ -39,11 +39,8 @@ void main() {
     testWidgets('a collector has no Reports tile and /reports goes home', (
       WidgetTester tester,
     ) async {
-      await pumpSettingsApp(tester, role: 'collector');
-      expect(
-        find.byKey(const ValueKey<String>('settings_reports')),
-        findsNothing,
-      );
+      await pumpSettingsApp(tester, openMore: true, role: 'collector');
+      expect(find.byKey(const ValueKey<String>('more_reports')), findsNothing);
       final container = ProviderScope.containerOf(
         tester.element(find.byType(App)),
       );

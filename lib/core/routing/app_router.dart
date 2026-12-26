@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -27,8 +26,8 @@ import '../../features/onboarding/presentation/screens/register_company_screen.d
 import '../../features/settings/presentation/screens/change_mpin_screen.dart';
 import '../../features/settings/presentation/screens/delete_account_screen.dart';
 import '../../features/settings/presentation/screens/legal_screen.dart';
+import '../../features/settings/presentation/screens/settings_screen.dart';
 import '../../features/splash/presentation/splash_screen.dart';
-import '../../features/splash/presentation/theme_gallery_screen.dart';
 import '../../features/timeline/presentation/screens/contract_timeline_screen.dart';
 import '../../features/vault/presentation/screens/lenders_screen.dart';
 import '../../features/vault/presentation/screens/vault_home_screen.dart';
@@ -36,7 +35,6 @@ import '../../features/vault/presentation/widgets/lender_entry_sheet.dart'
     show lenderInterestPage;
 import '../../features/vault/presentation/screens/vault_set_up_screen.dart';
 import '../../features/vault/presentation/screens/vault_settings_screen.dart';
-import '../../firebase_options.dart';
 import '../validation/onboarding_validators.dart';
 
 part 'app_router.g.dart';
@@ -55,8 +53,24 @@ abstract final class AppRoutes {
   /// Dashboard scrolled to Due Today (daily digest notification).
   static const String dueToday = '$home?$tabParam=today';
 
-  /// Settings tab of the shell.
+  /// More tab of the shell (the hub that replaced Settings).
+  static const String more = '$home?$tabParam=more';
+
+  /// Alias of [more], kept so existing `context.go` calls, deep links and
+  /// payloads that name the old Settings tab still land (HomeScreen maps
+  /// `tab=settings` to the More tab).
   static const String settings = '$home?$tabParam=settings';
+
+  /// App settings (security, notifications, sync, about), pushed from More.
+  /// `?section=` scrolls to a group, see [appSettingsAt].
+  static const String appSettings = '/settings/app';
+
+  /// Query parameter of [appSettings] naming the group to scroll to.
+  static const String sectionParam = 'section';
+
+  /// [appSettings] scrolled to [section] (`notifications` or `sync`).
+  static String appSettingsAt(String section) =>
+      '$appSettings?$sectionParam=${Uri.encodeQueryComponent(section)}';
 
   /// Members & invites (Settings → Company).
   static const String members = '/settings/members';
@@ -97,6 +111,7 @@ abstract final class AppRoutes {
   /// In-app routes reachable once a company is ready.
   static const Set<String> companyShell = <String>{
     home,
+    appSettings,
     members,
     changeMpin,
     deleteAccount,
@@ -206,8 +221,6 @@ abstract final class AppRoutes {
   /// Deep link `/join?code=XXXXXX` (`nordicledger://app/join?code=…`).
   static const String joinLink = '/join';
 
-  /// Theme gallery; debug builds only.
-  static const String devGallery = '/dev/gallery';
 
   /// Routes that only make sense before the session is unlocked.
   static const Set<String> gate = <String>{splash, signIn, mpinSetup, mpin};
@@ -237,14 +250,12 @@ abstract final class AppRoutes {
 ///    - company loading → splash (onboarding screens stay put);
 ///    - no company → `/onboarding/register` (join is allowed too);
 ///    - company ready → `/home` for gate / unknown locations. Onboarding
-///      stays reachable ("Join another company"); `/dev/gallery` only when
-///      [devRoutes].
+///      stays reachable ("Join another company").
 String? appRedirect({
   required AuthStage stage,
   required CompanyGate company,
   required Uri uri,
   String? pendingInviteCode,
-  bool devRoutes = kDebugMode,
 }) {
   final path = uri.path;
   if (AppRoutes.legal.contains(path)) return null;
@@ -274,7 +285,6 @@ String? appRedirect({
       return AppRoutes.onboardingRegister;
     case CompanyGate.ready:
       if (onboarding || AppRoutes.inCompanyShell(path)) return null;
-      if (devRoutes && path == AppRoutes.devGallery) return null;
       return AppRoutes.home;
   }
 }
@@ -314,7 +324,6 @@ String? authRedirect(AuthStage stage, String location) => appRedirect(
   stage: stage,
   company: CompanyGate.ready,
   uri: Uri.parse(location),
-  devRoutes: false,
 );
 
 /// Re-runs the redirect when the auth stage, company gate or pending invite
@@ -541,6 +550,12 @@ GoRouter appRouter(Ref ref) {
         ],
       ),
       GoRoute(
+        path: AppRoutes.appSettings,
+        builder: (BuildContext context, GoRouterState state) => SettingsScreen(
+          section: state.uri.queryParameters[AppRoutes.sectionParam],
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.members,
         builder: (BuildContext context, GoRouterState state) =>
             const MembersScreen(),
@@ -565,14 +580,6 @@ GoRouter appRouter(Ref ref) {
         builder: (BuildContext context, GoRouterState state) =>
             const LegalScreen(document: LegalDocument.terms),
       ),
-      if (kDebugMode)
-        GoRoute(
-          path: AppRoutes.devGallery,
-          builder: (BuildContext context, GoRouterState state) =>
-              ThemeGalleryScreen(
-                projectId: DefaultFirebaseOptions.currentPlatform.projectId,
-              ),
-        ),
     ],
   );
   ref.onDispose(() {

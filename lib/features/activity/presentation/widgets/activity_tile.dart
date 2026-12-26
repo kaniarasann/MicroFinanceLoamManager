@@ -53,7 +53,7 @@ class ActivityTile extends StatelessWidget {
         child: Container(
           color: selected ? AppColors.primarySubtle : null,
           constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
-          padding: AppInsets.listRow,
+          padding: AppInsets.settingsRow,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[

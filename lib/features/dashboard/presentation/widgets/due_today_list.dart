@@ -7,27 +7,57 @@ import '../../application/dashboard_filters.dart';
 import '../../application/pay_all_loans.dart';
 import 'due_row_card.dart';
 
-/// "Due today" with All / Pending / Collected chips and a card per row.
+/// "Due today · n" with All / Pending / Collected chips (selected =
+/// `primarySubtle`, from the chip theme) and a card per row. Collected rows
+/// show a sage "Collected" pill and no Record / Call.
 class DueTodayList extends StatefulWidget {
-  const DueTodayList({required this.items, this.onViewSchedule, super.key});
+  const DueTodayList({
+    required this.items,
+    this.onViewSchedule,
+    this.filter,
+    super.key,
+  });
 
   final List<TodayDueItem> items;
 
-  /// "View schedule" (opens the calendar tab); hidden when null.
+  /// "View calendar" (opens the calendar tab); hidden when null.
   final VoidCallback? onViewSchedule;
+
+  /// The selected chip, when the parent drives it too (the Collected
+  /// today tile selects Collected). Owned internally when null.
+  final ValueNotifier<DueTodayFilter>? filter;
 
   @override
   State<DueTodayList> createState() => _DueTodayListState();
 }
 
 class _DueTodayListState extends State<DueTodayList> {
-  DueTodayFilter _filter = DueTodayFilter.all;
+  ValueNotifier<DueTodayFilter>? _own;
+
+  ValueNotifier<DueTodayFilter> get _filter =>
+      widget.filter ?? (_own ??= ValueNotifier<DueTodayFilter>(
+        DueTodayFilter.all,
+      ));
+
+  @override
+  void dispose() {
+    _own?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder<DueTodayFilter>(
+      valueListenable: _filter,
+      builder: (BuildContext context, DueTodayFilter filter, Widget? _) =>
+          _build(filter),
+    );
+  }
+
+  Widget _build(DueTodayFilter filter) {
     final all = widget.items;
     final pending = all.where((TodayDueItem i) => !i.isPaid).length;
-    final shown = filterDueToday(all, _filter);
+    final shown = filterDueToday(all, filter);
     final payAll = payAllPlacements(all, shown: shown);
     final counts = <DueTodayFilter, int>{
       DueTodayFilter.all: all.length,
@@ -44,8 +74,8 @@ class _DueTodayListState extends State<DueTodayList> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         SectionHeader(
-          title: 'Due today',
-          actionLabel: widget.onViewSchedule == null ? null : 'View schedule',
+          title: 'Due today · ${all.length}',
+          actionLabel: widget.onViewSchedule == null ? null : 'View calendar',
           onAction: widget.onViewSchedule,
         ),
         Wrap(
@@ -59,9 +89,9 @@ class _DueTodayListState extends State<DueTodayList> {
                   '${labels[f]} (${counts[f]})',
                   style: AppTextStyles.labelMdTabular,
                 ),
-                selected: _filter == f,
+                selected: filter == f,
                 materialTapTargetSize: MaterialTapTargetSize.padded,
-                onSelected: (bool _) => setState(() => _filter = f),
+                onSelected: (bool _) => _filter.value = f,
               ),
           ],
         ),
@@ -72,7 +102,7 @@ class _DueTodayListState extends State<DueTodayList> {
             child: Text(
               all.isEmpty
                   ? 'No collections are due today.'
-                  : (_filter == DueTodayFilter.pending
+                  : (filter == DueTodayFilter.pending
                         ? 'Everything due today is collected.'
                         : 'Nothing collected yet today.'),
               key: const ValueKey<String>('due_today_empty'),

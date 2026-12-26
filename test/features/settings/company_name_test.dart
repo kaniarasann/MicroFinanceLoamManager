@@ -18,8 +18,8 @@ void main() {
     testWidgets('owner renames the company @$label', (
       WidgetTester tester,
     ) async {
-      final h = await pumpSettingsApp(tester, width: width);
-      await tapSetting(tester, 'settings_company_name');
+      final h = await pumpSettingsApp(tester, openMore: true, width: width);
+      await tapCompanySetting(tester, 'more_company_rename');
       expect(find.byType(CompanyNameDialog), findsOneWidget);
 
       // Unchanged (also after trimming): Save disabled.
@@ -82,8 +82,8 @@ void main() {
   }
 
   testWidgets('cancel writes nothing', (WidgetTester tester) async {
-    final h = await pumpSettingsApp(tester);
-    await tapSetting(tester, 'settings_company_name');
+    final h = await pumpSettingsApp(tester, openMore: true);
+    await tapCompanySetting(tester, 'more_company_rename');
     await tester.enterText(find.byKey(_field), 'Other Co');
     await tester.tap(find.byKey(const ValueKey<String>('company_name_cancel')));
     await settle(tester);
@@ -94,13 +94,13 @@ void main() {
   testWidgets('a collector has no Company name row', (
     WidgetTester tester,
   ) async {
-    await pumpSettingsApp(tester, role: 'collector');
+    await pumpSettingsApp(tester, openMore: true, role: 'collector');
     expect(
-      find.byKey(const ValueKey<String>('settings_company_name')),
+      find.byKey(const ValueKey<String>('more_company_settings')),
       findsNothing,
     );
     expect(
-      find.byKey(const ValueKey<String>('settings_company')),
+      find.byKey(const ValueKey<String>('more_switch_company')),
       findsOneWidget,
     );
   });
@@ -108,7 +108,7 @@ void main() {
   testWidgets('the switcher shows the live company doc names', (
     WidgetTester tester,
   ) async {
-    final h = await pumpSettingsApp(tester);
+    final h = await pumpSettingsApp(tester, openMore: true);
     await tester.runAsync(() async {
       // Another owner renamed "A Co"; this user's membership copy is stale.
       await h.db.doc('companies/a').update(<String, Object?>{
@@ -129,7 +129,7 @@ void main() {
       );
     });
     await settle(tester);
-    await tapSetting(tester, 'settings_company');
+    await tapSetting(tester, 'more_switch_company');
     final sheet = find.byKey(const ValueKey<String>('company_switcher'));
     expect(sheet, findsOneWidget);
     expect(

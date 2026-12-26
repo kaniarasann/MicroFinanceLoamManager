@@ -24,7 +24,7 @@ import 'package:nordic_ledger/features/settings/application/settings_providers.d
 import 'package:nordic_ledger/features/settings/data/account_repository.dart';
 import 'package:nordic_ledger/features/settings/presentation/screens/change_mpin_screen.dart';
 import 'package:nordic_ledger/features/settings/presentation/screens/delete_account_screen.dart';
-import 'package:nordic_ledger/features/settings/presentation/screens/settings_screen.dart';
+import 'package:nordic_ledger/features/settings/presentation/screens/more_hub_screen.dart';
 
 import '../../../domain/ledger/ledger_fixtures.dart';
 import '../../borrowers/borrower_test_support.dart' show aggregatesFixture;
@@ -148,7 +148,7 @@ void main() {
   group('change MPIN', () {
     Future<AuthHarness> open(WidgetTester tester) async {
       final h = await pumpSettingsApp(tester);
-      await tapSetting(tester, 'settings_change_mpin');
+      await tapMoreRow(tester, 'more_change_mpin');
       expect(find.byType(ChangeMpinScreen), findsOneWidget);
       return h;
     }
@@ -162,8 +162,8 @@ void main() {
       expect(await tester.runAsync(() => h.mpin.failedAttempts(kAsha.uid)), 4);
       await tester.pageBack();
       await settle(tester);
-      expect(find.byType(SettingsScreen), findsOneWidget);
-      await tapSetting(tester, 'settings_change_mpin');
+      expect(find.byType(MoreHubScreen), findsOneWidget);
+      await tapMoreRow(tester, 'more_change_mpin');
       await enter(tester, '1111');
       await settle(tester);
       expect(find.byType(SignInScreen), findsOneWidget);
@@ -297,10 +297,7 @@ void main() {
       final h = await pumpSettingsApp(tester);
       expect(key('notifications_blocked'), findsNothing);
       h.notifications.permissionGranted = false;
-      await tester.tap(find.text('Dashboard'));
-      await settle(tester);
-      await tester.tap(find.text('Settings').last);
-      await settle(tester);
+      await reopenAppSettings(tester);
       expect(key('notifications_blocked'), findsOneWidget);
       expect(find.textContaining('Notifications are off'), findsOneWidget);
       final before = h.notifications.permissionRequests;
@@ -316,7 +313,7 @@ void main() {
     testWidgets('S8-U10 owner: Members & invites + Owner pill', (
       WidgetTester tester,
     ) async {
-      await pumpSettingsApp(tester);
+      await pumpSettingsApp(tester, openMore: true);
       expect(find.text('Members & invites'), findsOneWidget);
       expect(find.text('Owner'), findsWidgets);
       expect(find.text('Collector'), findsNothing);
@@ -329,9 +326,11 @@ void main() {
         role: 'collector',
         owners: const <String>['uid-owner'],
         otherMembers: const <String>['uid-owner'],
+        openMore: true,
       );
       expect(find.text('Members & invites'), findsNothing);
       expect(find.text('Collector'), findsWidgets);
+      await openAppSettings(tester);
       for (final k in <String>[
         'notif_digest',
         'notif_installment',
@@ -348,19 +347,19 @@ void main() {
     final h = await pumpSettingsApp(tester);
     final scheduled = h.notifications.scheduled.length;
     final cancels = h.notifications.cancelCalls;
-    await tapSetting(tester, 'settings_sign_out');
+    await tapMoreRow(tester, 'more_sign_out');
     expect(key('sign_out_dialog'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await settle(tester);
     expect(h.notifications.cancelCalls, cancels);
     expect(h.repo.signOutCalls, 0);
     expect(h.notifications.scheduled.length, scheduled);
-    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(find.byType(MoreHubScreen), findsOneWidget);
   });
 
   group('delete account', () {
     Future<void> openDelete(WidgetTester tester) async {
-      await tapSetting(tester, 'settings_delete_account');
+      await tapMoreRow(tester, 'more_delete_account');
       await settle(tester);
       expect(find.byType(DeleteAccountScreen), findsOneWidget);
     }
@@ -519,8 +518,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await enter(tester, '2468');
       await settle(tester);
-      await tester.tap(find.text('Settings').last);
-      await settle(tester);
+      await openAppSettings(tester);
       await openDelete(tester);
       return (h, repo);
     }
@@ -674,7 +672,7 @@ void main() {
             owners: const <String>[kAshaUid, 'uid-ravi'],
             otherMembers: const <String>['uid-ravi', 'uid-kumar'],
           );
-          await tapSetting(tester, 'settings_members');
+          await tapMoreRow(tester, 'more_members');
           expect(find.byType(MembersScreen), findsOneWidget);
           await scrollToEnd(tester);
           expect(tester.takeException(), isNull);
@@ -701,8 +699,7 @@ void main() {
         );
         hs.notifications.permissionGranted = false;
         hs.sync.setOnline(value: false);
-        await tester.tap(find.text('Settings').last);
-        await settle(tester);
+        await openAppSettings(tester);
         expect(key('notifications_blocked'), findsOneWidget);
         await scrollToEnd(tester);
         expect(tester.takeException(), isNull);

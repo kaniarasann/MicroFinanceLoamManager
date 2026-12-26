@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
-enum AppCardPadding { compact, spacious }
+/// Card inner padding. [none] is for cards whose rows carry their own
+/// insets (e.g. `AppInsets.settingsRow`) and full-width dividers.
+enum AppCardPadding { compact, spacious, none }
 
 /// White card, 1px border, radius 16, no elevation. With [onTap] it shows
 /// the `pressed` tint while held.
@@ -25,6 +27,7 @@ class AppCard extends StatelessWidget {
     final insets = switch (padding) {
       AppCardPadding.compact => AppInsets.cardCompact,
       AppCardPadding.spacious => AppInsets.cardSpacious,
+      AppCardPadding.none => EdgeInsets.zero,
     };
     final content = Padding(padding: insets, child: child);
     return Semantics(

@@ -11,9 +11,12 @@ import '../../application/settings_providers.dart';
 /// outbox. In order of precedence: an upload failed (terracotta), offline
 /// (amber), files waiting to upload (amber), changes waiting to sync
 /// (amber), all synced (sage). The colour is always paired with an icon
-/// and a label.
+/// and a label. With [onTap] (the More hub's sync row) the card is
+/// tappable and shows a chevron.
 class SyncStatusCard extends ConsumerWidget {
-  const SyncStatusCard({super.key});
+  const SyncStatusCard({this.onTap, super.key});
+
+  final VoidCallback? onTap;
 
   /// "1 file waiting to upload" / "3 files waiting to upload".
   static String waitingLabel(int n) =>
@@ -85,6 +88,7 @@ class SyncStatusCard extends ConsumerWidget {
     };
     return AppCard(
       key: const ValueKey<String>('settings_sync'),
+      onTap: onTap,
       child: Semantics(
         liveRegion: true,
         container: true,
@@ -115,6 +119,10 @@ class SyncStatusCard extends ConsumerWidget {
                 ],
               ),
             ),
+            if (onTap != null) ...<Widget>[
+              const SizedBox(width: AppSpacing.xs),
+              const Icon(Icons.chevron_right, color: AppColors.textSecondary),
+            ],
           ],
         ),
       ),

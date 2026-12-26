@@ -28,9 +28,12 @@ void main() {
       entry(VaultEntryType.openingCapital, rs(100000), start, id: 'oc'),
     ];
     final txs = <LedgerTransaction>[
-      tx('c1', rs(100), const CivilDate(2026, 5, 1), id: 'p').copyWith(
-        note: List<String>.filled(100, 'a').join('\n'),
-      ),
+      tx(
+        'c1',
+        rs(100),
+        const CivilDate(2026, 5, 1),
+        id: 'p',
+      ).copyWith(note: List<String>.filled(100, 'a').join('\n')),
     ];
     final flows = vaultFlows(
       settings: vaultSettings(start),

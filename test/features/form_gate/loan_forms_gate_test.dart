@@ -8,6 +8,7 @@ import 'package:nordic_ledger/domain/models/models.dart';
 
 import '../contracts/contract_test_support.dart';
 import '../contracts/contract_widget_harness.dart';
+import '../contracts/loan_detail_test_helpers.dart';
 import '../contracts/onboard_contract_screen_test.dart' as ob;
 import '../payments/payment_widget_harness.dart' as pay;
 import 'form_gate_support.dart';
@@ -172,6 +173,9 @@ void main() {
         seed: stitchSeed(),
         today: kStitchToday,
       );
+      await openLoanTab(t, 'Schedule');
+      await t.ensureVisible(find.byKey(k('reschedule_5')));
+      await t.pumpAndSettle();
       await t.tap(find.byKey(k('reschedule_5')));
       await t.pumpAndSettle();
       return db;
@@ -214,7 +218,7 @@ void main() {
           txFor(c, 'c7-d', 30000, d(2023, 10, 24), type: TxType.disbursement),
         );
       final db = await _pump(t, '/contracts/c7', seed: seed);
-      await t.tap(find.byKey(k('contract_menu')));
+      await t.tap(find.byKey(k('action_bar_overflow')));
       await t.pumpAndSettle();
       await t.tap(find.byKey(k('cancel_loan')));
       await t.pumpAndSettle();

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../contract_test_support.dart';
 import '../contract_widget_harness.dart';
+import '../loan_detail_test_helpers.dart';
 
 /// ₹30,000 weekly ₹10,000 from Tue 31 Oct 2023, nothing paid.
 /// Today Tue 14 Nov: inst 1 and 2 missed, inst 3 due today.
@@ -30,6 +31,7 @@ void main() {
       seed: _seed(),
       today: d(2023, 11, 14),
     );
+    await openLoanTab(tester, 'Schedule');
     expect(find.text('Installment 4 · Added'), findsOneWidget);
     expect(find.text('Installment 5 · Added'), findsOneWidget);
     expect(find.text('Installment 6 · Added'), findsNothing);
@@ -46,6 +48,8 @@ void main() {
       seed: _seed(),
       today: d(2023, 10, 31),
     );
+    await openLoanTab(tester, 'Schedule');
+    expect(find.text('Installment 1'), findsOneWidget);
     expect(find.textContaining('· Added'), findsNothing);
     await tester.pump(const Duration(seconds: 5));
   });

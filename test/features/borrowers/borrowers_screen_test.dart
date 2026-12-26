@@ -12,6 +12,7 @@ import 'package:nordic_ledger/features/borrowers/presentation/widgets/borrower_f
 import 'package:nordic_ledger/features/contracts/presentation/screens/contract_placeholder_screen.dart';
 
 import 'borrower_test_support.dart';
+import 'profile_test_helpers.dart';
 
 Key k(String v) => ValueKey<String>(v);
 
@@ -187,42 +188,53 @@ void main() {
         expect(find.byType(BorrowerProfileScreen), findsOneWidget);
       }
 
-      expect(find.text('Anna Nagar'), findsOneWidget);
-      expect(find.text('Active exposure'), findsOneWidget);
-      expect(find.text('Lifetime lent'), findsOneWidget);
-      expect(find.text('Collected'), findsOneWidget);
-      expect(find.text('₹1,80,000'), findsOneWidget);
+      // Header: name, phones, total outstanding and the active loan count.
+      expect(find.byKey(k('borrower_summary_header')), findsOneWidget);
+      expect(find.text('Total outstanding'), findsOneWidget);
+      expect(find.text('Active loans'), findsOneWidget);
       expect(find.text('₹45,000'), findsWidgets);
+      // S6 owner feedback: Call / WhatsApp are round header buttons; no
+      // New loan / Existing loan rows.
+      expect(find.byKey(k('borrower_call')), findsOneWidget);
+      expect(find.byKey(k('borrower_existing_loan')), findsNothing);
       expect(find.text('Active (2)'), findsOneWidget);
-      expect(find.text('Closed (1)'), findsOneWidget);
+      expect(find.text('Closed loans (1)'), findsOneWidget);
       expect(find.textContaining(RegExp('^Loan #04 · ₹')), findsOneWidget);
       expect(find.text('Due today'), findsOneWidget);
-      expect(find.text('1/10 cycles'), findsOneWidget);
+      expect(find.textContaining('· 1/10 cycles'), findsOneWidget);
       expect(find.text('10% cleared'), findsNWidgets(2)); // c1 and c2
       expect(find.byKey(k('record_c1')), findsOneWidget);
       expect(find.text('Record ₹10,000'), findsOneWidget);
-      expect(find.text('New loan'), findsOneWidget);
 
-      await tester.tap(find.byKey(k('borrower_whatsapp')));
-      await tester.pump();
+      // The owner's FAB is New loan only; Call / WhatsApp in the header.
+      expect(find.text('New loan'), findsOneWidget);
+      await tapProfileAction(tester, 'borrower_whatsapp');
       expect(launches.launched.single.host, 'wa.me');
-      await tester.tap(find.byKey(k('borrower_call')));
-      await tester.pump();
+      await tapProfileAction(tester, 'borrower_call');
       expect(launches.launched.last.toString(), 'tel:+919845012890');
 
       await tester.ensureVisible(find.byKey(k('recent_receipts')));
       expect(find.text('Bal ₹43,000'), findsOneWidget);
 
-      await tester.tap(find.text('Ledger'));
-      await tester.pumpAndSettle();
+      await expandProfileSection(tester, 'ledger_section');
       expect(find.byKey(k('ledger_t-c2-rev')), findsOneWidget);
-      expect(find.text('UPI'), findsOneWidget);
-      expect(find.byKey(k('recent_receipts')), findsNothing);
+      // The ledger and the recent receipts both list it.
+      expect(find.text('UPI'), findsWidgets);
 
-      await tester.tap(find.text('Closed (1)'));
-      await tester.pumpAndSettle();
+      await expandProfileSection(tester, 'closed_section');
       expect(find.textContaining(RegExp('^Loan #02 · ₹')), findsOneWidget);
       expect(find.text('Rolled over → #04'), findsOneWidget);
+
+      // Details: locality and the lifetime figures.
+      await openProfileTab(tester, 'Details');
+      expect(find.text('Anna Nagar'), findsOneWidget);
+      expect(find.text('Lifetime lent'), findsOneWidget);
+      expect(find.text('Collected'), findsOneWidget);
+      expect(find.text('₹1,80,000'), findsOneWidget);
+
+      await openProfileTab(tester, 'Loans');
+      await tester.ensureVisible(find.byKey(k('rolled_link_c3')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(k('rolled_link_c3')));
       await tester.pumpAndSettle();
       expect(find.byKey(k('contract_detail_c1')), findsOneWidget);
@@ -241,12 +253,20 @@ void main() {
     expect(find.byKey(k('borrowers_add')), findsNothing);
     await tester.tap(find.byKey(k('borrower_row_b1')));
     await pumpFrames(tester);
-    expect(find.byKey(k('borrower_menu')), findsNothing);
-    expect(find.byKey(k('borrower_new_loan')), findsNothing);
+    // The ⋮ menu has no owner items for a collector.
+    await openProfileMenu(tester);
+    expect(find.byKey(k('borrower_edit')), findsNothing);
+    expect(find.byKey(k('borrower_archive')), findsNothing);
     expect(find.byKey(k('borrower_existing_loan')), findsNothing);
-    // Collectors still call, message and record payments.
+    expect(find.byKey(k('borrower_add_attachment')), findsOneWidget);
+    await tester.tapAt(Offset.zero);
+    await pumpFrames(tester);
+    // Collectors still call, message and record payments; no FAB.
+    expect(find.byKey(k('borrower_new_loan')), findsNothing);
     expect(find.byKey(k('borrower_call')), findsOneWidget);
+    expect(find.byKey(k('borrower_whatsapp')), findsOneWidget);
     expect(find.byKey(k('record_c1')), findsOneWidget);
+    expect(find.byKey(k('combined_payment_button')), findsOneWidget);
   });
 
   testWidgets('owner: Record and New loan route to their placeholders', (
@@ -260,8 +280,11 @@ void main() {
     expect(find.byKey(k('contract_pay_c1')), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
+    await openProfileMenu(tester);
     expect(find.byKey(k('borrower_existing_loan')), findsOneWidget);
-    await tester.tap(find.byKey(k('borrower_new_loan')));
+    await tester.tapAt(Offset.zero);
+    await pumpFrames(tester);
+    await tapProfileAction(tester, 'borrower_new_loan');
     await tester.pumpAndSettle();
     expect(find.byKey(k('contract_new_b1')), findsOneWidget);
   });
@@ -360,6 +383,7 @@ void main() {
       await tester.pumpAndSettle();
       await pumpFrames(tester);
       expect(find.text(BorrowerCopy.updated), findsOneWidget);
+      await openProfileTab(tester, 'Details');
       expect(find.text('Adyar'), findsOneWidget);
     });
 
@@ -375,21 +399,38 @@ void main() {
     });
   });
 
-  for (final width in <double>[360, 1200]) {
-    testWidgets('list and profile survive text scale 1.3× @${width.toInt()}', (
-      WidgetTester tester,
-    ) async {
-      await pumpBorrowers(
-        tester,
-        width: width,
-        seed: listFixture(),
-        textScale: 1.3,
-      );
-      await tester.tap(find.byKey(k('borrower_row_b1')));
-      await tester.pumpAndSettle();
-      await pumpFrames(tester);
-      expect(find.text('Active exposure'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+  for (final role in <Role>[Role.owner, Role.collector]) {
+    for (final width in <double>[360, 1200]) {
+      testWidgets('list and profile survive text scale 1.3× @${width.toInt()} '
+          '${role.name}', (WidgetTester tester) async {
+        await pumpBorrowers(
+          tester,
+          width: width,
+          role: role,
+          seed: listFixture(),
+          textScale: 1.3,
+        );
+        await tester.tap(find.byKey(k('borrower_row_b1')));
+        await tester.pumpAndSettle();
+        await pumpFrames(tester);
+        expect(find.text('Total outstanding'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        for (final tab in <String>['Promises', 'Files', 'Details', 'Loans']) {
+          await openProfileTab(tester, tab);
+          expect(tester.takeException(), isNull, reason: tab);
+        }
+        await expandProfileSection(tester, 'closed_section');
+        await expandProfileSection(tester, 'ledger_section');
+        expect(tester.takeException(), isNull);
+        await openProfileMenu(tester);
+        expect(tester.takeException(), isNull);
+        await tester.tapAt(Offset.zero);
+        await pumpFrames(tester);
+        expect(
+          find.byKey(k('borrower_new_loan')),
+          role == Role.owner ? findsOneWidget : findsNothing,
+        );
+      });
+    }
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../domain/ledger/promise_fixtures.dart';
 import '../contracts/contract_test_support.dart';
+import '../contracts/loan_detail_test_helpers.dart';
 import '../payments/payment_widget_harness.dart';
 import 'form_gate_support.dart';
 
@@ -22,7 +23,7 @@ Future<SlowAckFirestore> _openSheet(
 }) async {
   final db = SlowAckFirestore();
   await pumpPayments(t, initial: '/contracts/c1', width: width, firestore: db);
-  await tapKey(t, 'promise_to_pay');
+  await tapLoanAction(t, 'promise_to_pay');
   await pumpFrames(t);
   expect(find.byKey(k('promise_sheet')), findsOneWidget);
   return db;

@@ -17,6 +17,7 @@ class VaultExportBar extends StatelessWidget {
     required this.onExport,
     this.busy,
     this.maxWidth = double.infinity,
+    this.framed = true,
     super.key,
   });
 
@@ -24,6 +25,10 @@ class VaultExportBar extends StatelessWidget {
   final ValueChanged<VaultExportFormat>? onExport;
   final VaultExportFormat? busy;
   final double maxWidth;
+
+  /// False: the buttons and status only, without the bar's top border,
+  /// safe area and padding (inside the Export statement sheet).
+  final bool framed;
 
   @override
   Widget build(BuildContext context) {
@@ -45,6 +50,63 @@ class VaultExportBar extends StatelessWidget {
         ),
       ],
     );
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (current != null) ...<Widget>[
+          LinearProgressIndicator(
+            key: const ValueKey<String>('vault_export_progress'),
+            semanticsLabel: 'Creating the ${current.label}',
+            color: AppColors.primary,
+            backgroundColor: AppColors.track,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
+        Text(
+          current == null
+              ? '${fy.label} statement · opens the share sheet'
+              : 'Creating the ${fy.label} ${current.label}…',
+          key: const ValueKey<String>('vault_export_status'),
+          textAlign: TextAlign.center,
+          style: AppTextStyles.bodySmTabular.copyWith(
+            color: AppColors.textSecondary,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: OutlinedButton(
+                key: const ValueKey<String>('vault_export_csv'),
+                onPressed: enabled
+                    ? () => onExport!(VaultExportFormat.csv)
+                    : null,
+                child: label(VaultExportFormat.csv, Icons.download_outlined),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: FilledButton(
+                key: const ValueKey<String>('vault_export_pdf'),
+                onPressed: enabled
+                    ? () => onExport!(VaultExportFormat.pdf)
+                    : null,
+                child: label(
+                  VaultExportFormat.pdf,
+                  Icons.picture_as_pdf_outlined,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+    if (!framed) {
+      return KeyedSubtree(
+        key: const ValueKey<String>('vault_export_bar'),
+        child: content,
+      );
+    }
     return DecoratedBox(
       key: const ValueKey<String>('vault_export_bar'),
       decoration: const BoxDecoration(
@@ -57,63 +119,7 @@ class VaultExportBar extends StatelessWidget {
           heightFactor: 1,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: maxWidth),
-            child: Padding(
-              padding: AppInsets.sheet,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  if (current != null) ...<Widget>[
-                    LinearProgressIndicator(
-                      key: const ValueKey<String>('vault_export_progress'),
-                      semanticsLabel: 'Creating the ${current.label}',
-                      color: AppColors.primary,
-                      backgroundColor: AppColors.track,
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                  ],
-                  Text(
-                    current == null
-                        ? '${fy.label} statement · opens the share sheet'
-                        : 'Creating the ${fy.label} ${current.label}…',
-                    key: const ValueKey<String>('vault_export_status'),
-                    textAlign: TextAlign.center,
-                    style: AppTextStyles.bodySmTabular.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: OutlinedButton(
-                          key: const ValueKey<String>('vault_export_csv'),
-                          onPressed: enabled
-                              ? () => onExport!(VaultExportFormat.csv)
-                              : null,
-                          child: label(
-                            VaultExportFormat.csv,
-                            Icons.download_outlined,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.md),
-                      Expanded(
-                        child: FilledButton(
-                          key: const ValueKey<String>('vault_export_pdf'),
-                          onPressed: enabled
-                              ? () => onExport!(VaultExportFormat.pdf)
-                              : null,
-                          child: label(
-                            VaultExportFormat.pdf,
-                            Icons.picture_as_pdf_outlined,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+            child: Padding(padding: AppInsets.sheet, child: content),
           ),
         ),
       ),

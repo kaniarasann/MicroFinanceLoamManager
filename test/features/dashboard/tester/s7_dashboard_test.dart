@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nordic_ledger/core/widgets/status_pill.dart';
 import 'package:nordic_ledger/domain/models/models.dart';
 import 'package:nordic_ledger/features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'package:nordic_ledger/features/dashboard/presentation/screens/home_screen.dart';
@@ -35,6 +36,7 @@ void main() {
     testWidgets('S7-D1 KPIs over active, closed, rolled-over and waiver '
         'loans @$w', (WidgetTester tester) async {
       await pumpDash(tester, width: width);
+      await openBusinessOverview(tester);
       expect(inKey('kpi_collected', '₹76,000'), findsOneWidget);
       expect(inKey('kpi_net_disbursed', '₹1,75,000'), findsOneWidget);
       expect(inKey('kpi_net_disbursed', '2 active loans'), findsOneWidget);
@@ -54,6 +56,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await pumpDash(tester);
+    await openBusinessOverview(tester);
     final label = find.bySemanticsLabel(
       RegExp(
         r'^Collections chart, last 8 weeks\. 18 Sep: due .*'
@@ -75,6 +78,7 @@ void main() {
 
   testWidgets('S7-D3 12M on tablet width only', (WidgetTester tester) async {
     await pumpDash(tester, width: 1024, height: 1800);
+    // Business overview is open by default on expanded windows.
     expect(find.text('12M'), findsOneWidget);
     await tester.tap(find.text('12M'));
     await pumpFrames(tester);
@@ -90,6 +94,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await pumpDash(tester);
+    await openBusinessOverview(tester);
     expect(inKey('share_collected', 'Collected this month'), findsOneWidget);
     expect(inKey('share_upcoming', 'Upcoming next 30 days'), findsOneWidget);
     expect(inKey('share_overdue', 'Overdue'), findsOneWidget);
@@ -117,8 +122,14 @@ void main() {
   testWidgets('S7-D5 Due Today: paid row shown as collected, filters, '
       'progress, Record route', (WidgetTester tester) async {
     await pumpDash(tester);
-    expect(find.byKey(k('today_received')), findsOneWidget);
-    expect(find.text('₹10,000 / ₹15,000 (66%)'), findsOneWidget);
+    // Collected today: ₹10,000 of ₹15,000 due (66%), from the same
+    // TodayDue the old card read.
+    expect(inKey('kpi_due_today', '₹15,000'), findsOneWidget);
+    expect(inKey('kpi_collected_today', '₹10,000'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(k('today_received'))).data,
+      '1 collected · 66% of due',
+    );
     expect(find.text('All (2)'), findsOneWidget);
     expect(find.text('Pending (1)'), findsOneWidget);
     expect(find.text('Collected (1)'), findsOneWidget);
@@ -128,7 +139,17 @@ void main() {
       find.descendant(of: paid, matching: find.text('Collected')),
       findsOneWidget,
     );
+    // A paid row: sage Collected pill, no Record (and no Call).
+    final pill = tester.widget<StatusPill>(
+      find.descendant(of: paid, matching: find.byType(StatusPill)),
+    );
+    expect(pill.kind, StatusKind.collected);
+    expect(pill.icon, Icons.check_circle_outline);
     expect(find.byKey(k('due_record_c1_2')), findsNothing);
+    expect(
+      find.descendant(of: paid, matching: find.text('Record')),
+      findsNothing,
+    );
     expect(find.byKey(k('due_call_c1_2')), findsNothing);
 
     await tester.tap(find.byKey(k('due_filter_collected')));
@@ -167,6 +188,7 @@ void main() {
     );
     expect(find.byKey(k('excess_c7')), findsNothing);
     // The late cash is counted as collected (cached totalPaid − settled).
+    await openBusinessOverview(tester);
     expect(inKey('kpi_collected', '₹78,000'), findsOneWidget);
   });
 
@@ -177,7 +199,10 @@ void main() {
       role: Role.collector,
       seed: withClosedExcess(s7Seed()),
     );
-    expect(find.byKey(k('kpi_collected')), findsOneWidget);
+    expect(find.byKey(k('kpi_collected_today')), findsOneWidget);
+    // Business figures are owner-only (ia-redesign §9).
+    expect(find.byKey(k('kpi_collected'), skipOffstage: false), findsNothing);
+    expect(find.byKey(k('business_overview')), findsNothing);
     expect(find.byKey(k('dashboard_new_loan')), findsNothing);
     expect(find.text('New loan'), findsNothing);
     expect(find.byKey(k('excess_review')), findsOneWidget);
@@ -204,7 +229,11 @@ void main() {
         find.byKey(k('rail_new_loan')),
         role == Role.owner ? findsOneWidget : findsNothing,
       );
-      expect(find.byKey(k('kpi_collected')), findsOneWidget);
+      expect(find.byKey(k('kpi_collected_today')), findsOneWidget);
+      expect(
+        find.byKey(k('kpi_collected')),
+        role == Role.owner ? findsOneWidget : findsNothing,
+      );
       // Calendar tab.
       await tester.tap(find.text('Calendar'));
       await pumpFrames(tester);
@@ -242,6 +271,8 @@ void main() {
         seed: withClosedExcess(s7Seed(lateRs: 2000)),
       );
       expect(tester.takeException(), isNull);
+      await openBusinessOverview(tester);
+      await tester.ensureVisible(find.text('6M'));
       await tester.tap(find.text('6M'));
       await pumpFrames(tester);
       expect(tester.takeException(), isNull);

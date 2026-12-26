@@ -26,6 +26,7 @@ import 'package:nordic_ledger/features/settings/application/settings_providers.d
 import 'package:nordic_ledger/features/settings/data/sync_signals.dart';
 import 'package:nordic_ledger/features/settings/presentation/screens/delete_account_screen.dart';
 import 'package:nordic_ledger/features/settings/presentation/screens/legal_screen.dart';
+import 'package:nordic_ledger/features/settings/presentation/screens/more_hub_screen.dart';
 import 'package:nordic_ledger/features/settings/presentation/screens/settings_screen.dart';
 
 import '../features/auth/auth_fakes.dart';
@@ -96,6 +97,10 @@ Future<void> pumpShell(
                 RolloverScreen(contractId: s.pathParameters['id']!),
           ),
         ],
+      ),
+      GoRoute(
+        path: AppRoutes.appSettings,
+        builder: (BuildContext c, GoRouterState s) => const SettingsScreen(),
       ),
       GoRoute(
         path: AppRoutes.members,
@@ -186,7 +191,9 @@ void main() {
     'dashboard': DashboardScreen,
     'calendar': CalendarScreen,
     'borrowers': BorrowersScreen,
-    'settings': SettingsScreen,
+    'more': MoreHubScreen,
+    // The old Settings tab is an alias of More.
+    'settings': MoreHubScreen,
   };
 
   for (final (double width, double scale) in sizes) {
@@ -276,6 +283,7 @@ void main() {
           ('rollover', AppRoutes.rollover('c1'), RolloverScreen),
           ('create contract', AppRoutes.newContractPath, CreateContractScreen),
           ('members & invites', AppRoutes.members, MembersScreen),
+          ('app settings', AppRoutes.appSettings, SettingsScreen),
         ]) {
       testWidgets('$name $label', (WidgetTester tester) async {
         await pumpShell(tester, initial: route, width: width, textScale: scale);

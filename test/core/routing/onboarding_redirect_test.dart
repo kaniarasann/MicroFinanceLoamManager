@@ -20,13 +20,11 @@ String? go(
   AuthStage stage = AuthStage.unlocked,
   CompanyGate company = CompanyGate.ready,
   String? pending,
-  bool dev = false,
 }) => appRedirect(
   stage: stage,
   company: company,
   uri: Uri.parse(location),
   pendingInviteCode: pending,
-  devRoutes: dev,
 );
 
 void main() {
@@ -55,10 +53,6 @@ void main() {
       expect(go(AppRoutes.onboardingRegister), isNull);
     });
 
-    test('/dev/gallery only with dev routes', () {
-      expect(go(AppRoutes.devGallery), AppRoutes.home);
-      expect(go(AppRoutes.devGallery, dev: true), isNull);
-    });
 
     test('auth stages still win over the company guard', () {
       expect(
@@ -215,7 +209,7 @@ void main() {
       expect(find.byType(HomeScreen), findsOneWidget);
       expect(find.text('A Co'), findsOneWidget);
       expect(find.text('· Owner'), findsOneWidget);
-      expect(find.text('Dashboard'), findsWidgets);
+      expect(find.text('Today'), findsWidgets);
 
       // Sprint 5: the Borrowers destination shows the borrower list.
       await tester.tap(find.text('Borrowers').last);

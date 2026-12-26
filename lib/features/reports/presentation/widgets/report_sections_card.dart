@@ -40,6 +40,7 @@ class ReportSectionsCard extends ConsumerWidget {
       rows.add(
         SettingsSwitchTile(
           key: ValueKey<String>('report_section_${s.name}'),
+          padding: AppInsets.listRow,
           title: s.label,
           subtitle: subtitleOf(s),
           icon: locked ? Icons.lock_outline : null,

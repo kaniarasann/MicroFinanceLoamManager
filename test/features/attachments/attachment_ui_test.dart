@@ -29,8 +29,10 @@ import 'package:nordic_ledger/features/borrowers/presentation/widgets/borrower_p
 import 'package:nordic_ledger/features/company/application/company_providers.dart';
 
 import '../../core/sync/outbox_test_support.dart';
+import '../borrowers/profile_test_helpers.dart';
 import '../contracts/contract_test_support.dart';
 import '../contracts/contract_widget_harness.dart' show pumpContracts;
+import '../contracts/loan_detail_test_helpers.dart';
 import '../payments/payment_widget_harness.dart';
 
 const String kOtherUid = 'uid-collector';
@@ -863,6 +865,8 @@ void main() {
               attachmentOutboxProvider.overrideWith((Ref ref) async => outbox),
             ],
           );
+          // The picker / files live in Record payment's More options.
+          await openMoreOptions(t);
           expect(find.byKey(k('pending_attachments')), findsOneWidget);
           expect(
             t.widget<Text>(find.byKey(k('pending_attachment_count'))).data,
@@ -982,10 +986,15 @@ void main() {
           att('l1', caption: 'Signed agreement'),
         ]);
         await settleWrites(t);
-        expect(find.byKey(k('ledger_attachments_tx-1')), findsOneWidget);
-        expect(find.byKey(k('ledger_attachments_tx-2')), findsNothing);
+        // Loan detail › Files: the loan's own attachments, with Add.
+        await openLoanTab(t, 'Files');
         expect(find.byKey(k('contract_attachments')), findsOneWidget);
         expect(find.text('Signed agreement'), findsOneWidget);
+        expect(find.byKey(k('attachment_add')), findsOneWidget);
+        // Loan detail › History: the payment ledger with paperclips.
+        await openLoanTab(t, 'History');
+        expect(find.byKey(k('ledger_attachments_tx-1')), findsOneWidget);
+        expect(find.byKey(k('ledger_attachments_tx-2')), findsNothing);
 
         await tapKey(t, 'ledger_menu_tx-1');
         await t.pumpAndSettle();
@@ -1044,6 +1053,8 @@ void main() {
           ),
         );
         await settleWrites(t);
+        // Sprint 6 Task 14: the attachments live in the profile's Files tab.
+        await openProfileTab(t, 'Files');
         expect(find.byKey(k('borrower_attachments')), findsOneWidget);
         await t.ensureVisible(find.byKey(k('attachment_tile_bdoc')));
         expect(find.text('aadhaar-masked.pdf'), findsOneWidget);
@@ -1056,6 +1067,13 @@ void main() {
           AttachmentParentKind.borrower,
         );
         expect(fakes.actions.added.single.parent.borrowerId, 'b1');
+        // The ⋮ menu's Add attachment opens the same picker (once the
+        // snackbar over the action bar has gone).
+        await settleWrites(t);
+        await t.pump(const Duration(seconds: 5));
+        await t.pumpAndSettle();
+        await tapProfileMenuItem(t, 'borrower_add_attachment');
+        expect(find.byKey(k('attachment_aadhaar_hint')), findsOneWidget);
         expect(t.takeException(), isNull);
       });
     }

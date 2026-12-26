@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -17,18 +16,19 @@ import '../../../company/application/company_providers.dart';
 import '../../../company/presentation/widgets/company_switcher_sheet.dart';
 import '../../../company/presentation/widgets/role_pill.dart';
 import '../../../../domain/models/enums.dart';
-import '../../../settings/presentation/screens/settings_screen.dart';
+import '../../../settings/presentation/screens/more_hub_screen.dart';
 import 'dashboard_screen.dart';
 
-/// The company shell: Dashboard · Calendar · Borrowers · Settings. The
-/// header shows "{Company} ▾ · {Role}" and opens the company switcher.
-/// Owners get the "New loan" FAB in the expanded rail.
+/// The company shell: Today · Calendar · Borrowers · More. The header
+/// shows "{Company} ▾ · {Role}" and opens the company switcher. Owners get
+/// the "New loan" FAB in the expanded rail.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({this.initialTab, super.key});
 
-  /// `?tab=` of `/home`: `dashboard`, `today` (Dashboard scrolled to Due
-  /// Today, the digest notification), `calendar`, `borrowers` or
-  /// `settings`. Anything else keeps the current tab.
+  /// `?tab=` of `/home`: `dashboard` (the Today tab), `today` (Today
+  /// scrolled to Due Today, the digest notification), `calendar`,
+  /// `borrowers`, `more`, or `settings` (an alias of `more`, kept so old
+  /// deep links still land). Anything else keeps the current tab.
   final String? initialTab;
 
   /// Destination index for a `?tab=` value, or null.
@@ -36,15 +36,15 @@ class HomeScreen extends ConsumerStatefulWidget {
     'dashboard' || 'today' => dashboardIndex,
     'calendar' => calendarIndex,
     'borrowers' => borrowersIndex,
-    'settings' => settingsIndex,
+    'more' || 'settings' => moreIndex,
     _ => null,
   };
 
   static const List<AdaptiveDestination> destinations = <AdaptiveDestination>[
     AdaptiveDestination(
-      icon: Icons.dashboard_outlined,
-      selectedIcon: Icons.dashboard,
-      label: 'Dashboard',
+      icon: Icons.today_outlined,
+      selectedIcon: Icons.today,
+      label: 'Today',
     ),
     AdaptiveDestination(
       icon: Icons.calendar_month_outlined,
@@ -56,21 +56,18 @@ class HomeScreen extends ConsumerStatefulWidget {
       selectedIcon: Icons.people,
       label: 'Borrowers',
     ),
-    AdaptiveDestination(
-      icon: Icons.settings_outlined,
-      selectedIcon: Icons.settings,
-      label: 'Settings',
-    ),
+    AdaptiveDestination(icon: Icons.more_horiz, label: 'More'),
   ];
 
+  /// Index of the Today destination (its body is [DashboardScreen]).
   static const int dashboardIndex = 0;
   static const int calendarIndex = 1;
 
   /// Index of the Borrowers destination.
   static const int borrowersIndex = 2;
 
-  /// Index of the Settings destination.
-  static const int settingsIndex = 3;
+  /// Index of the More destination (`?tab=more`; `?tab=settings` too).
+  static const int moreIndex = 3;
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -157,14 +154,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
           actions: <Widget>[
             if (isOwner && compact) const ActivityBell(),
-            if (kDebugMode)
-              IconButton(
-                key: const ValueKey<String>('dev_gallery'),
-                tooltip: 'Theme gallery (debug)',
-                icon: const Icon(Icons.palette_outlined),
-                onPressed: () =>
-                    unawaited(context.push<void>(AppRoutes.devGallery)),
-              ),
           ],
         ),
         floatingActionButton: role == Role.owner
@@ -187,7 +176,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
           HomeScreen.calendarIndex => const CalendarScreen(),
           HomeScreen.borrowersIndex => const BorrowersScreen(),
-          _ => const SettingsScreen(),
+          _ => const MoreHubScreen(),
         },
       ),
     );
