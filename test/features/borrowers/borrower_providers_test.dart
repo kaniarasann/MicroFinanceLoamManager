@@ -104,6 +104,18 @@ void main() {
       expect(matchesBorrowerQuery(b, '(984) 50-12'), isTrue);
       expect(matchesBorrowerQuery(b, '+'), isFalse);
     });
+
+    test('an other phone matches by digits; the primary still does', () {
+      final withOthers = b.copyWith(
+        otherPhones: const <BorrowerPhone>[
+          BorrowerPhone(e164: '+917700112233', label: 'Husband'),
+        ],
+      );
+      expect(matchesBorrowerQuery(withOthers, '77001 12233'), isTrue);
+      expect(matchesBorrowerQuery(withOthers, '98450 12890'), isTrue);
+      expect(matchesBorrowerQuery(b, '77001 12233'), isFalse);
+      expect(matchesBorrowerQuery(withOthers, '66001'), isFalse);
+    });
   });
 
   group('borrowerSummary (2 active + 1 rolled over)', () {
@@ -118,14 +130,13 @@ void main() {
       expect(s.collected, inr(45000));
       expect(s.active.length, 2);
       expect(s.closed.single.id, 'c3');
+      // t-c2-p2 is reversed, so it is not a receipt.
       expect(s.recentReceipts.map((LedgerEntry e) => e.tx.id), <String>[
-        't-c2-p2',
         't-c1-p1',
         't-c2-p1',
         't-c3-p1',
       ]);
       expect(s.recentReceipts.map((LedgerEntry e) => e.balanceAfter), <Object>[
-        inr(43000),
         inr(90000),
         inr(45000),
         inr(0),

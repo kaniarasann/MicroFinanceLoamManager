@@ -361,6 +361,7 @@ void main() {
     for (final (double w, double scale) in <(double, double)>[
       (360, 1),
       (360, 1.3),
+      (412, 1),
       (1024, 1.3),
     ]) {
       testWidgets('86% / New badges keep the row height @$w ×$scale', (
@@ -412,6 +413,7 @@ void main() {
 
     for (final (double w, double scale) in <(double, double)>[
       (360, 1.3),
+      (412, 1),
       (1024, 1),
     ]) {
       testWidgets('gauge + links after a borrower is picked @$w ×$scale', (
@@ -443,6 +445,37 @@ void main() {
           find.text('Advisory only. It never blocks a loan.'),
           findsOneWidget,
         );
+
+        // Owner feedback (live S.P. Finance): the links start flush with
+        // the counts text, not indented by button padding, and keep a
+        // 48 dp tap target.
+        final counts = tester.getRect(
+          find.byKey(k('reliability_summary_counts')),
+        );
+        for (final (String key, String label) in <(String, String)>[
+          ('reliability_how', 'How is this calculated?'),
+          ('reliability_view_details', 'View details →'),
+        ]) {
+          final text = tester.getRect(
+            find.descendant(of: find.byKey(k(key)), matching: find.text(label)),
+          );
+          expect(text.left, moreOrLessEquals(counts.left, epsilon: 0.5));
+          expect(
+            tester.getSize(find.byKey(k(key))).height,
+            greaterThanOrEqualTo(48),
+          );
+        }
+        // Phone: the gauge is centred above the details. Wide: beside them.
+        final card = tester.getRect(find.byKey(k('reliability_summary_card')));
+        final gauge = tester.getRect(find.byKey(k('score_gauge')));
+        if (w < 600) {
+          expect(gauge.center.dx, moreOrLessEquals(card.center.dx, epsilon: 1));
+          expect(gauge.bottom, lessThanOrEqualTo(counts.top));
+        } else {
+          expect(gauge.right, lessThan(counts.left));
+          expect(gauge.top, lessThan(counts.top));
+          expect(gauge.bottom, greaterThan(counts.top));
+        }
       });
     }
 

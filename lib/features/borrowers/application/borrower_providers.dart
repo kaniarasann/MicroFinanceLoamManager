@@ -97,15 +97,19 @@ final RegExp _phoneQuery = RegExp(r'^[\d\s+\-()]+$');
 final RegExp _nonDigit = RegExp(r'\D');
 
 /// Whether [b] matches the search [text]: name (case-insensitive substring)
-/// or, when the text looks like a phone number, the phone digits.
+/// or, when the text looks like a phone number, the digits of the primary
+/// phone or of any other phone.
 bool matchesBorrowerQuery(Borrower b, String text) {
   final q = text.trim();
   if (q.isEmpty) return true;
   if (_phoneQuery.hasMatch(q)) {
     final digits = q.replaceAll(_nonDigit, '');
-    if (digits.isNotEmpty &&
-        b.phoneE164.replaceAll(_nonDigit, '').contains(digits)) {
-      return true;
+    if (digits.isNotEmpty) {
+      bool has(String e164) => e164.replaceAll(_nonDigit, '').contains(digits);
+      if (has(b.phoneE164)) return true;
+      for (final p in b.otherPhones ?? const <BorrowerPhone>[]) {
+        if (has(p.e164)) return true;
+      }
     }
   }
   return b.nameLower.contains(q.toLowerCase());

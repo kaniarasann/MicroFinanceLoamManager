@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nordic_ledger/domain/models/models.dart';
+import 'package:nordic_ledger/features/borrowers/presentation/widgets/standing_pill.dart';
 
 import '../../helpers/menu_bounds.dart';
 import 'borrower_test_support.dart';
@@ -26,6 +27,7 @@ Future<void> _closeMenu(WidgetTester tester) async {
 }
 
 void main() {
+  headerAlignmentTests();
   for (final width in <double>[400, 1200]) {
     final w = width.toInt();
 
@@ -37,7 +39,10 @@ void main() {
       final header = find.byKey(k('borrower_summary_header'));
       expect(find.text('Anita Sharma'), findsWidgets);
       expect(find.text('Total outstanding'), findsOneWidget);
-      expect(find.text('Active loans'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(k('borrower_active_count'))).data,
+        '2 active loans',
+      );
       // Reliability is a row inside the header card, not a card of its own.
       expect(
         find.descendant(
@@ -346,6 +351,39 @@ void main() {
       expectMenuInsideScreen(tester, width, 'profile @$width ×$scale');
       expect(find.byKey(k('borrower_edit')), findsOneWidget);
       await _closeMenu(tester);
+    });
+  }
+}
+
+/// Owner feedback (live S.P. Finance): the "N active loans" line and its
+/// standing pill sit flush with the header's right edge (under the WhatsApp
+/// button) and top-aligned with "Total outstanding", never floating.
+void headerAlignmentTests() {
+  for (final (double width, double scale) in <(double, double)>[
+    (412, 1),
+    (360, 1),
+    (360, 1.3),
+  ]) {
+    testWidgets('active-loan count and pill end at the header edge '
+        '@${width.toInt()} ×$scale', (WidgetTester tester) async {
+      await pumpBorrowers(
+        tester,
+        width: width,
+        seed: listFixture(),
+        textScale: scale,
+      );
+      await _open(tester, 'b1');
+      final edge = tester.getRect(find.byKey(k('borrower_whatsapp'))).right;
+      final count = tester.getRect(find.byKey(k('borrower_active_count')));
+      final header = find.byKey(k('borrower_summary_header'));
+      final pill = tester.getRect(
+        find.descendant(of: header, matching: find.byType(StandingPill)),
+      );
+      expect(count.right, moreOrLessEquals(edge, epsilon: 0.5));
+      expect(pill.right, moreOrLessEquals(edge, epsilon: 0.5));
+      final label = tester.getRect(find.text('Total outstanding'));
+      expect(count.top, moreOrLessEquals(label.top, epsilon: 0.5));
+      expect(tester.takeException(), isNull);
     });
   }
 }

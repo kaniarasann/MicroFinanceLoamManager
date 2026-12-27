@@ -63,7 +63,13 @@ abstract final class ProfileCopy {
   static const String call = 'Call';
   static const String whatsApp = 'WhatsApp';
   static const String outstanding = 'Total outstanding';
-  static const String activeLoans = 'Active loans';
+
+  /// `No active loans`, `1 active loan`, `3 active loans`.
+  static String activeLoanCount(int n) => switch (n) {
+    0 => 'No active loans',
+    1 => '1 active loan',
+    _ => '$n active loans',
+  };
 
   /// `+91 98450 12890 · 1 more`.
   static String phones(String primaryE164, int others) {
@@ -602,7 +608,7 @@ class _Header extends StatelessWidget {
                 if (summary != null && stats != null) ...<Widget>[
                   const SizedBox(height: AppSpacing.md),
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Expanded(
                         child: MergeSemantics(
@@ -631,38 +637,30 @@ class _Header extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: AppSpacing.sm),
-                      Flexible(
+                      Expanded(
                         child: MergeSemantics(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
+                              // The count is part of its label ("1 active
+                              // loan"), so it never reads as a stray digit.
                               Text(
-                                ProfileCopy.activeLoans,
-                                style: label,
+                                ProfileCopy.activeLoanCount(stats.activeCount),
+                                key: const ValueKey<String>(
+                                  'borrower_active_count',
+                                ),
+                                style: AppTextStyles.titleMdTabular,
                                 textAlign: TextAlign.end,
                               ),
-                              Wrap(
-                                alignment: WrapAlignment.end,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: AppSpacing.sm,
-                                runSpacing: AppSpacing.xs,
-                                children: <Widget>[
-                                  Text(
-                                    '${stats.activeCount}',
-                                    key: const ValueKey<String>(
-                                      'borrower_active_count',
-                                    ),
-                                    style: AppTextStyles.headlineSmTabular,
-                                  ),
-                                  if (stats.activeCount > 0)
-                                    StandingPill(
-                                      standing: stats.standing,
-                                      daysOverdue: stats.maxDaysOverdue,
-                                      promisedOn: stats.promisedOn,
-                                    ),
-                                ],
-                              ),
+                              if (stats.activeCount > 0) ...<Widget>[
+                                const SizedBox(height: AppSpacing.xs),
+                                StandingPill(
+                                  standing: stats.standing,
+                                  daysOverdue: stats.maxDaysOverdue,
+                                  promisedOn: stats.promisedOn,
+                                ),
+                              ],
                             ],
                           ),
                         ),

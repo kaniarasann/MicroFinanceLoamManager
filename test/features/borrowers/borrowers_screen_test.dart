@@ -1,20 +1,37 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:nordic_ledger/core/platform/contact_picker.dart';
 import 'package:nordic_ledger/core/theme/app_theme.dart';
 import 'package:nordic_ledger/domain/models/models.dart';
 import 'package:nordic_ledger/features/borrowers/presentation/screens/borrower_profile_screen.dart';
 import 'package:nordic_ledger/features/borrowers/presentation/screens/borrowers_screen.dart';
 import 'package:nordic_ledger/features/borrowers/data/borrower_repository.dart';
 import 'package:nordic_ledger/features/borrowers/presentation/widgets/borrower_form.dart';
+import 'package:nordic_ledger/features/borrowers/presentation/widgets/borrower_list_pane.dart';
 import 'package:nordic_ledger/features/contracts/presentation/screens/contract_placeholder_screen.dart';
 
 import 'borrower_test_support.dart';
 import 'profile_test_helpers.dart';
 
 Key k(String v) => ValueKey<String>(v);
+
+/// Returns [next] (a [PickedContact], null for cancel, or an exception).
+final class _FakeContactPicker implements ContactPicker {
+  Object? next;
+  int calls = 0;
+
+  @override
+  Future<PickedContact?> pickPhone() async {
+    calls++;
+    final n = next;
+    if (n is Exception) throw n;
+    return n as PickedContact?;
+  }
+}
 
 Future<FakeFirebaseFirestore> pumpBorrowers(
   WidgetTester tester, {
@@ -24,6 +41,7 @@ Future<FakeFirebaseFirestore> pumpBorrowers(
   LaunchLog? launches,
   double textScale = 1,
   FakeFirebaseFirestore? firestore,
+  List<Override> extraOverrides = const <Override>[],
 }) async {
   tester.view.devicePixelRatio = 1;
   // 2400 tall: the profile's Reliability card (Sprint 6 Task 13) sits above
@@ -72,7 +90,10 @@ Future<FakeFirebaseFirestore> pumpBorrowers(
   addTearDown(router.dispose);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: borrowerOverrides(db, role: role, launches: launches),
+      overrides: <Override>[
+        ...borrowerOverrides(db, role: role, launches: launches),
+        ...extraOverrides,
+      ],
       child: MaterialApp.router(
         theme: AppTheme.light,
         routerConfig: router,
@@ -151,6 +172,57 @@ void main() {
       expect(find.text('Ravi Kumar'), findsNothing);
     });
 
+    testWidgets('search by a phone-book contact @$w', (
+      WidgetTester tester,
+    ) async {
+      final picker = _FakeContactPicker();
+      await pumpBorrowers(
+        tester,
+        width: width,
+        seed: listFixture(),
+        extraOverrides: <Override>[
+          contactPickerProvider.overrideWithValue(picker),
+        ],
+      );
+      final button = find.byKey(BorrowerListPane.searchContactKey);
+      expect(button, findsOneWidget);
+      expect(find.byTooltip(BorrowerListPane.searchContactLabel), findsOne);
+
+      // A raw contact number (0 prefix, dashes) is normalised and searched.
+      picker.next = const PickedContact(
+        name: 'Ravi',
+        rawNumber: '099001-12233',
+      );
+      await tester.tap(button);
+      await pumpFrames(tester);
+      expect(find.text('99001 12233'), findsOneWidget);
+      expect(find.text('Ravi Kumar'), findsOneWidget);
+      expect(find.text('Anita Sharma'), findsNothing);
+      // With text in the field the button becomes Clear.
+      expect(button, findsNothing);
+      await tester.tap(find.byTooltip('Clear search'));
+      await pumpFrames(tester);
+      expect(find.text('Anita Sharma'), findsOneWidget);
+      expect(find.text('Ravi Kumar'), findsOneWidget);
+
+      // Cancel leaves the search empty.
+      picker.next = null;
+      await tester.tap(button);
+      await pumpFrames(tester);
+      expect(picker.calls, 2);
+      expect(find.text('Anita Sharma'), findsOneWidget);
+      expect(find.text('Ravi Kumar'), findsOneWidget);
+
+      // A failure explains itself and never crashes.
+      picker.next = const ContactPickerException(
+        ContactPickerErrorCode.queryFailed,
+      );
+      await tester.tap(button);
+      await pumpFrames(tester);
+      expect(find.text(contactUnreadableMessage), findsOneWidget);
+      expect(find.text('Anita Sharma'), findsOneWidget);
+    });
+
     testWidgets('profile: tiles, tabs, cards, receipts @$w', (
       WidgetTester tester,
     ) async {
@@ -191,7 +263,10 @@ void main() {
       // Header: name, phones, total outstanding and the active loan count.
       expect(find.byKey(k('borrower_summary_header')), findsOneWidget);
       expect(find.text('Total outstanding'), findsOneWidget);
-      expect(find.text('Active loans'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(k('borrower_active_count'))).data,
+        '2 active loans',
+      );
       expect(find.text('₹45,000'), findsWidgets);
       // S6 owner feedback: Call / WhatsApp are round header buttons; no
       // New loan / Existing loan rows.
@@ -214,10 +289,15 @@ void main() {
       expect(launches.launched.last.toString(), 'tel:+919845012890');
 
       await tester.ensureVisible(find.byKey(k('recent_receipts')));
-      expect(find.text('Bal ₹43,000'), findsOneWidget);
+      // The reversed payment t-c2-p2 (Bal ₹43,000) is not a receipt.
+      expect(find.text('Bal ₹90,000'), findsOneWidget);
+      expect(find.text('Bal ₹43,000'), findsNothing);
+      expect(find.byKey(k('ledger_t-c2-p2')), findsNothing);
 
       await expandProfileSection(tester, 'ledger_section');
       expect(find.byKey(k('ledger_t-c2-rev')), findsOneWidget);
+      // The ledger keeps it with its reversal (the audit trail).
+      expect(find.byKey(k('ledger_t-c2-p2')), findsOneWidget);
       // The ledger and the recent receipts both list it.
       expect(find.text('UPI'), findsWidgets);
 
