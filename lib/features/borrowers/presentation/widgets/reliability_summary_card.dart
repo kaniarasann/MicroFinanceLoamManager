@@ -100,19 +100,26 @@ class ReliabilitySummaryCard extends ConsumerWidget {
                 : 'Last 12 months · this company',
             style: AppTextStyles.bodySm,
           ),
-          TextButton(
-            key: const ValueKey<String>('reliability_how'),
-            style: _inlineLink,
-            onPressed: () => unawaited(
-              showReliabilityExplainer(
-                context,
-                reliability: r,
-                borrowerName: borrowerName,
+          // Both links on one line; they wrap only when it is too narrow
+          // (a small phone at 1.3x text).
+          Wrap(
+            spacing: AppSpacing.lg,
+            children: <Widget>[
+              TextButton(
+                key: const ValueKey<String>('reliability_how'),
+                style: _inlineLink,
+                onPressed: () => unawaited(
+                  showReliabilityExplainer(
+                    context,
+                    reliability: r,
+                    borrowerName: borrowerName,
+                  ),
+                ),
+                child: const Text(ReliabilityCopy.howCalculated),
               ),
-            ),
-            child: const Text(ReliabilityCopy.howCalculated),
+              viewDetails,
+            ],
           ),
-          viewDetails,
         ],
       );
       // Beside the details when there is room, else centred above them;
