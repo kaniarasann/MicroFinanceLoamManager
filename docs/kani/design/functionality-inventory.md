@@ -146,7 +146,7 @@ Screens with no route:
 | # | Function | Roles | Gate evidence | Current screen · route | Proposed new home |
 |---|---|---|---|---|---|
 | BO-01 | Browse the borrower list | both | — | `borrowers › borrowers_screen.dart` · *w* `borrower_list_pane.dart` · `/home?tab=borrowers` | Nav **Borrowers** list (search, filter chips); each row carries only a small reliability score pill |
-| BO-02 | Search borrowers / clear the search | both | — | `borrower_list_pane.dart` L163 | Nav **Borrowers** list (search, filter chips); each row carries only a small reliability score pill |
+| BO-02 | Search borrowers by name or phone (any of their numbers), or by a phone-book contact (contacts button; no contacts permission; a pick that outlasts the auto-lock is kept); clear the search | both | — | `borrower_list_pane.dart` L71 (`_searchByContact`), `borrower_providers.dart` L102 (`matchesBorrowerQuery`) | Nav **Borrowers** list (search, filter chips); each row carries only a small reliability score pill |
 | BO-03 | Filter borrowers (All / Active only / Due this week / Overdue) | both | — | `borrower_list_pane.dart` L190 | Nav **Borrowers** list (search, filter chips); each row carries only a small reliability score pill |
 | BO-04 | Open a borrower profile (pushed on compact; 40/60 split on expanded) | both | — | `borrowers_screen.dart` L30–36 → `/borrowers/:id` | List → profile (pushed on compact / medium, 40/60 split on expanded) |
 | BO-05 | Add a borrower ("Add borrower"; empty-state action) | owner | `borrower_list_pane.dart` L49, L66, L134; rules L496 | `borrower_list_pane.dart` L69, L137 → *w* `borrower_form.dart` sheet | Borrowers list header primary **Add borrower** (owner) and the empty state |

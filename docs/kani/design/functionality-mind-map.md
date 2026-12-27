@@ -69,7 +69,7 @@ mindmap
     BO["Borrowers"]
       BOS0["Find borrowers"]
         BO01["BO-01 Browse the borrower list [O+C]"]
-        BO02["BO-02 Search borrowers / clear the search [O+C]"]
+        BO02["BO-02 Search borrowers (name, phone or a contact) / clear [O+C]"]
         BO03["BO-03 Filter borrowers [O+C]"]
         BO04["BO-04 Open a borrower profile [O+C]"]
       BOS1["Add and edit"]
