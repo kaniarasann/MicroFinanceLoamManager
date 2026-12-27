@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -28,6 +30,7 @@ final class _FakeContactPicker implements ContactPicker {
   Future<PickedContact?> pickPhone() async {
     calls++;
     final n = next;
+    if (n is Completer<PickedContact?>) return n.future;
     if (n is Exception) throw n;
     return n as PickedContact?;
   }
@@ -170,6 +173,45 @@ void main() {
       await pumpFrames(tester);
       expect(find.text('Anita Sharma'), findsOneWidget);
       expect(find.text('Ravi Kumar'), findsNothing);
+    });
+
+    // Owner feedback (live S.P. Finance): a pick that outlasts the auto-lock
+    // comes back after the Borrowers screen is gone (the lock replaced it).
+    // The number is kept, so Borrowers opens already searched.
+    testWidgets('a pick that lands after the screen left is kept @$w', (
+      WidgetTester tester,
+    ) async {
+      final picker = _FakeContactPicker();
+      final pick = Completer<PickedContact?>();
+      picker.next = pick;
+      await pumpBorrowers(
+        tester,
+        width: width,
+        seed: listFixture(),
+        extraOverrides: <Override>[
+          contactPickerProvider.overrideWithValue(picker),
+        ],
+      );
+      await tester.tap(find.byKey(BorrowerListPane.searchContactKey));
+      await tester.pump();
+      // The lock takes the user off Borrowers while the picker is open.
+      final router = GoRouter.of(tester.element(find.byType(BorrowersScreen)));
+      router.go('/contracts/new');
+      await tester.pumpAndSettle();
+      expect(find.byType(BorrowersScreen), findsNothing);
+
+      pick.complete(
+        const PickedContact(name: 'Ravi', rawNumber: '+91 99 00 112233'),
+      );
+      await pumpFrames(tester);
+      expect(tester.takeException(), isNull);
+
+      router.go('/');
+      await tester.pumpAndSettle();
+      await pumpFrames(tester);
+      expect(find.text('99001 12233'), findsOneWidget);
+      expect(find.text('Ravi Kumar'), findsOneWidget);
+      expect(find.text('Anita Sharma'), findsNothing);
     });
 
     testWidgets('search by a phone-book contact @$w', (

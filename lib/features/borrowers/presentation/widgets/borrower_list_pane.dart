@@ -63,8 +63,14 @@ class _BorrowerListPaneState extends ConsumerState<BorrowerListPane> {
   /// Picks a number from the system contacts and searches for it (the
   /// primary and other phones match by digits). A cancel does nothing; a
   /// failure shows a snackbar and leaves the search as it was.
+  ///
+  /// A pick that outlasts the auto-lock lands after this screen is gone
+  /// (the lock replaced it). The search state is app-wide (keepAlive), so
+  /// it is captured first and the number still lands in it: Borrowers opens
+  /// already searched after the unlock.
   Future<void> _searchByContact() async {
     final messenger = ScaffoldMessenger.maybeOf(context);
+    final query = ref.read(borrowerQueryStateProvider.notifier);
     final PickedContact? picked;
     try {
       picked = await ref.read(contactPickerProvider).pickPhone();
@@ -74,8 +80,13 @@ class _BorrowerListPaneState extends ConsumerState<BorrowerListPane> {
       );
       return;
     }
-    if (picked == null || !mounted) return;
-    _setQuery(IndianPhone.pickedFieldText(picked.rawNumber));
+    if (picked == null) return;
+    final text = IndianPhone.pickedFieldText(picked.rawNumber);
+    if (mounted) {
+      _setQuery(text);
+    } else {
+      query.setText(text);
+    }
   }
 
   @override
