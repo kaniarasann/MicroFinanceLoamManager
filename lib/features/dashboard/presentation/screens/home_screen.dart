@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/routing/app_router.dart';
+import '../../../../core/routing/resume_providers.dart';
 import '../../../../core/theme/app_breakpoints.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/adaptive_scaffold.dart';
@@ -38,6 +39,15 @@ class HomeScreen extends ConsumerStatefulWidget {
     'borrowers' => borrowersIndex,
     'more' || 'settings' => moreIndex,
     _ => null,
+  };
+
+  /// The `?tab=` value that opens destination [index] (the inverse of
+  /// [indexForTab]; Today is `dashboard`, which does not scroll).
+  static String tabName(int index) => switch (index) {
+    calendarIndex => 'calendar',
+    borrowersIndex => 'borrowers',
+    moreIndex => 'more',
+    _ => 'dashboard',
   };
 
   static const List<AdaptiveDestination> destinations = <AdaptiveDestination>[
@@ -106,6 +116,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final isOwner = role == Role.owner;
     // The activity bell: app header on phones, top of the rail otherwise.
     final compact = WindowSize.of(context) == WindowSize.compact;
+    // The tab is not in the URL: noted so an auto-lock can return to it.
+    ref.read(shellTabTrackerProvider).tab = HomeScreen.tabName(_index);
 
     return DayTicker(
       child: AdaptiveScaffold(
@@ -152,9 +164,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             ),
           ),
-          actions: <Widget>[
-            if (isOwner && compact) const ActivityBell(),
-          ],
+          actions: <Widget>[if (isOwner && compact) const ActivityBell()],
         ),
         floatingActionButton: role == Role.owner
             ? FloatingActionButton(

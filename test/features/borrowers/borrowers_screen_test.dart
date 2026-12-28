@@ -340,8 +340,15 @@ void main() {
       expect(find.byKey(k('ledger_t-c2-rev')), findsOneWidget);
       // The ledger keeps it with its reversal (the audit trail).
       expect(find.byKey(k('ledger_t-c2-p2')), findsOneWidget);
-      // The ledger and the recent receipts both list it.
-      expect(find.text('UPI'), findsWidgets);
+      // The open ledger lists every payment, so the recent receipts hide:
+      // no payment is shown twice.
+      expect(find.byKey(k('recent_receipts')), findsNothing);
+      expect(find.text('Recent receipts'), findsNothing);
+      expect(find.text('Bal ₹90,000'), findsOneWidget);
+      // Closing the ledger brings them back.
+      await expandProfileSection(tester, 'ledger_section');
+      expect(find.byKey(k('recent_receipts')), findsOneWidget);
+      expect(find.text('Bal ₹90,000'), findsOneWidget);
 
       await expandProfileSection(tester, 'closed_section');
       expect(find.textContaining(RegExp('^Loan #02 · ₹')), findsOneWidget);

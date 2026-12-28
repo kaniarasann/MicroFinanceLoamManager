@@ -19,14 +19,23 @@ import 'ledger_entry_tile.dart';
 /// and a tap to open), then collapsed sections for the closed loans (with
 /// the rolled-over successor link), the cancelled loans (only when there
 /// is one) and the full ledger, and the recent receipts at the bottom.
-class BorrowerLoansTab extends ConsumerWidget {
+/// The recent receipts hide while the ledger is open, which already lists
+/// them, so a payment is never shown twice.
+class BorrowerLoansTab extends ConsumerStatefulWidget {
   const BorrowerLoansTab({required this.summary, super.key});
 
   final BorrowerSummary summary;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final s = summary;
+  ConsumerState<BorrowerLoansTab> createState() => _BorrowerLoansTabState();
+}
+
+class _BorrowerLoansTabState extends ConsumerState<BorrowerLoansTab> {
+  bool _ledgerOpen = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.summary;
     final promiseViews = ref.watch(activePromiseViewsProvider).value;
     void open(String id) =>
         unawaited(context.push<void>(AppRoutes.contract(id)));
@@ -121,6 +130,8 @@ class BorrowerLoansTab extends ConsumerWidget {
                 key: const ValueKey<String>('ledger_section'),
                 bordered: false,
                 title: 'Ledger',
+                onExpandedChanged: (bool open) =>
+                    setState(() => _ledgerOpen = open),
                 child: s.ledger.isEmpty
                     ? const _MutedText(text: 'No transactions yet.')
                     : Column(
@@ -136,22 +147,24 @@ class BorrowerLoansTab extends ConsumerWidget {
             ],
           ),
         ),
-        const SectionHeader(title: 'Recent receipts'),
-        if (s.recentReceipts.isEmpty)
-          const _InlineEmpty(text: 'No payments recorded yet.')
-        else
-          AppCard(
-            key: const ValueKey<String>('recent_receipts'),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                for (var i = 0; i < s.recentReceipts.length; i++) ...<Widget>[
-                  if (i > 0) const Divider(),
-                  LedgerEntryTile(entry: s.recentReceipts[i]),
+        if (!_ledgerOpen) ...<Widget>[
+          const SectionHeader(title: 'Recent receipts'),
+          if (s.recentReceipts.isEmpty)
+            const _InlineEmpty(text: 'No payments recorded yet.')
+          else
+            AppCard(
+              key: const ValueKey<String>('recent_receipts'),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  for (var i = 0; i < s.recentReceipts.length; i++) ...<Widget>[
+                    if (i > 0) const Divider(),
+                    LedgerEntryTile(entry: s.recentReceipts[i]),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
+        ],
       ],
     );
   }
