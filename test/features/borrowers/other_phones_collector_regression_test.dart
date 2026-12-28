@@ -11,6 +11,7 @@ import 'package:nordic_ledger/features/borrowers/presentation/screens/borrower_p
 import 'package:nordic_ledger/features/borrowers/presentation/screens/borrowers_screen.dart';
 
 import 'borrower_test_support.dart';
+import 'profile_test_helpers.dart';
 
 Key k(String v) => ValueKey<String>(v);
 
@@ -64,13 +65,15 @@ void main() {
       await tester.tap(find.byKey(k('borrower_row_b1')));
       await tester.pumpAndSettle();
 
+      await openProfileTab(tester, 'Details');
       expect(find.text('+91 99001 12244 · Shop'), findsOneWidget);
-      expect(find.byKey(k('borrower_menu')), findsNothing);
+      // The ⋮ menu has no Edit borrower for a collector.
+      await openProfileMenu(tester);
       expect(find.byKey(k('borrower_edit')), findsNothing);
-
-      await tester.ensureVisible(find.byKey(k('borrower_call')));
+      await tester.tapAt(Offset.zero);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(k('borrower_call')));
+
+      await tapProfileAction(tester, 'borrower_call');
       await tester.pumpAndSettle();
       expect(find.byKey(k('number_picker')), findsOneWidget);
       await tester.tap(find.byKey(k('number_pick_1')));

@@ -151,13 +151,13 @@ class VaultSettingsScreen extends ConsumerWidget {
     );
   }
 
-  static Widget _card(List<Widget> rows, {Key? key}) => DecoratedBox(
+  static Widget _card(List<Widget> rows, {Key? key}) => Container(
     key: key,
-    decoration: BoxDecoration(
+    decoration: const BoxDecoration(
       color: AppColors.surface,
       borderRadius: AppRadii.lgAll,
-      border: Border.all(color: AppColors.border),
     ),
+    foregroundDecoration: AppDecorations.cardOutline,
     child: ClipRRect(
       borderRadius: AppRadii.lgAll,
       child: Column(

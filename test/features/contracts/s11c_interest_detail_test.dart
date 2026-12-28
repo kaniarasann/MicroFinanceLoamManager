@@ -4,6 +4,7 @@ import 'package:nordic_ledger/core/time/civil_date.dart';
 import 'package:nordic_ledger/domain/models/models.dart';
 
 import 'interest_widget_harness.dart';
+import 'loan_detail_test_helpers.dart';
 
 // The Section 1 reference loan (₹10,000, 2% weekly, first due Mon 7 Dec)
 // viewed on Mon 28 Dec 2026 before the ₹500: 7 / 14 Dec paid, 21 Dec
@@ -58,7 +59,13 @@ void main() {
     ) async {
       await pumpReference(t, width: width, textScale: scale);
       expect(t.takeException(), isNull);
-      expect(find.text('Interest loan'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.textContaining(RegExp(r'^Loan #01 · ')),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Loan #01 · Interest per period · Weekly'), findsOne);
       expect(_inKey('tile_principal_outstanding', '₹9,800'), findsOneWidget);
       expect(_inKey('tile_rate', '2% / week'), findsOneWidget);
@@ -68,8 +75,28 @@ void main() {
         _inKey('overdue_banner', '₹196 interest overdue · 1 period · 7d late'),
         findsOneWidget,
       );
+      expect(
+        _inKey('rate_history_start', '2.00% per week · from 30 Nov 2026'),
+        findsOneWidget,
+      );
+      expect(_inKey('interest_next_due', '₹196'), findsOneWidget);
+      expect(find.byKey(k('change_rate')), findsOneWidget);
+      expect(
+        find.text('Overdue ₹196 · 7d late'),
+        findsOneWidget,
+        reason: 'footer',
+      );
+      expect(find.byKey(k('record_repayment')), findsOneWidget);
+      // No reschedule anywhere on an interest loan, not even the overflow.
+      await openLoanMenu(t);
+      expect(find.byKey(k('menu_reschedule')), findsNothing);
+      expect(find.text('Reschedule'), findsNothing);
+      expect(find.byKey(k('menu_change_rate')), findsOneWidget);
+      expect(find.byKey(k('menu_interest_actions')), findsOneWidget);
+      await closeLoanMenu(t);
       // Periods: 7 Dec paid, 14 Dec paid (₹200 + ₹200 principal), 21 Dec
       // overdue 7 days, 28 Dec upcoming.
+      await openLoanTab(t, 'Schedule');
       expect(_inKey('period_status_1', 'Paid'), findsOneWidget);
       expect(_inKey('period_status_2', 'Paid'), findsOneWidget);
       expect(
@@ -91,23 +118,11 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(
-        _inKey('rate_history_start', '2.00% per week · from 30 Nov 2026'),
-        findsOneWidget,
-      );
-      expect(_inKey('interest_next_due', '₹196'), findsOneWidget);
-      // Owner: actions on the overdue period only, change rate, menu.
+      // Owner: actions on the overdue period only.
       expect(find.byKey(k('period_actions_3')), findsOneWidget);
       expect(find.byKey(k('period_actions_4')), findsNothing);
-      expect(find.byKey(k('change_rate')), findsOneWidget);
-      // No reschedule anywhere on an interest loan.
       expect(find.text('Reschedule'), findsNothing);
-      expect(
-        find.text('Overdue ₹196 · 7d late'),
-        findsOneWidget,
-        reason: 'footer',
-      );
-      expect(find.byKey(k('record_repayment')), findsOneWidget);
+      expect(t.takeException(), isNull);
     });
   }
 
@@ -141,6 +156,14 @@ void main() {
       ],
     );
     expect(t.takeException(), isNull);
+    // The owner-actions list (Overview) shows all three with Undo.
+    expect(find.text('Interest waived · 21 Dec'), findsOneWidget);
+    expect(find.text('Added to principal · 28 Dec'), findsOneWidget);
+    expect(find.text('Deferred to closing · 4 Jan'), findsOneWidget);
+    expect(find.byKey(k('undo_event_w1')), findsOneWidget);
+    await expandNotices(t);
+    expect(find.byKey(k('deferred_note')), findsOneWidget);
+    await openLoanTab(t, 'Schedule');
     expect(_inKey('period_status_1', 'Paid'), findsOneWidget);
     expect(_inKey('period_status_3', 'Waived'), findsOneWidget);
     expect(_inKey('period_3', '₹196 interest waived'), findsOneWidget);
@@ -153,12 +176,6 @@ void main() {
     expect(_inKey('period_status_7', 'Upcoming'), findsOneWidget);
     // 11 Jan opens on ₹9,996 (₹9,800 + ₹196 added) → ₹200.
     expect(_inKey('period_6', 'Opening principal ₹9,996 · 2%'), findsOneWidget);
-    expect(find.byKey(k('deferred_note')), findsOneWidget);
-    // The owner-actions list shows all three with Undo.
-    expect(find.text('Interest waived · 21 Dec'), findsOneWidget);
-    expect(find.text('Added to principal · 28 Dec'), findsOneWidget);
-    expect(find.text('Deferred to closing · 4 Jan'), findsOneWidget);
-    expect(find.byKey(k('undo_event_w1')), findsOneWidget);
 
     // Partial: on 26 Dec ₹300 pays 21 Dec (₹196) and ₹104 of 28 Dec.
     await pumpInterest(
@@ -170,6 +187,7 @@ void main() {
         itx('p3', 300, day(2026, 12, 26)),
       ],
     );
+    await openLoanTab(t, 'Schedule');
     expect(_inKey('period_status_3', 'Paid'), findsOneWidget);
     expect(_inKey('period_status_4', 'Partial'), findsOneWidget);
     expect(_inKey('period_4', 'Paid ₹104 interest'), findsOneWidget);
@@ -192,13 +210,14 @@ void main() {
         ),
       ],
     );
-    expect(_inKey('period_main_4', '₹147 interest due'), findsOneWidget);
-    expect(_inKey('period_4', 'Rate 2% → 1.5%'), findsOneWidget);
     expect(
       _inKey('rate_history_r1', '1.50% per week · from 28 Dec 2026'),
       findsOneWidget,
     );
     expect(find.text('Rate 2% → 1.5% from 28 Dec'), findsOneWidget);
+    await openLoanTab(t, 'Schedule');
+    expect(_inKey('period_main_4', '₹147 interest due'), findsOneWidget);
+    expect(_inKey('period_4', 'Rate 2% → 1.5%'), findsOneWidget);
   });
 
   group('owner actions', () {
@@ -212,6 +231,7 @@ void main() {
       ) async {
         final fake = FakeEventActions();
         await pumpReference(t, actions: fake);
+        await openLoanTab(t, 'Schedule');
         await _tap(t, 'period_actions_3');
         expect(find.byKey(k('owner_action_sheet')), findsOneWidget);
         expect(find.text('Overdue interest · Mon, 21 Dec'), findsOneWidget);
@@ -242,6 +262,7 @@ void main() {
     ) async {
       final fake = FakeEventActions();
       await pumpReference(t, width: 1200, actions: fake);
+      await openLoanTab(t, 'Schedule');
       await _tap(t, 'period_actions_3');
       expect(
         find.ancestor(
@@ -261,7 +282,7 @@ void main() {
         (WidgetTester t) async {
           final fake = FakeEventActions();
           await pumpReference(t, width: width, actions: fake);
-          await _tap(t, 'contract_menu');
+          await _tap(t, 'action_bar_overflow');
           await _tap(t, 'menu_change_rate');
           expect(find.byKey(k('rate_change_sheet')), findsOneWidget);
           expect(find.text('Current 2.00% per week'), findsOneWidget);
@@ -315,7 +336,9 @@ void main() {
           ),
         ],
       );
+      await openLoanTab(t, 'Schedule');
       expect(_inKey('period_status_3', 'Waived'), findsOneWidget);
+      await openLoanTab(t, 'Overview');
       await _tap(t, 'undo_event_w1');
       expect(
         t.widget<FilledButton>(find.byKey(k('undo_event_confirm'))).onPressed,
@@ -350,6 +373,7 @@ void main() {
       );
       expect(find.byKey(k('event_undone_w1')), findsOneWidget);
       expect(find.byKey(k('undo_event_w1')), findsNothing);
+      await openLoanTab(t, 'Schedule');
       expect(_inKey('period_status_3', 'Overdue'), findsOneWidget);
     });
   });
@@ -373,14 +397,15 @@ void main() {
           ),
         ],
       );
-      expect(find.byKey(k('period_status_3')), findsOneWidget);
-      expect(find.byKey(k('period_actions_3')), findsNothing);
       expect(find.byKey(k('change_rate')), findsNothing);
-      expect(find.byKey(k('contract_menu')), findsNothing);
+      await expectNoOwnerLoanActions(t);
       expect(find.byKey(k('undo_event_r1')), findsNothing);
       expect(find.text('Rate 2% → 1.5% from 4 Jan'), findsOneWidget);
       // Collectors still record payments.
       expect(find.byKey(k('record_repayment')), findsOneWidget);
+      await openLoanTab(t, 'Schedule');
+      expect(find.byKey(k('period_status_3')), findsOneWidget);
+      expect(find.byKey(k('period_actions_3')), findsNothing);
     });
   }
 }

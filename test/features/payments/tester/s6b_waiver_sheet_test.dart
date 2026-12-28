@@ -29,7 +29,7 @@ void main() {
     ) async {
       await pumpPayments(t, width: width);
       expect(find.byKey(k('chip_close')), findsOneWidget);
-      expect(find.text('Close loan ₹64,000'), findsOneWidget);
+      expect(find.text('Full balance ₹64,000'), findsOneWidget);
       await tapKey(t, 'chip_close');
       final field = t.widget<TextField>(
         find.descendant(
@@ -38,7 +38,7 @@ void main() {
         ),
       );
       expect(field.controller!.text, '64,000');
-      expect(confirmLabel(t), 'Confirm & close loan');
+      expect(confirmLabel(t), 'Save & close loan');
     });
   }
 
@@ -46,12 +46,12 @@ void main() {
     WidgetTester t,
   ) async {
     final db = await pumpPayments(t, role: Role.collector);
-    expect(find.text('Close loan ₹64,000'), findsOneWidget);
+    expect(find.text('Full balance ₹64,000'), findsOneWidget);
     await tapKey(t, 'chip_close');
-    expect(find.byKey(k('waive_toggle')), findsNothing);
+    expect(find.byKey(k('waive_toggle'), skipOffstage: false), findsNothing);
     expect(find.text('Settle for less (waive the rest)'), findsNothing);
-    expect(find.byKey(k('waive_reason')), findsNothing);
-    expect(confirmLabel(t), 'Confirm & close loan');
+    expect(find.byKey(k('waive_reason'), skipOffstage: false), findsNothing);
+    expect(confirmLabel(t), 'Save & close loan');
 
     await tapKey(t, 'pay_confirm');
     await settleWrites(t);
@@ -77,7 +77,7 @@ void main() {
     await typeInto(t, 'pay_amount', '0');
     expect(find.text('Waive ₹64,000'), findsOneWidget);
     await typeInto(t, 'waive_reason', 'Borrower relocated, settled');
-    expect(confirmLabel(t), 'Confirm & close loan');
+    expect(confirmLabel(t), 'Save & close loan');
 
     await tapKey(t, 'pay_confirm');
     await settleWrites(t);

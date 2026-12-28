@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nordic_ledger/core/money/money.dart';
@@ -284,6 +286,9 @@ void main() {
           textScale: scale,
         );
         await _settle(tester);
+        // Sprint 7: the XIRR lives in the Returns tab.
+        await selectVaultTab(tester, 'Returns');
+        await _settle(tester);
         expect(tester.takeException(), isNull);
         expect(_in('vault_xirr_lending', '14.1%'), findsOneWidget);
         expect(_in('vault_xirr_net', '15.1%'), findsOneWidget);
@@ -330,6 +335,9 @@ void main() {
           textScale: scale,
         );
         await _settle(tester);
+        // Sprint 7: the XIRR lives in the Returns tab.
+        await selectVaultTab(tester, 'Returns');
+        await _settle(tester);
         expect(tester.takeException(), isNull);
         expect(_in('vault_xirr_lending', '−63.9%'), findsOneWidget);
         expect(_key('vault_xirr_not_counted'), findsOneWidget);
@@ -359,6 +367,9 @@ void main() {
           height: 2400,
           textScale: scale,
         );
+        await _settle(tester);
+        // Sprint 7: the XIRR lives in the Returns tab.
+        await selectVaultTab(tester, 'Returns');
         await _settle(tester);
         expect(tester.takeException(), isNull);
         expect(_in('vault_xirr_lending', 'Not enough data'), findsOneWidget);
@@ -470,4 +481,52 @@ void main() {
       expect(c.exists(vaultLedgerRepositoryProvider), isFalse);
     });
   }
+
+  // Device QA 26 Dec: the FY pill was cut to "FY 2026-…" at 412dp. Real
+  // fonts (not the test font) so the widths match the device. Kept last:
+  // the loaded fonts stay for the rest of this file.
+  group('VaultCard FY pill with the bundled fonts', () {
+    for (final (double width, double scale) in <(double, double)>[
+      (412, 1),
+      (360, 1),
+      (360, 1.3),
+    ]) {
+      testWidgets('${width.toInt()}dp × $scale: "FY 2026-27" is never cut', (
+        WidgetTester tester,
+      ) async {
+        await tester.runAsync(() async {
+          for (final (family, asset) in <(String, String)>[
+            ('Inter', 'assets/fonts/inter/Inter-Variable.ttf'),
+            (
+              'PlusJakartaSans',
+              'assets/fonts/plus_jakarta_sans/PlusJakartaSans-Variable.ttf',
+            ),
+          ]) {
+            await (FontLoader(family)..addFont(rootBundle.load(asset))).load();
+          }
+        });
+        await pumpVaultRoute(
+          tester,
+          overrides: _g4().overrides(today: _yearEnd),
+          width: width,
+          textScale: scale,
+          home: () =>
+              const Scaffold(body: SingleChildScrollView(child: VaultCard())),
+        );
+        await _settle(tester);
+        expect(tester.takeException(), isNull);
+        final pill = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: _key('vault_card_fy'),
+            matching: find.text('FY 2026-27'),
+          ),
+        );
+        expect(pill.didExceedMaxLines, isFalse);
+        final title = tester.renderObject<RenderParagraph>(
+          find.descendant(of: _key('vault_card'), matching: find.text('Vault')),
+        );
+        expect(title.didExceedMaxLines, isFalse, reason: '"Vault" is cut');
+      });
+    }
+  });
 }

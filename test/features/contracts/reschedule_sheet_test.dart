@@ -5,6 +5,7 @@ import 'package:nordic_ledger/domain/models/models.dart';
 
 import 'contract_test_support.dart';
 import 'contract_widget_harness.dart';
+import 'loan_detail_test_helpers.dart';
 
 void main() {
   Future<FakeFirebaseFirestore> open(
@@ -20,6 +21,14 @@ void main() {
       today: kStitchToday,
       role: role,
     );
+    // The overflow's Reschedule opens Schedule filtered to Missed (both
+    // roles), where the overdue row keeps its Reschedule button.
+    await openLoanMenu(tester);
+    await tester.tap(find.byKey(k('menu_reschedule')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(k('row_6')), findsNothing);
+    await tester.ensureVisible(find.byKey(k('reschedule_5')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(k('reschedule_5')));
     await tester.pumpAndSettle();
     expect(find.byKey(k('reschedule_sheet')), findsOneWidget);
@@ -94,7 +103,11 @@ void main() {
     expect(audit.docs.single.data()['amountPaise'], 0);
     expect(audit.docs.single.data()['note'], 'Harvest');
 
-    // The timeline now shows the moved row and the rest still overdue.
+    // The timeline now shows the moved row and the rest still overdue
+    // (the overflow left the Missed filter on; show All).
+    await tester.ensureVisible(find.byKey(k('timeline_filter_all')));
+    await tester.tap(find.byKey(k('timeline_filter_all')));
+    await tester.pumpAndSettle();
     expect(find.text('Installment 11 · Moved'), findsOneWidget);
     expect(find.text('Moved from Inst. 5'), findsOneWidget);
     expect(find.text('₹4,000 moved to 5 Dec 2023'), findsOneWidget);

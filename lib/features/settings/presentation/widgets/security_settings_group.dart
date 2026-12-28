@@ -2,10 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../../core/config/app_config.dart';
-import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/adaptive_sheet.dart';
 import '../../../../core/widgets/status_pill.dart';
@@ -15,8 +13,8 @@ import 'settings_group.dart';
 import 'settings_switch_tile.dart';
 import 'settings_tile.dart';
 
-/// Security: change MPIN, biometric unlock, auto-lock delay. All
-/// device-local (secure storage), never in Firestore.
+/// Security: biometric unlock and the auto-lock delay (Change MPIN is a
+/// More hub row). All device-local (secure storage), never in Firestore.
 class SecuritySettingsGroup extends ConsumerWidget {
   const SecuritySettingsGroup({super.key});
 
@@ -47,13 +45,6 @@ class SecuritySettingsGroup extends ConsumerWidget {
     return SettingsGroup(
       title: 'Security',
       children: <Widget>[
-        SettingsTile(
-          key: const ValueKey<String>('settings_change_mpin'),
-          icon: Icons.pin_outlined,
-          title: 'Change MPIN',
-          subtitle: '4-digit PIN that unlocks the app on this phone',
-          onTap: () => unawaited(context.push<void>(AppRoutes.changeMpin)),
-        ),
         SettingsSwitchTile(
           key: const ValueKey<String>('settings_biometric'),
           icon: Icons.fingerprint,

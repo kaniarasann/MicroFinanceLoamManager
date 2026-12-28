@@ -249,6 +249,10 @@ BorrowerSummary summarizeBorrower({
         ..sort(compareTxChronological);
 
   final typeById = <String, TxType>{for (final t in txs) t.id: t.type};
+  final reversedIds = <String>{
+    for (final t in txs)
+      if (t.type == TxType.reversal && t.reversesTxId != null) t.reversesTxId!,
+  };
   final interestPrincipalAfter = <String, Money>{
     for (final p in active)
       if (p.interest case final InterestProjection ip)
@@ -337,8 +341,13 @@ BorrowerSummary summarizeBorrower({
         ..sort((Contract a, Contract b) => b.loanNo.compareTo(a.loanNo)),
     ),
     ledger: ledger,
+    // A reversed payment never happened as far as receipts go; the full
+    // [ledger] still shows it with its reversal (the audit trail).
     recentReceipts: ledger
-        .where((LedgerEntry e) => e.tx.type == TxType.payment)
+        .where(
+          (LedgerEntry e) =>
+              e.tx.type == TxType.payment && !reversedIds.contains(e.tx.id),
+        )
         .take(BorrowerSummary.recentReceiptsLimit)
         .toList(growable: false),
     stats: borrowerListStats(active, today, views: views),

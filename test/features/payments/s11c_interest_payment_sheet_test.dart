@@ -7,6 +7,8 @@ import 'package:nordic_ledger/domain/models/models.dart';
 import 'package:nordic_ledger/features/payments/application/interest_receipt.dart';
 
 import '../contracts/interest_widget_harness.dart';
+import 'payment_widget_harness.dart'
+    show isHiddenOffstage, openMoreOptions, openSplit;
 
 // The reference loan on Mon 28 Dec 2026 before the ₹500: 21 Dec ₹196
 // overdue + 28 Dec ₹196 current = ₹392 interest due now; principal ₹9,800;
@@ -44,6 +46,7 @@ String _confirmLabel(WidgetTester t) {
 }
 
 Future<void> _tap(WidgetTester t, String key) async {
+  if (isHiddenOffstage(key)) await openMoreOptions(t);
   final f = find.byKey(k(key));
   await t.ensureVisible(f);
   await t.pump();
@@ -76,14 +79,18 @@ void main() {
       expect(find.text('Principal ₹9,800'), findsOneWidget);
       expect(find.text('₹196 overdue + ₹196 current'), findsOneWidget);
       expect(find.text('Interest only ₹392'), findsOneWidget);
-      expect(find.text('Close loan ₹10,192'), findsOneWidget);
+      expect(find.text('Full balance ₹10,192'), findsOneWidget);
       // Upfront-only pieces are not shown.
       expect(find.byKey(k('pay_tab_toggle')), findsNothing);
-      expect(find.byKey(k('rollover_card')), findsNothing);
+      expect(find.byKey(k('rollover_card'), skipOffstage: false), findsNothing);
       expect(find.byKey(k('short_helper')), findsNothing);
       expect(find.byKey(k('chip_full')), findsNothing);
       // Prefilled with the interest due now.
-      expect(_confirmLabel(t), 'Confirm & record ₹392 (UPI)');
+      expect(_confirmLabel(t), 'Save ₹392');
+      // The one-line split opens to the full card.
+      expect(find.text('₹392 interest · ₹0 principal'), findsOneWidget);
+      expect(find.byKey(k('interest_split')), findsNothing);
+      await openSplit(t);
       expect(_inKey('split_interest', '₹392'), findsOneWidget);
       expect(_inKey('split_principal', '₹0'), findsOneWidget);
       expect(_inKey('split_principal_after', '₹9,800'), findsOneWidget);
@@ -102,7 +109,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(_confirmLabel(t), 'Confirm & record ₹500 (UPI)');
+      expect(_confirmLabel(t), 'Save ₹500');
       expect(find.byType(Dialog), width < 600 ? findsNothing : findsOneWidget);
     });
   }
@@ -125,7 +132,8 @@ void main() {
     expect(find.byKey(k('interest_split')), findsNothing);
 
     await _tap(t, 'chip_close');
-    expect(_confirmLabel(t), 'Confirm & close loan');
+    expect(_confirmLabel(t), 'Save & close loan');
+    await openSplit(t);
     expect(_inKey('split_principal_after', '₹0'), findsOneWidget);
     expect(find.byKey(k('split_closes')), findsOneWidget);
     expect(
@@ -134,7 +142,7 @@ void main() {
     );
 
     await _tap(t, 'chip_interest_only');
-    expect(_confirmLabel(t), 'Confirm & record ₹392 (UPI)');
+    expect(_confirmLabel(t), 'Save ₹392');
   });
 
   testWidgets('owner can settle for less on Close loan; collector cannot', (
@@ -142,7 +150,7 @@ void main() {
   ) async {
     await _pumpSheet(t);
     await _tap(t, 'chip_close');
-    expect(find.byKey(k('waive_toggle')), findsOneWidget);
+    expect(find.byKey(k('waive_toggle'), skipOffstage: false), findsOneWidget);
     await _tap(t, 'waive_toggle');
     await typeInto(t, 'pay_amount', '10000');
     expect(find.text('Waive ₹192'), findsOneWidget);
@@ -163,8 +171,8 @@ void main() {
 
     await _pumpSheet(t, role: Role.collector);
     await _tap(t, 'chip_close');
-    expect(find.byKey(k('waive_toggle')), findsNothing);
-    expect(_confirmLabel(t), 'Confirm & close loan');
+    expect(find.byKey(k('waive_toggle'), skipOffstage: false), findsNothing);
+    expect(_confirmLabel(t), 'Save & close loan');
   });
 
   testWidgets('fixed style: Interest + principal chip', (WidgetTester t) async {
@@ -182,7 +190,8 @@ void main() {
     expect(find.text('Interest + ₹1,000 principal'), findsOneWidget);
     expect(find.text('Interest only ₹200'), findsOneWidget);
     // Prefilled with interest + the principal part.
-    expect(_confirmLabel(t), 'Confirm & record ₹1,200 (UPI)');
+    expect(_confirmLabel(t), 'Save ₹1,200');
+    await openSplit(t);
     expect(_inKey('split_interest', '₹200'), findsOneWidget);
     expect(_inKey('split_principal', '₹1,000'), findsOneWidget);
     expect(_inKey('split_principal_after', '₹9,000'), findsOneWidget);

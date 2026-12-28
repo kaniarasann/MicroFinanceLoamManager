@@ -12,6 +12,7 @@ class SettingsSwitchTile extends StatelessWidget {
     this.subtitle,
     this.icon,
     this.extra,
+    this.padding = AppInsets.settingsRow,
     super.key,
   });
 
@@ -24,6 +25,10 @@ class SettingsSwitchTile extends StatelessWidget {
   final ValueChanged<bool>? onChanged;
   final Widget? extra;
 
+  /// Row inset. The default suits a bordered settings group card; a row in
+  /// an already padded card passes [AppInsets.listRow].
+  final EdgeInsets padding;
+
   @override
   Widget build(BuildContext context) {
     final enabled = onChanged != null;
@@ -35,7 +40,7 @@ class SettingsSwitchTile extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: AppSizes.inputHeight),
         child: Padding(
-          padding: AppInsets.listRow,
+          padding: padding,
           child: Row(
             children: <Widget>[
               if (icon != null) ...<Widget>[

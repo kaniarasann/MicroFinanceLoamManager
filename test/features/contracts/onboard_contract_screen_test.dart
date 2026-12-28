@@ -12,6 +12,7 @@ import 'package:nordic_ledger/features/contracts/data/contract_repository.dart';
 
 import 'contract_test_support.dart';
 import 'contract_widget_harness.dart';
+import 'loan_detail_test_helpers.dart';
 
 // Today: Tue 7 Nov 2023 (fixtureClock).
 const String _onboard = '/contracts/onboard?borrowerId=b1';
@@ -171,12 +172,13 @@ void main() {
       await pumpFrames(tester);
       await pumpFrames(tester);
       // The contract detail shows exactly what the preview showed.
-      expect(find.text('Loan schedule'), findsOneWidget);
+      expect(find.byKey(k('loan_summary_header')), findsOneWidget);
       expect(find.text('Onboarded 7 Nov 2023'), findsOneWidget);
       expect(
         find.text('5 overdue installments · ₹45,000 · 49d late'),
         findsOneWidget,
       );
+      await openLoanTab(tester, 'History');
       expect(find.text('Opening balance'), findsNWidgets(6));
       expect(find.text('Payment'), findsNothing);
 
@@ -247,7 +249,8 @@ void main() {
       await pumpFrames(tester);
       expect(find.text('Saved · will sync'), findsOneWidget);
       await pumpFrames(tester);
-      expect(find.text('Loan schedule'), findsOneWidget);
+      expect(find.byKey(k('loan_summary_header')), findsOneWidget);
+      await openLoanTab(tester, 'History');
       expect(find.text('Recorded at onboarding'), findsNWidgets(5));
 
       final pays = (await docs(

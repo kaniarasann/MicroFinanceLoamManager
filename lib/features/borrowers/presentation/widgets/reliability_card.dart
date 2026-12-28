@@ -25,12 +25,18 @@ class ReliabilityCard extends ConsumerStatefulWidget {
     required this.borrowerId,
     this.borrowerName,
     this.initiallyExpanded = false,
+    this.embedded = false,
     super.key,
   });
 
   final String borrowerId;
   final String? borrowerName;
   final bool initiallyExpanded;
+
+  /// True renders no card of its own: a slim full-width row (title, score
+  /// pill, chevron) for the bottom of another card (the profile header),
+  /// with the details inset by `AppInsets.settingsRow` below it.
+  final bool embedded;
 
   @override
   ConsumerState<ReliabilityCard> createState() => _ReliabilityCardState();
@@ -39,36 +45,46 @@ class ReliabilityCard extends ConsumerStatefulWidget {
 class _ReliabilityCardState extends ConsumerState<ReliabilityCard> {
   late bool _expanded = widget.initiallyExpanded;
 
-  Widget _header() => Semantics(
-    button: true,
-    expanded: _expanded,
-    child: InkWell(
-      key: const ValueKey<String>('reliability_toggle'),
-      borderRadius: BorderRadius.circular(AppRadii.base),
-      onTap: () => setState(() => _expanded = !_expanded),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
-        child: Row(
-          children: <Widget>[
-            const Expanded(
-              child: Text(
-                ReliabilityCopy.title,
-                style: AppTextStyles.headlineSm,
-              ),
-            ),
-            // Collapsed only: open, the gauge carries the score.
-            if (!_expanded) ReliabilityPill(borrowerId: widget.borrowerId),
-            const SizedBox(width: AppSpacing.sm),
-            Icon(
-              _expanded ? Icons.expand_less : Icons.expand_more,
-              color: AppColors.textSecondary,
-              semanticLabel: _expanded ? 'Hide details' : 'Show details',
-            ),
-          ],
+  Widget _header() {
+    final embedded = widget.embedded;
+    final row = Row(
+      children: <Widget>[
+        Expanded(
+          child: Text(
+            ReliabilityCopy.title,
+            style: embedded ? AppTextStyles.titleMd : AppTextStyles.headlineSm,
+          ),
+        ),
+        // Collapsed only: open, the gauge carries the score.
+        if (!_expanded) ReliabilityPill(borrowerId: widget.borrowerId),
+        const SizedBox(width: AppSpacing.sm),
+        Icon(
+          _expanded
+              ? Icons.expand_less
+              : (embedded ? Icons.chevron_right : Icons.expand_more),
+          color: AppColors.textSecondary,
+          semanticLabel: _expanded ? 'Hide details' : 'Show details',
+        ),
+      ],
+    );
+    return Semantics(
+      button: true,
+      expanded: _expanded,
+      child: InkWell(
+        key: const ValueKey<String>('reliability_toggle'),
+        borderRadius: embedded ? null : BorderRadius.circular(AppRadii.base),
+        onTap: () => setState(() => _expanded = !_expanded),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: embedded ? AppSizes.slimRow : AppSizes.minTouchTarget,
+          ),
+          child: embedded
+              ? Padding(padding: AppInsets.settingsRow, child: row)
+              : row,
         ),
       ),
-    ),
-  );
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -203,6 +219,30 @@ class _ReliabilityCardState extends ConsumerState<ReliabilityCard> {
           emptyMessage: ReliabilityCopy.noDues,
         ),
       ]);
+    }
+    if (widget.embedded) {
+      return Column(
+        key: const ValueKey<String>('reliability_card'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          children.first,
+          if (children.length > 1)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                0,
+                AppSpacing.md,
+                AppSpacing.md,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: children.sublist(1),
+              ),
+            ),
+        ],
+      );
     }
     return AppCard(
       key: const ValueKey<String>('reliability_card'),

@@ -135,16 +135,17 @@ void main() {
       expect(bal('t-c3-p1'), Money.zero);
     });
 
-    test('recent receipts: payments only, newest first, with balance', () {
+    test('recent receipts: unreversed payments only, newest first, with '
+        'balance', () {
+      // t-c2-p2 is reversed by t-c2-rev, so it is not a receipt.
       expect(summary.recentReceipts.map((LedgerEntry e) => e.tx.id), <String>[
-        't-c2-p2',
         't-c1-p1',
         't-c2-p1',
         't-c3-p1',
       ]);
       expect(
         summary.recentReceipts.map((LedgerEntry e) => e.balanceAfter),
-        <Money>[rs(43000), rs(90000), rs(45000), Money.zero],
+        <Money>[rs(90000), rs(45000), Money.zero],
       );
     });
   });
@@ -162,6 +163,38 @@ void main() {
     expect(s.recentReceipts.length, BorrowerSummary.recentReceiptsLimit);
     expect(s.recentReceipts.first.tx.id, 't-12');
     expect(s.ledger.length, 12);
+  });
+
+  test('a reversed payment leaves recent receipts; its re-entry stays '
+      '(paid as cash by mistake, reversed, paid again as UPI)', () {
+    final first = txFor(c1, 't-a', 100, d(2023, 10, 4));
+    final wrong = txFor(c1, 't-cash', 350, d(2023, 10, 18));
+    final rev = txFor(
+      c1,
+      't-rev-cash',
+      350,
+      d(2023, 10, 18),
+      type: TxType.reversal,
+      reversesTxId: 't-cash',
+    );
+    final right = txFor(c1, 't-upi', 350, d(2023, 10, 18));
+    final txs = <LedgerTransaction>[first, wrong, rev, right];
+    final s = summarizeBorrower(
+      active: <ContractProjection>[project(c1, txs, kToday)],
+      contracts: const <Contract>[],
+      transactions: txs,
+      today: kToday,
+    );
+    expect(s.recentReceipts.map((LedgerEntry e) => e.tx.id), <String>[
+      't-upi',
+      't-a',
+    ]);
+    expect(s.collected, rs(450));
+    // The full ledger keeps the audit trail: payment, reversal, re-entry.
+    expect(
+      s.ledger.map((LedgerEntry e) => e.tx.id),
+      containsAll(<String>['t-cash', 't-rev-cash', 't-upi']),
+    );
   });
 
   test('unknown contract → no balance; cancelled not lent; '

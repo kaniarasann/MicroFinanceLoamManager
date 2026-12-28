@@ -32,7 +32,7 @@ String vaultDefaultBankNote(String to) =>
     'Only new UPI and bank payments go to $to. Payments already recorded '
     'keep the account they were saved with. Older payments saved without '
     'an account (from before the Vault) always count in the current '
-    'default bank, so they move to $to. Total cash in hand does not '
+    'default bank, so they move to $to. The total across accounts does not '
     'change.';
 
 /// Change the default bank (E-3): one of the unarchived bank accounts.

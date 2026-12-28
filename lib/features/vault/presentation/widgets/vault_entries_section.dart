@@ -101,13 +101,13 @@ class VaultEntriesSection extends ConsumerWidget {
             : 'Money in and out, loan payouts and collections appear here.',
       );
     } else {
-      list = DecoratedBox(
+      list = Container(
         key: const ValueKey<String>('vault_items'),
-        decoration: BoxDecoration(
+        decoration: const BoxDecoration(
           color: AppColors.surface,
           borderRadius: AppRadii.lgAll,
-          border: Border.all(color: AppColors.border),
         ),
+        foregroundDecoration: AppDecorations.cardOutline,
         child: ClipRRect(
           borderRadius: AppRadii.lgAll,
           child: Material(

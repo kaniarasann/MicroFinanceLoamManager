@@ -16,6 +16,7 @@ class SettingsTile extends StatelessWidget {
     this.showChevron = true,
     this.titleStyle,
     this.tabularSubtitle = false,
+    this.padding = AppInsets.settingsRow,
     super.key,
   });
 
@@ -37,6 +38,10 @@ class SettingsTile extends StatelessWidget {
   /// Subtitle with tabular figures (versions, counts).
   final bool tabularSubtitle;
 
+  /// Row inset. The default suits a bordered [SettingsGroup] card; a row in
+  /// an already padded sheet passes [AppInsets.listRow].
+  final EdgeInsets padding;
+
   @override
   Widget build(BuildContext context) {
     final fg = destructive ? AppColors.overdue : AppColors.primary;
@@ -44,62 +49,70 @@ class SettingsTile extends StatelessWidget {
     final content = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: AppSizes.inputHeight),
       child: Padding(
-        padding: AppInsets.listRow,
-        child: Row(
-          children: <Widget>[
-            ExcludeSemantics(
-              child: Container(
-                width: AppSizes.avatarMd,
-                height: AppSizes.avatarMd,
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: AppRadii.mdAll,
-                ),
-                child: Icon(icon, color: fg, size: AppSizes.iconMd),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Text(
-                    title,
-                    style:
-                        titleStyle ??
-                        AppTextStyles.titleMd.copyWith(
-                          color: destructive
-                              ? AppColors.overdue
-                              : AppColors.textPrimary,
-                        ),
+        padding: padding,
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints box) => Row(
+            children: <Widget>[
+              ExcludeSemantics(
+                child: Container(
+                  width: AppSizes.avatarMd,
+                  height: AppSizes.avatarMd,
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: AppRadii.mdAll,
                   ),
-                  if (subtitle != null)
+                  child: Icon(icon, color: fg, size: AppSizes.iconMd),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
                     Text(
-                      subtitle!,
+                      title,
                       style:
-                          (tabularSubtitle
-                                  ? AppTextStyles.bodyMdTabular
-                                  : AppTextStyles.bodyMd)
-                              .copyWith(color: AppColors.textSecondary),
+                          titleStyle ??
+                          AppTextStyles.titleMd.copyWith(
+                            color: destructive
+                                ? AppColors.overdue
+                                : AppColors.textPrimary,
+                          ),
                     ),
-                ],
+                    if (subtitle != null)
+                      Text(
+                        subtitle!,
+                        style:
+                            (tabularSubtitle
+                                    ? AppTextStyles.bodyMdTabular
+                                    : AppTextStyles.bodyMd)
+                                .copyWith(color: AppColors.textSecondary),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            if (trailing != null) ...<Widget>[
-              const SizedBox(width: AppSpacing.sm),
-              trailing!,
+              if (trailing != null) ...<Widget>[
+                const SizedBox(width: AppSpacing.sm),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth:
+                        box.maxWidth * AppSizes.settingsTrailingMaxFraction,
+                  ),
+                  child: trailing,
+                ),
+              ],
+              if (onTap != null && showChevron) ...<Widget>[
+                const SizedBox(width: AppSpacing.xs),
+                Icon(
+                  Icons.chevron_right,
+                  color: destructive
+                      ? AppColors.overdue
+                      : AppColors.textSecondary,
+                ),
+              ],
             ],
-            if (onTap != null && showChevron) ...<Widget>[
-              const SizedBox(width: AppSpacing.xs),
-              Icon(
-                Icons.chevron_right,
-                color: destructive
-                    ? AppColors.overdue
-                    : AppColors.textSecondary,
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );

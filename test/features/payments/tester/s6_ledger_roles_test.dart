@@ -4,6 +4,7 @@ import 'package:nordic_ledger/domain/models/models.dart';
 import 'package:nordic_ledger/features/payments/application/payment_providers.dart';
 
 import '../../contracts/contract_test_support.dart';
+import '../../contracts/loan_detail_test_helpers.dart';
 import '../payment_widget_harness.dart';
 
 /// Tester S6: role gating on Reverse / Rollover, the excess banner after
@@ -18,6 +19,7 @@ void main() {
       height: 6000,
       role: Role.collector,
     );
+    await openLoanTab(t, 'History');
     expect(find.byKey(k('payment_ledger')), findsOneWidget);
     expect(
       find.byWidgetPredicate(
@@ -28,6 +30,8 @@ void main() {
       findsNothing,
     );
     expect(find.text('Rollover'), findsNothing);
+    // Nor in the loan's overflow.
+    await expectNoOwnerLoanActions(t);
   });
 
   testWidgets('collector: the pay sheet has no Rollover segment', (
@@ -35,7 +39,7 @@ void main() {
   ) async {
     await pumpPayments(t, role: Role.collector);
     expect(find.text('Rollover'), findsNothing);
-    expect(find.byKey(k('rollover_card')), findsNothing);
+    expect(find.byKey(k('rollover_card'), skipOffstage: false), findsNothing);
   });
 
   testWidgets('two devices collect offline past the balance → excess banner', (

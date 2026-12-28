@@ -132,7 +132,7 @@ void main() {
           width: width,
           actions: fake,
         );
-        await tap(t, 'contract_menu');
+        await tap(t, 'action_bar_overflow');
         await tap(t, 'menu_change_rate');
         // The running (paid) 15 Dec period is never offered.
         expect(inKey('rate_change_sheet', 'Tue, 15 Dec'), findsNothing);

@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import '../../../../core/money/inr_format.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/civil_date.dart';
+import '../../../../core/widgets/amount_row.dart';
 import '../../../../core/widgets/status_pill.dart';
 import '../../../../domain/ledger/vault_ledger.dart';
 import '../../application/vault_home_view.dart';
 import 'vault_amount_text.dart';
 
-/// One row of the Vault's itemised list: a type badge, the title, the
+/// One slim row of the Vault's itemised list (inset by
+/// [AppInsets.settingsRow] from its card's border): a type badge, the title, the
 /// account and date, the note, the markers ("Reversed" / "Reversal") and a
 /// "Waiting to sync" pill for a write the server has not acknowledged
 /// yet, and the amount on one line.
@@ -91,20 +93,21 @@ class VaultItemTile extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: AppSizes.minTouchTarget),
           child: Padding(
-            padding: AppInsets.listRow,
+            // Inset from the card border on both sides (v2 slim rows).
+            padding: AppInsets.settingsRow,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Container(
-                  width: AppSizes.avatarMd,
-                  height: AppSizes.avatarMd,
+                  width: AppSizes.avatarSm,
+                  height: AppSizes.avatarSm,
                   decoration: BoxDecoration(
                     color: badgeBg,
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
                     iconFor(i.flow.kind),
-                    size: AppSizes.iconMd,
+                    size: AppSizes.iconSm,
                     color: badgeFg,
                   ),
                 ),
@@ -113,11 +116,27 @@ class VaultItemTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text(
-                        i.title,
-                        style: AppTextStyles.titleMdTabular,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                      // Line 1: the title and the amount. The lines below
+                      // take the full width, so the pills fit at 1.3x.
+                      AmountRow(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        title: Text(
+                          i.title,
+                          style: AppTextStyles.titleMdTabular,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        amount: VaultAmountText(
+                          key: ValueKey<String>(
+                            'vault_item_amount_${i.sourceId}_'
+                            '${i.flow.accountId}',
+                          ),
+                          amount: i.amount,
+                          signed: signed,
+                          color: i.marker == VaultItemMarker.reversed
+                              ? AppColors.textSecondary
+                              : null,
+                        ),
                       ),
                       Text(
                         '${i.accountLabel} · $when',
@@ -144,17 +163,6 @@ class VaultItemTile extends StatelessWidget {
                       ],
                     ],
                   ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                VaultAmountText(
-                  key: ValueKey<String>(
-                    'vault_item_amount_${i.sourceId}_${i.flow.accountId}',
-                  ),
-                  amount: i.amount,
-                  signed: signed,
-                  color: i.marker == VaultItemMarker.reversed
-                      ? AppColors.textSecondary
-                      : null,
                 ),
               ],
             ),

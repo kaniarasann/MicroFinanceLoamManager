@@ -45,7 +45,7 @@ void main() {
         'batch', (WidgetTester tester) async {
       final db = await vaultFormDb(tester);
       await pumpVaultForms(tester, db, width: width, textScale: scale);
-      await vTap(tester, 'vault_manage');
+      await vMenu(tester, 'vault_manage');
       expect(find.byType(VaultSettingsScreen), findsOneWidget);
       expect(find.byType(NavigationBar), findsNothing, reason: 'pushed');
       expect(vKey('vault_settings_balance_cash'), findsOneWidget);
@@ -119,7 +119,7 @@ void main() {
         'already recorded keep the account they were saved with. Older '
         'payments saved without an account (from before the Vault) always '
         'count in the current default bank, so they move to HDFC Current '
-        '··4521. Total cash in hand does not change.',
+        '··4521. The total across accounts does not change.',
       ),
       findsOneWidget,
     );

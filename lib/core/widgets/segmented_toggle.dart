@@ -66,7 +66,7 @@ class SegmentedToggle<T> extends StatelessWidget {
       borderRadius: AppRadii.fullAll,
     ),
     child: Padding(
-      padding: AppInsets.segmentTrack,
+      padding: AppInsets.segmentTrackH,
       child: Row(
         mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
         children: children,
@@ -143,40 +143,44 @@ class _Segment extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      selected: selected,
-      button: true,
-      inMutuallyExclusiveGroup: true,
-      child: Material(
-        color: selected ? AppColors.surface : AppColors.transparent,
-        shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          customBorder: const StadiumBorder(),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minHeight: AppSizes.segmentHeight,
-            ),
-            child: Padding(
-              padding: padding,
-              child: Center(
-                widthFactor: 1,
-                child: Text(
-                  label,
-                  maxLines: wrap ? 2 : 1,
-                  textAlign: wrap ? TextAlign.center : null,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.labelLgTabular.copyWith(
-                    color: selected
-                        ? AppColors.primary
-                        : AppColors.textSecondary,
-                  ),
+    // The visible pill is 40dp; the track's 4dp above and below is part of
+    // the tap area, so the segment meets the 48dp touch-target rule.
+    final pill = Material(
+      color: selected ? AppColors.surface : AppColors.transparent,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const StadiumBorder(),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: AppSizes.segmentHeight),
+          child: Padding(
+            padding: padding,
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                label,
+                maxLines: wrap ? 2 : 1,
+                textAlign: wrap ? TextAlign.center : null,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.labelLgTabular.copyWith(
+                  color: selected ? AppColors.primary : AppColors.textSecondary,
                 ),
               ),
             ),
           ),
         ),
+      ),
+    );
+    return Semantics(
+      selected: selected,
+      button: true,
+      inMutuallyExclusiveGroup: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        excludeFromSemantics: true,
+        child: Padding(padding: AppInsets.segmentHit, child: pill),
       ),
     );
   }

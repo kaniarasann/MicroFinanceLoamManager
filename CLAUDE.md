@@ -2,7 +2,7 @@
 
 Flutter (Android phones + tablets) money-lending ledger for small lending companies.
 Firebase Auth (Google) + Cloud Firestore, **offline-first**, on the **Blaze** plan with no Cloud Functions in use (ledger maths stays on the device).
-Design source of truth: Stitch project `7509627548686012595` ("Micro-Finance Loan Manager UI", design system "Nordic Ledger").
+Design source of truth: Stitch project `486838724538681405` ("Nordic Ledger v2 — Redesign", design system "Nordic Ledger v2"). Screen index: `docs/kani/design/stitch-v2-screens.md`. IA: `docs/kani/design/ia-redesign.md`. The old project `7509627548686012595` ("Micro-Finance Loan Manager UI") is the pre-redesign history.
 Requirements and design history: `docs/kani/runs/2026-11-20-nordic-ledger-multi-company-money-lending-app-architecture-schema-claudemd.md`.
 
 ## Commands
@@ -31,6 +31,7 @@ lib/
                presentation/  screens/ + widgets/
 ```
 
+- `domain/` is **pure Dart**: no Flutter or Firebase imports. Inside each feature: `data/` (repositories, the only place that touches `cloud_firestore`) → `application/` (Riverpod) → `presentation/`.
 - State: **Riverpod** (code-gen `@riverpod`). Navigation: **go_router** with auth/MPIN/company guards.
 - Widgets never call Firestore directly. Use screen → provider → repository.
 - All ledger math (schedule generation, FIFO allocation, overdue, auto-extension, rollover) lives in `lib/domain/ledger/` and is unit-tested. UI only renders projections.
@@ -47,6 +48,7 @@ lib/
 
 All tokens live in `lib/core/theme/app_theme.dart` (`AppColors`, `AppSpacing`, `AppRadii`, `AppTextStyles`, `AppTheme.light`).
 **Never hard-code a hex color, font size, radius, padding or shadow in a screen or widget.** Add a token instead.
+`overdue` (`#C2410C`, missed / overdue / destructive) deliberately **overrides Stitch's #DC2626**. Elevation is a 1px `border`, not a shadow.
 
 | Token | Value | Use |
 |---|---|---|
@@ -94,7 +96,8 @@ All tokens live in `lib/core/theme/app_theme.dart` (`AppColors`, `AppSpacing`, `
 ## Responsive layout
 
 Breakpoints in `core/theme/app_breakpoints.dart`, consumed only via `AdaptiveScaffold` / `ListDetailLayout`. No per-screen `MediaQuery` maths.
-- **compact** < 600dp: bottom `NavigationBar` (Dashboard · Calendar · Borrowers · Settings), 16 margins, single column.
+- **compact** < 600dp: bottom `NavigationBar` (Today · Calendar · Borrowers · More), 16 margins, single column.
+- **More** is a hub (redesign; see `ia-redesign.md`): Business (owner-only Vault, Reports, Activity), Team & company, and Account. App settings live at `/settings/app`.
 - **medium** 600–839dp: `NavigationRail`, 24 margins, 2-column grids.
 - **expanded** ≥ 840dp: `NavigationRail` with labels + New-loan FAB, 12-column grid, 32 margins, max content width 1280. List-detail split panes for Borrowers (40/60), Calendar and Overdue. Record Payment / Rollover open as a dialog or side sheet (max 560) instead of a bottom sheet.
 - Touch targets ≥ 48dp. Layouts must survive text scale 1.3×.

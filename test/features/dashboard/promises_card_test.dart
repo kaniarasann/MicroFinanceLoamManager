@@ -204,24 +204,56 @@ void main() {
     }
   }
 
-  testWidgets('placed with the KPI / due-today cards, compact and expanded', (
+  testWidgets('placed below the due list in the today column, compact and '
+      'expanded; Promised today tile shows the same figures', (
     WidgetTester tester,
   ) async {
     await _pump(tester, width: 360);
-    final kpis = tester.getTopLeft(find.byKey(k('kpi_overdue')));
+    final list = tester.getTopLeft(find.byKey(k('due_today_list')));
     final card = tester.getTopLeft(find.byKey(k('promises_card')));
-    expect(card.dy, greaterThan(kpis.dy));
+    expect(card.dy, greaterThan(list.dy));
     expect(
       card.dy,
-      lessThan(tester.getTopLeft(find.byKey(k('collections_chart'))).dy),
+      lessThan(tester.getTopLeft(find.byKey(k('business_overview'))).dy),
     );
+    expect(_in('kpi_promised_today', '₹5,000'), findsOneWidget);
+    expect(_in('kpi_promised_today', '1 promise'), findsOneWidget);
 
     await _pump(tester, width: 1024);
-    final a = tester.getTopLeft(find.byKey(k('today_due_card')));
+    final a = tester.getTopLeft(find.byKey(k('due_today_list')));
     final c = tester.getTopLeft(find.byKey(k('promises_card')));
     expect(c.dx, a.dx);
     expect(c.dy, greaterThan(a.dy));
+    // The Business overview is the side column on expanded.
+    expect(
+      tester.getTopLeft(find.byKey(k('business_overview'))).dx,
+      greaterThan(c.dx),
+    );
   });
+
+  for (final width in <double>[360, 1024]) {
+    testWidgets('Promised today tile: one promise opens its loan '
+        '@${width.toInt()}', (WidgetTester tester) async {
+      await _pump(tester, width: width);
+      await tester.tap(find.byKey(k('kpi_promised_today')));
+      await pumpFrames(tester);
+      expect(find.byKey(k('due_today_promises')), findsNothing);
+      expect(find.byKey(k('contract_detail_c2')), findsOneWidget);
+    });
+
+    testWidgets('Promised today tile: several open the list '
+        '@${width.toInt()}', (WidgetTester tester) async {
+      await _pump(tester, width: width, seed: _seed(secondDueToday: true));
+      expect(_in('kpi_promised_today', '₹15,000'), findsOneWidget);
+      expect(_in('kpi_promised_today', '2 promises'), findsOneWidget);
+      await tester.tap(find.byKey(k('kpi_promised_today')));
+      await pumpFrames(tester);
+      expect(find.byKey(k('due_today_promises')), findsOneWidget);
+      await tester.tap(find.byKey(k('due_today_promise_c2')));
+      await pumpFrames(tester);
+      expect(find.byKey(k('contract_detail_c2')), findsOneWidget);
+    });
+  }
 
   testWidgets('semantics summary of the month', (WidgetTester tester) async {
     final handle = tester.ensureSemantics();

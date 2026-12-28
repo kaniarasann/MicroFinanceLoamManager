@@ -56,7 +56,7 @@ void main() {
           ),
         ],
       );
-      await tap(t, 'contract_menu');
+      await tap(t, 'action_bar_overflow');
       await tap(t, 'menu_change_rate');
       expect(
         inKey('rate_current', 'Current 2.00% per week · 1.50% from 22 Dec'),
@@ -79,7 +79,7 @@ void main() {
       txs: txs,
       actions: FakeEventActions(),
     );
-    await tap(t, 'contract_menu');
+    await tap(t, 'action_bar_overflow');
     await tap(t, 'menu_change_rate');
     expect(inKey('rate_current', 'Current 2.00% per week'), findsOne);
   });

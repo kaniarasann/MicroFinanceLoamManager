@@ -5,6 +5,7 @@ import 'package:nordic_ledger/domain/models/models.dart';
 
 import 'contract_test_support.dart';
 import 'contract_widget_harness.dart';
+import 'loan_detail_test_helpers.dart';
 
 /// A standard Loan #07 for Anita (₹30,000 weekly ₹10,000 from Tue 31 Oct),
 /// nothing paid, unless [paidRs] > 0.
@@ -51,7 +52,7 @@ Future<Map<String, dynamic>> contractDoc(
 }
 
 Future<void> openCancel(WidgetTester tester) async {
-  await tester.tap(find.byKey(k('contract_menu')));
+  await tester.tap(find.byKey(k('action_bar_overflow')));
   await tester.pumpAndSettle();
   expect(find.text('Cancel onboarded loan'), findsNothing);
   await tester.tap(find.byKey(k('cancel_loan')));
@@ -155,7 +156,7 @@ void main() {
       role: Role.collector,
       seed: mistakeSeed(),
     );
-    expect(find.byKey(k('contract_menu')), findsNothing);
+    await expectNoOwnerLoanActions(tester);
     expect(find.text('Cancel loan'), findsNothing);
   });
 
@@ -170,7 +171,8 @@ void main() {
         reason: 'Entered by mistake',
       ),
     );
-    expect(find.byKey(k('contract_menu')), findsNothing);
+    // A finished loan keeps no owner options (only "Add attachment").
+    await expectNoOwnerLoanActions(tester);
     expect(
       find.textContaining('cancelled by Ravi: Entered by mistake'),
       findsOneWidget,

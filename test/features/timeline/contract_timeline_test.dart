@@ -522,7 +522,8 @@ void main() {
       await tester.tap(find.byKey(k('close_timeline')));
       await pumpFrames(tester);
       expect(find.byKey(k('timeline_pane')), findsNothing);
-      expect(find.byKey(k('contract_timeline_pane')), findsOneWidget);
+      // Closed: the loan column takes the full width again.
+      expect(find.byKey(k('contract_summary_pane')), findsOneWidget);
     });
 
     testWidgets('upfront loan detail at 1024 also opens the pane', (

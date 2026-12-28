@@ -36,6 +36,18 @@ enum WindowSize {
   static bool isShortHeight(BuildContext context) =>
       isShortHeightValue(MediaQuery.sizeOf(context).height);
 
+  /// Heights from this (dp) leave room in a dialog or side sheet to start
+  /// its secondary sections open (Record payment's More options, IA §7.3).
+  static const double roomySheetMinHeight = 720;
+
+  /// True on a medium or expanded window at least [roomySheetMinHeight]
+  /// tall: a sheet there may open its "More options" by default.
+  static bool hasRoomForOpenSheet(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return fromWidth(size.width) != WindowSize.compact &&
+        size.height >= roomySheetMinHeight;
+  }
+
   /// Horizontal page margin: 16 / 24 / 32.
   double get margin => switch (this) {
     WindowSize.compact => AppSpacing.md,

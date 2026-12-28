@@ -32,7 +32,7 @@ class SettingsGroup extends StatelessWidget {
         children: <Widget>[
           Padding(
             padding: const EdgeInsets.only(
-              left: AppSpacing.xs,
+              left: AppSpacing.md,
               bottom: AppSpacing.sm,
             ),
             child: Semantics(
@@ -60,7 +60,7 @@ class SettingsGroup extends StatelessWidget {
           if (footer != null)
             Padding(
               padding: const EdgeInsets.only(
-                left: AppSpacing.xs,
+                left: AppSpacing.md,
                 top: AppSpacing.sm,
               ),
               child: Text(

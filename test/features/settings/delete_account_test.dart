@@ -54,7 +54,7 @@ Future<AuthHarness> openDelete(
     width: width,
     textScale: textScale,
   );
-  await tapSetting(tester, 'settings_delete_account');
+  await tapMoreRow(tester, 'more_delete_account');
   await settle(tester);
   expect(find.byType(DeleteAccountScreen), findsOneWidget);
   return h;
@@ -182,7 +182,7 @@ void main() {
     // Re-read the preview with the invite.
     await tester.pageBack();
     await settle(tester);
-    await tapSetting(tester, 'settings_delete_account');
+    await tapMoreRow(tester, 'more_delete_account');
     expect(find.textContaining('it will be closed'), findsOneWidget);
     await confirm(tester);
     final c = (await tester.runAsync(() => h.db.doc('companies/a').get()))!;
@@ -276,7 +276,7 @@ void main() {
         }),
       ],
     );
-    await tapSetting(tester, 'settings_delete_account');
+    await tapMoreRow(tester, 'more_delete_account');
     await settle(tester);
     await confirm(tester);
     expect(key('delete_pending'), findsOneWidget);
@@ -338,7 +338,7 @@ void main() {
         pendingUploadCountProvider.overrideWith((Ref ref) => 2),
       ],
     );
-    await tapSetting(tester, 'settings_delete_account');
+    await tapMoreRow(tester, 'more_delete_account');
     await settle(tester);
     expect(key('delete_pending_uploads'), findsOneWidget);
     expect(

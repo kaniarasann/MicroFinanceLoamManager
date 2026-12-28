@@ -116,3 +116,14 @@ LedgerSeed withClosedExcess(LedgerSeed seed) {
   ]);
   return seed;
 }
+
+/// Opens the owner's Today › Business overview (closed by default on
+/// compact and medium windows, open on expanded). A no-op when it is
+/// already open; a collapsed section keeps its body offstage.
+Future<void> openBusinessOverview(WidgetTester tester) async {
+  if (find.byKey(k('collections_chart')).evaluate().isNotEmpty) return;
+  final header = find.text('Business overview');
+  await tester.ensureVisible(header);
+  await tester.tap(header);
+  await pumpFrames(tester);
+}

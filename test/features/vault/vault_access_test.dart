@@ -46,16 +46,21 @@ void main() {
   });
 
   group('in the app', () {
-    testWidgets('an owner: the dashboard entry and the Settings tile open '
+    testWidgets('an owner: the dashboard entry and the More hub row open '
         'the Vault, which offers set-up', (WidgetTester tester) async {
       await pumpSettingsApp(tester, openSettings: false);
+      // The Vault card lives in Today › Business overview (closed on
+      // compact).
+      await tester.ensureVisible(find.text('Business overview'));
+      await tester.tap(find.text('Business overview'));
+      await settle(tester);
       expect(_key('vault_card_set_up'), findsOneWidget);
       expect(find.text('Set up Vault'), findsWidgets);
 
-      await tester.tap(find.text('Settings').last);
+      await tester.tap(find.text('More').last);
       await settle(tester);
-      expect(_key('settings_vault'), findsOneWidget);
-      await tapSetting(tester, 'settings_vault');
+      expect(_key('more_vault'), findsOneWidget);
+      await tapSetting(tester, 'more_vault');
       expect(find.byType(VaultHomeScreen), findsOneWidget);
       expect(_key('vault_set_up_prompt'), findsOneWidget);
       await tester.tap(_key('vault_set_up'));
@@ -65,7 +70,7 @@ void main() {
 
     for (final width in <double>[400, 1024]) {
       testWidgets('a collector at ${width.toInt()}dp: no dashboard entry, '
-          'no Settings tile, and Vault deep links go home', (
+          'no More or Settings tile, and Vault deep links go home', (
         WidgetTester tester,
       ) async {
         await pumpSettingsApp(
@@ -76,8 +81,10 @@ void main() {
         );
         expect(_key('vault_card_set_up'), findsNothing);
         expect(_key('vault_card'), findsNothing);
-        await tester.tap(find.text('Settings').last);
+        await tester.tap(find.text('More').last);
         await settle(tester);
+        expect(_key('more_vault'), findsNothing);
+        await openAppSettings(tester);
         expect(_key('settings_vault'), findsNothing);
         for (final location in <String>[
           AppRoutes.vault,

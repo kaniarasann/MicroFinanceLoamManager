@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/phone/indian_phone.dart';
+import '../../../../core/platform/contact_picker.dart';
 import '../../../../core/theme/app_breakpoints.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/empty_state.dart';
@@ -23,6 +25,12 @@ class BorrowerListPane extends ConsumerStatefulWidget {
   final VoidCallback onAdd;
   final String? selectedId;
 
+  /// Key and tooltip of the search field's contacts button.
+  static const Key searchContactKey = ValueKey<String>(
+    'borrowers_search_contact',
+  );
+  static const String searchContactLabel = 'Search by a contact';
+
   @override
   ConsumerState<BorrowerListPane> createState() => _BorrowerListPaneState();
 }
@@ -42,6 +50,43 @@ class _BorrowerListPaneState extends ConsumerState<BorrowerListPane> {
   void dispose() {
     _search.dispose();
     super.dispose();
+  }
+
+  void _setQuery(String text) {
+    _search.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    ref.read(borrowerQueryStateProvider.notifier).setText(text);
+  }
+
+  /// Picks a number from the system contacts and searches for it (the
+  /// primary and other phones match by digits). A cancel does nothing; a
+  /// failure shows a snackbar and leaves the search as it was.
+  ///
+  /// A pick that outlasts the auto-lock lands after this screen is gone
+  /// (the lock replaced it). The search state is app-wide (keepAlive), so
+  /// it is captured first and the number still lands in it: Borrowers opens
+  /// already searched after the unlock.
+  Future<void> _searchByContact() async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final query = ref.read(borrowerQueryStateProvider.notifier);
+    final PickedContact? picked;
+    try {
+      picked = await ref.read(contactPickerProvider).pickPhone();
+    } on Object {
+      messenger?.showSnackBar(
+        const SnackBar(content: Text(contactUnreadableMessage)),
+      );
+      return;
+    }
+    if (picked == null) return;
+    final text = IndianPhone.pickedFieldText(picked.rawNumber);
+    if (mounted) {
+      _setQuery(text);
+    } else {
+      query.setText(text);
+    }
   }
 
   @override
@@ -157,17 +202,18 @@ class _BorrowerListPaneState extends ConsumerState<BorrowerListPane> {
                 decoration: InputDecoration(
                   hintText: 'Search name or phone',
                   prefixIcon: const Icon(Icons.search),
+                  // Empty: search by a phone-book contact. Typed: clear.
                   suffixIcon: query.text.isEmpty
-                      ? null
+                      ? IconButton(
+                          key: BorrowerListPane.searchContactKey,
+                          tooltip: BorrowerListPane.searchContactLabel,
+                          icon: const Icon(Icons.contacts_outlined),
+                          onPressed: _searchByContact,
+                        )
                       : IconButton(
                           tooltip: 'Clear search',
                           icon: const Icon(Icons.close),
-                          onPressed: () {
-                            _search.clear();
-                            ref
-                                .read(borrowerQueryStateProvider.notifier)
-                                .setText('');
-                          },
+                          onPressed: () => _setQuery(''),
                         ),
                 ),
               ),

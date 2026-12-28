@@ -66,6 +66,7 @@ void main() {
         width: width,
         seed: aggregatesFixture(),
       );
+      await openBusinessOverview(tester);
       expect(find.byKey(k('kpi_collected')), findsOneWidget);
       expect(find.byKey(k('interest_earned_card')), findsNothing);
       expect(find.text('Interest earned this month'), findsNothing);
@@ -82,6 +83,7 @@ void main() {
         seed: aggregatesFixture(),
       );
       await addInterestLoan(tester, db);
+      await openBusinessOverview(tester);
       expect(find.byKey(k('interest_earned_card')), findsOneWidget);
       expect(find.text('Interest earned this month'), findsOneWidget);
       expect(inside('interest_earned_value', '₹200'), findsOneWidget);
@@ -156,6 +158,7 @@ void main() {
       width: 400,
     );
     await addInterestLoan(tester, db);
+    await openBusinessOverview(tester);
     // Due 30 Oct ₹200 + 6 Nov ₹200; collected ₹200 on 6 Nov.
     expect(
       find.text('8 weeks collection rate 50% · ₹200 of ₹400'),

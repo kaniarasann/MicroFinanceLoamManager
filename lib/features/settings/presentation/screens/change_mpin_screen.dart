@@ -121,7 +121,7 @@ class _ChangeMpinScreenState extends ConsumerState<ChangeMpinScreen>
     if (context.canPop()) {
       context.pop();
     } else {
-      context.go(AppRoutes.settings);
+      context.go(AppRoutes.more);
     }
   }
 

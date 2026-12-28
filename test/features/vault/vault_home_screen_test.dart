@@ -1,7 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nordic_ledger/core/theme/app_theme.dart';
 import 'package:nordic_ledger/core/time/civil_date.dart';
+import 'package:nordic_ledger/core/widgets/app_card.dart';
+import 'package:nordic_ledger/domain/ledger/vault_xirr.dart' show VaultXirr;
+import 'package:nordic_ledger/features/vault/application/vault_xirr_providers.dart';
 import 'package:nordic_ledger/domain/models/models.dart';
 import 'package:nordic_ledger/features/vault/presentation/screens/vault_home_screen.dart';
 import 'package:nordic_ledger/features/vault/presentation/screens/vault_set_up_screen.dart';
@@ -284,21 +291,26 @@ void main() {
   testWidgets('Add entry / Transfer open their sheets; Manage opens Vault '
       'settings (Task 8)', (WidgetTester tester) async {
     await pumpVaultRoute(tester, overrides: VaultScenario().overrides());
-    for (final (String k, String sheet) in <(String, String)>[
-      ('vault_add_entry', 'vault_entry_sheet'),
-      ('vault_transfer', 'vault_transfer_sheet'),
-    ]) {
-      await tester.ensureVisible(_key(k));
-      await tester.tap(_key(k));
-      await pumpFrames(tester);
+    // Sprint 7: Add entry is the action bar's primary; Transfer and Vault
+    // settings ("Manage" before) are in its ⋮.
+    for (final (String k, String sheet, bool inMenu)
+        in <(String, String, bool)>[
+          ('vault_add_entry', 'vault_entry_sheet', false),
+          ('vault_transfer', 'vault_transfer_sheet', true),
+        ]) {
+      if (inMenu) {
+        await tapVaultMenuItem(tester, k);
+      } else {
+        await tester.ensureVisible(_key(k));
+        await tester.tap(_key(k));
+        await pumpFrames(tester);
+      }
       expect(_key(sheet), findsOneWidget);
       await tester.tap(_key('vault_sheet_close'));
       await pumpFrames(tester);
       expect(_key(sheet), findsNothing);
     }
-    await tester.ensureVisible(_key('vault_manage'));
-    await tester.tap(_key('vault_manage'));
-    await pumpFrames(tester);
+    await tapVaultMenuItem(tester, 'vault_manage');
     expect(find.byType(VaultSettingsScreen), findsOneWidget);
   });
 
@@ -312,4 +324,284 @@ void main() {
     expect(_key('vault_owner_only'), findsOneWidget);
     expect(_key('vault_cash_total'), findsNothing);
   });
+
+  // ---- Sprint 7 Task 15: the v2 compact rebuild -----------------------------
+
+  for (final (double width, double scale) in <(double, double)>[
+    (360, 1.3),
+    (1200, 1.3),
+  ]) {
+    group('v2 at ${width.toInt()}dp × $scale', () {
+      testWidgets('nothing overflows: home, every tab and the ⋮', (
+        WidgetTester tester,
+      ) async {
+        await pumpVaultRoute(
+          tester,
+          overrides: VaultScenario(lenders: <VaultLender>[_lender]).overrides(),
+          width: width,
+          height: 2400,
+          textScale: scale,
+        );
+        expect(tester.takeException(), isNull);
+        expect(_key('vault_tabs'), findsOneWidget);
+        // The account rows' pills (Default) fit beside the names.
+        expect(find.text('Default'), findsOneWidget);
+        for (final tab in <String>['Returns', 'Lenders', 'Year']) {
+          await selectVaultTab(tester, tab);
+          expect(tester.takeException(), isNull, reason: tab);
+        }
+        await openVaultMenu(tester);
+        expect(tester.takeException(), isNull);
+        expect(_key('vault_transfer'), findsOneWidget);
+      });
+
+      testWidgets('balance card: account rows inset from the card border', (
+        WidgetTester tester,
+      ) async {
+        await pumpVaultRoute(
+          tester,
+          overrides: VaultScenario().overrides(),
+          width: width,
+          textScale: scale,
+        );
+        final card = tester.getRect(_key('vault_cash_card'));
+        for (final id in <String>['cash', hdfc]) {
+          final row = tester.getRect(_key('vault_account_row_$id'));
+          final icon = tester.getRect(
+            find
+                .descendant(
+                  of: _key('vault_account_row_$id'),
+                  matching: find.byType(Icon),
+                )
+                .first,
+          );
+          final amount = tester.getRect(_key('vault_account_closing_$id'));
+          expect(
+            icon.left - card.left,
+            greaterThanOrEqualTo(AppSpacing.md),
+            reason: '$id icon',
+          );
+          expect(
+            card.right - amount.right,
+            greaterThanOrEqualTo(AppSpacing.md),
+            reason: '$id balance',
+          );
+          expect(row.height, greaterThanOrEqualTo(AppSizes.minTouchTarget));
+        }
+        // The Default pill stays inside the card too.
+        final pill = tester.getRect(find.text('Default'));
+        expect(pill.right, lessThanOrEqualTo(card.right - AppSpacing.md));
+      });
+
+      testWidgets('"Add entry": a filled primary with a white label', (
+        WidgetTester tester,
+      ) async {
+        await pumpVaultRoute(
+          tester,
+          overrides: VaultScenario().overrides(),
+          width: width,
+          textScale: scale,
+        );
+        expect(
+          find.descendant(
+            of: _key('vault_action_bar'),
+            matching: _key('vault_add_entry'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.widget(_key('vault_add_entry')),
+          isA<ButtonStyleButton>().having(
+            (ButtonStyleButton b) => b.runtimeType.toString(),
+            'type',
+            contains('FilledButton'),
+          ),
+        );
+        final label = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: _key('vault_add_entry'),
+            matching: find.text('Add entry'),
+          ),
+        );
+        expect(label.text.style!.color, AppColors.onPrimary);
+        // Compact: sticky at the bottom; expanded: inline in the left pane.
+        expect(
+          find.descendant(
+            of: _key('vault_sticky_bar'),
+            matching: _key('vault_add_entry'),
+          ),
+          width >= 840 ? findsNothing : findsOneWidget,
+        );
+        if (width >= 840) {
+          expect(
+            find.descendant(
+              of: _key('vault_summary_pane'),
+              matching: _key('vault_add_entry'),
+            ),
+            findsOneWidget,
+          );
+        }
+      });
+    });
+  }
+
+  testWidgets('the ⋮ holds Transfer, Reverse an entry, Export statement and '
+      'Vault settings, in that order', (WidgetTester tester) async {
+    await pumpVaultRoute(tester, overrides: VaultScenario().overrides());
+    await openVaultMenu(tester);
+    final keys = <String>[
+      'vault_transfer',
+      'vault_reverse',
+      'vault_export',
+      'vault_manage',
+    ];
+    final labels = <String>[
+      'Transfer',
+      'Reverse an entry',
+      'Export statement',
+      'Vault settings',
+    ];
+    double? lastTop;
+    for (var i = 0; i < keys.length; i++) {
+      expect(
+        find.descendant(of: _key(keys[i]), matching: find.text(labels[i])),
+        findsOneWidget,
+      );
+      final top = tester.getTopLeft(_key(keys[i])).dy;
+      if (lastTop != null) expect(top, greaterThan(lastTop));
+      lastTop = top;
+    }
+  });
+
+  testWidgets('Reverse an entry lists only reversible entries and opens the '
+      'reversal sheet', (WidgetTester tester) async {
+    await pumpVaultRoute(tester, overrides: VaultScenario().overrides());
+    await tapVaultMenuItem(tester, 'vault_reverse');
+    expect(_key('vault_reverse_picker'), findsOneWidget);
+    // Reversible: the opening capital, the pending capital and the
+    // transfer. Not the reversed fuel, its reversal or loan money.
+    expect(_key('vault_reverse_pick_capital'), findsOneWidget);
+    expect(_key('vault_reverse_pick_move'), findsOneWidget);
+    expect(_key('vault_reverse_pick_fuel'), findsNothing);
+    expect(_key('vault_reverse_pick_rev-fuel'), findsNothing);
+    expect(_key('vault_reverse_pick_payout'), findsNothing);
+    expect(_key('vault_reverse_pick_collect'), findsNothing);
+    await tester.tap(_key('vault_reverse_pick_move'));
+    await pumpFrames(tester);
+    expect(_key('vault_reverse_picker'), findsNothing);
+    expect(_key('vault_reversal_sheet'), findsOneWidget);
+  });
+
+  testWidgets('figures equal the previous screen: cash in hand is the Cash '
+      'account, the total is every account (same providers)', (
+    WidgetTester tester,
+  ) async {
+    await pumpVaultRoute(tester, overrides: VaultScenario().overrides());
+    // The pre-rebuild screen showed ₹25,11,000 as its headline (the
+    // total), Cash ₹2,00,000 and HDFC ₹23,11,000 (Sprint 1 fixture).
+    expect(_plain(tester, 'vault_cash_total'), '₹25,11,000');
+    expect(_plain(tester, 'vault_cash_in_hand'), '₹2,00,000');
+    expect(
+      _plain(tester, 'vault_cash_in_hand'),
+      _plain(tester, 'vault_account_closing_cash'),
+    );
+    expect(_plain(tester, 'vault_year_closing'), '₹25,11,000');
+    expect(find.text('Cash in hand'), findsOneWidget);
+    expect(find.text('Total across accounts'), findsOneWidget);
+    expect(_plain(tester, 'vault_scope_caption'), 'Showing: All accounts');
+    // VA-07: tapping a row scopes the Year tab, with a check and caption.
+    await tester.tap(_key('vault_account_$hdfc'));
+    await pumpFrames(tester);
+    expect(_key('vault_account_check_$hdfc'), findsOneWidget);
+    expect(_key('vault_account_check_cash'), findsNothing);
+    expect(
+      _plain(tester, 'vault_scope_caption'),
+      'Showing: HDFC Current ··4521',
+    );
+    expect(_plain(tester, 'vault_year_closing'), '₹23,11,000');
+    // The headline figures never follow the scope.
+    expect(_plain(tester, 'vault_cash_total'), '₹25,11,000');
+  });
+
+  testWidgets('Returns: a loading state while the XIRR is worked out', (
+    WidgetTester tester,
+  ) async {
+    final gate = Completer<VaultXirr>();
+    final s = VaultScenario();
+    final overrides = s.overrides();
+    // Replace the inline runner (the last three overrides) with one that
+    // has not finished yet.
+    overrides
+      ..removeRange(overrides.length - 3, overrides.length)
+      ..addAll(<Override>[
+        vaultLedgerRepositoryProvider.overrideWithValue(s.ledgerRepo),
+        vaultXirrRunnerProvider.overrideWithValue(
+          (VaultXirrJob job) => gate.future,
+        ),
+        vaultXirrDebounceProvider.overrideWithValue(Duration.zero),
+      ]);
+    await pumpVaultRoute(tester, overrides: overrides);
+    await selectVaultTab(tester, 'Returns');
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await pumpFrames(tester);
+    expect(_key('vault_xirr_loading'), findsOneWidget);
+    expect(find.text('Working out the return…'), findsOneWidget);
+    expect(_key('vault_xirr_panel'), findsNothing);
+  });
+
+  testWidgets('Lenders tab: each lender inline, Add lender, and the link to '
+      'every lender', (WidgetTester tester) async {
+    await pumpVaultRoute(
+      tester,
+      overrides: VaultScenario(lenders: <VaultLender>[_lender]).overrides(),
+    );
+    await selectVaultTab(tester, 'Lenders');
+    expect(_key('vault_lender_summary'), findsOneWidget);
+    expect(_key('vault_lender_row_${_lender.id}'), findsOneWidget);
+    expect(_key('vault_add_lender'), findsOneWidget);
+    await tester.ensureVisible(_key('vault_lenders'));
+    await tester.tap(_key('vault_lenders'));
+    await pumpFrames(tester);
+    expect(_key('lenders_list'), findsOneWidget);
+  });
+
+  testWidgets('no Vault yet: one card with "Set up Vault"', (
+    WidgetTester tester,
+  ) async {
+    await pumpVaultRoute(
+      tester,
+      overrides: VaultScenario(
+        settingsNull: true,
+        company: vaultCompany(),
+      ).overrides(),
+      textScale: 1.3,
+    );
+    expect(tester.takeException(), isNull);
+    expect(
+      find.ancestor(
+        of: _key('vault_set_up_prompt'),
+        matching: find.byType(AppCard),
+      ),
+      findsOneWidget,
+    );
+    expect(_key('vault_action_bar'), findsNothing);
+    expect(_key('vault_tabs'), findsNothing);
+  });
 }
+
+final VaultLender _lender = VaultLender(
+  id: 'l1',
+  name: 'Ramesh Capital',
+  nameLower: 'ramesh capital',
+  interestType: LenderInterestType.monthlyOnOutstanding,
+  dueDay: 1,
+  rates: const <LenderRate>[
+    LenderRate(from: CivilDate(2026, 4, 1), rateBps: 100),
+  ],
+  openingPrincipal: rs(200000),
+  activityId: 'act-l1',
+  recordedBy: 'uid-owner',
+  recordedByName: 'Kani',
+  clientRecordedAt: vt0,
+  deviceId: 'dev',
+);

@@ -129,7 +129,7 @@ void main() {
         final db = await vaultFormDb(tester);
         await pumpVaultForms(tester, db, width: width, textScale: 1.3);
         final before = db.batches.length;
-        await vTap(tester, 'vault_transfer');
+        await vMenu(tester, 'vault_transfer');
         expectAdaptive(tester, 'vault_transfer_sheet', width);
         expect(tester.takeException(), isNull);
         expect(find.text('Balance ₹5,00,000'), findsOneWidget);
@@ -160,7 +160,7 @@ void main() {
       final db = await vaultFormDb(tester);
       await pumpVaultForms(tester, db);
       final before = db.batches.length;
-      await vTap(tester, 'vault_transfer');
+      await vMenu(tester, 'vault_transfer');
       await vPick(tester, 'vault_transfer_to', 'Cash');
       await vType(tester, 'vault_transfer_amount', '100');
       expect(find.text('Choose a different account.'), findsOneWidget);

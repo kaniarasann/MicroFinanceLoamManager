@@ -195,13 +195,13 @@ class LenderDetailView extends ConsumerWidget {
       AsyncData<List<VaultItem>>(:final value) when value.isEmpty => note(
         'Nothing recorded yet.',
       ),
-      AsyncData<List<VaultItem>>(:final value) => DecoratedBox(
+      AsyncData<List<VaultItem>>(:final value) => Container(
         key: const ValueKey<String>('lender_history'),
-        decoration: BoxDecoration(
+        decoration: const BoxDecoration(
           color: AppColors.surface,
           borderRadius: AppRadii.lgAll,
-          border: Border.all(color: AppColors.border),
         ),
+        foregroundDecoration: AppDecorations.cardOutline,
         child: ClipRRect(
           borderRadius: AppRadii.lgAll,
           child: Material(

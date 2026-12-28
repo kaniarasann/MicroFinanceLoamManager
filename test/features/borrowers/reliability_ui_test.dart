@@ -1,5 +1,6 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -361,6 +362,7 @@ void main() {
     for (final (double w, double scale) in <(double, double)>[
       (360, 1),
       (360, 1.3),
+      (412, 1),
       (1024, 1.3),
     ]) {
       testWidgets('86% / New badges keep the row height @$w ×$scale', (
@@ -412,6 +414,7 @@ void main() {
 
     for (final (double w, double scale) in <(double, double)>[
       (360, 1.3),
+      (412, 1),
       (1024, 1),
     ]) {
       testWidgets('gauge + links after a borrower is picked @$w ×$scale', (
@@ -443,6 +446,82 @@ void main() {
           find.text('Advisory only. It never blocks a loan.'),
           findsOneWidget,
         );
+
+        // Owner feedback (live S.P. Finance): the links start flush with
+        // the counts text, not indented by button padding, and keep a
+        // 48 dp tap target.
+        final counts = tester.getRect(
+          find.byKey(k('reliability_summary_counts')),
+        );
+        Rect textOf(String key, String label) => tester.getRect(
+          find.descendant(of: find.byKey(k(key)), matching: find.text(label)),
+        );
+        final how = textOf('reliability_how', 'How is this calculated?');
+        final view = textOf('reliability_view_details', 'View details →');
+        expect(how.left, moreOrLessEquals(counts.left, epsilon: 0.5));
+        // View details sits beside it on one line, or (too narrow) starts
+        // the next line flush with the text.
+        if (view.top < how.bottom) {
+          expect(view.left, greaterThan(how.right));
+        } else {
+          expect(view.left, moreOrLessEquals(counts.left, epsilon: 0.5));
+        }
+        for (final key in <String>[
+          'reliability_how',
+          'reliability_view_details',
+        ]) {
+          expect(
+            tester.getSize(find.byKey(k(key))).height,
+            greaterThanOrEqualTo(48),
+          );
+        }
+        // Phone: the gauge is centred above the details. Wide: beside them.
+        final card = tester.getRect(find.byKey(k('reliability_summary_card')));
+        final gauge = tester.getRect(find.byKey(k('score_gauge')));
+        if (w < 600) {
+          expect(gauge.center.dx, moreOrLessEquals(card.center.dx, epsilon: 1));
+          expect(gauge.bottom, lessThanOrEqualTo(counts.top));
+        } else {
+          expect(gauge.right, lessThan(counts.left));
+          expect(gauge.top, lessThan(counts.top));
+          expect(gauge.bottom, greaterThan(counts.top));
+        }
+      });
+    }
+
+    // With the bundled fonts (the test font is far wider), both links fit
+    // on one line on an ordinary phone.
+    for (final width in <double>[412, 360]) {
+      testWidgets('links share one line with real fonts @${width.toInt()}', (
+        WidgetTester tester,
+      ) async {
+        await tester.runAsync(() async {
+          for (final (family, asset) in <(String, String)>[
+            ('Inter', 'assets/fonts/inter/Inter-Variable.ttf'),
+            (
+              'PlusJakartaSans',
+              'assets/fonts/plus_jakarta_sans/PlusJakartaSans-Variable.ttf',
+            ),
+          ]) {
+            await (FontLoader(family)..addFont(rootBundle.load(asset))).load();
+          }
+        });
+        await cw.pumpContracts(
+          tester,
+          initial: newLoan,
+          width: width,
+          seed: oneBorrower(),
+          extraOverrides: <Override>[
+            borrowerReliabilityProvider(
+              'b1',
+            ).overrideWithValue(ready(goldenScore())),
+          ],
+        );
+        final how = tester.getRect(find.byKey(k('reliability_how')));
+        final view = tester.getRect(find.byKey(k('reliability_view_details')));
+        expect(view.top, moreOrLessEquals(how.top, epsilon: 0.5));
+        expect(view.left, greaterThan(how.right));
+        expect(tester.takeException(), isNull);
       });
     }
 

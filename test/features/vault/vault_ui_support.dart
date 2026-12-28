@@ -322,3 +322,30 @@ Future<void> pumpFrames(WidgetTester tester, [int n = 6]) async {
     await tester.pump(const Duration(milliseconds: 50));
   }
 }
+
+/// Opens the Vault home's ⋮ (Transfer, Reverse an entry, Export statement,
+/// Vault settings; Sprint 7 Task 15).
+Future<void> openVaultMenu(WidgetTester tester) async {
+  final menu = find.byKey(const ValueKey<String>('vault_menu'));
+  await tester.ensureVisible(menu);
+  await tester.tap(menu);
+  await pumpFrames(tester);
+}
+
+/// Opens the ⋮ and taps its item [key].
+Future<void> tapVaultMenuItem(WidgetTester tester, String key) async {
+  await openVaultMenu(tester);
+  await tester.tap(find.byKey(ValueKey<String>(key)));
+  await pumpFrames(tester);
+}
+
+/// Selects the Vault home tab [label] (Year, Returns, Lenders).
+Future<void> selectVaultTab(WidgetTester tester, String label) async {
+  final tab = find.descendant(
+    of: find.byKey(const ValueKey<String>('vault_tabs')),
+    matching: find.text(label),
+  );
+  await tester.ensureVisible(tab.first);
+  await tester.tap(tab.first);
+  await pumpFrames(tester);
+}

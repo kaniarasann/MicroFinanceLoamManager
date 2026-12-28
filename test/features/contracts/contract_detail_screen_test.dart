@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nordic_ledger/features/contracts/presentation/widgets/contract_header_card.dart';
 import 'package:nordic_ledger/features/contracts/presentation/widgets/dashed_border_card.dart';
+import 'package:nordic_ledger/features/contracts/presentation/widgets/loan_key_terms.dart';
 
 import 'contract_test_support.dart';
 import 'contract_widget_harness.dart';
+import 'loan_detail_test_helpers.dart';
 
 Finder _inRow(int seq, Finder f) =>
     find.descendant(of: find.byKey(k('row_$seq')), matching: f);
@@ -29,26 +30,39 @@ void main() {
     ) async {
       await pumpStitch(tester, width: width);
       expect(find.text('Anita Sharma'), findsOneWidget);
+      expect(find.text('Loan #04 · Anita Sharma'), findsOneWidget);
       expect(find.text('Loan #04 · Weekly · Shop stock'), findsOneWidget);
       expect(find.text('Active'), findsOneWidget);
       expect(find.text('₹1,00,000'), findsWidgets);
-      // The disbursement also appears in the ledger list (Sprint 6).
+      // Overview › Key terms keeps the old header card's figures.
       expect(
         find.descendant(
-          of: find.byType(ContractHeaderCard),
+          of: find.byType(LoanKeyTerms),
           matching: find.text('₹93,000'),
         ),
         findsOneWidget,
       );
-      expect(find.byKey(k('ledger_tx_tx-d')), findsOneWidget);
-      expect(find.text('₹7,000'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(LoanKeyTerms),
+          matching: find.text('₹7,000'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('₹36,000 / ₹1,00,000 · 3/12 cycles'), findsOneWidget);
       expect(
         find.text('2 overdue installments · ₹14,000 · 12d late'),
         findsOneWidget,
       );
       expect(find.byKey(k('excess_banner')), findsNothing);
+      // The explainer moved to Overview › "How this loan works".
+      expect(find.byKey(k('extension_note')), findsNothing);
+      await openHowItWorks(tester);
       expect(find.byKey(k('extension_note')), findsOneWidget);
+      // The disbursement also appears in the ledger list (Sprint 6).
+      await openLoanTab(tester, 'History');
+      expect(find.byKey(k('ledger_tx_tx-d')), findsOneWidget);
+      await openLoanTab(tester, 'Schedule');
 
       // Paid rows: mode chip and cleared date.
       expect(_inRow(1, find.text('UPI')), findsOneWidget);
@@ -84,7 +98,7 @@ void main() {
       expect(_inRow(12, find.byKey(k('maturity_pill'))), findsOneWidget);
 
       expect(find.text('Immediate action · Collect ₹14,000'), findsOneWidget);
-      expect(find.text('Record repayment'), findsOneWidget);
+      expect(find.text('Record payment'), findsOneWidget);
       if (width >= 840) {
         expect(find.byKey(k('contract_summary_pane')), findsOneWidget);
       } else {
@@ -98,6 +112,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await pumpStitch(tester);
+    await openLoanTab(tester, 'Schedule');
     Future<void> pick(String name) async {
       final chip = find.byKey(k('timeline_filter_$name'));
       await tester.ensureVisible(chip);
@@ -124,6 +139,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await pumpStitch(tester);
+    await openLoanTab(tester, 'Schedule');
     await tester.tap(find.byKey(k('collect_5')));
     await pumpFrames(tester);
     expect(find.byKey(k('contract_pay_c1')), findsOneWidget);
@@ -152,6 +168,7 @@ void main() {
       today: kStitchToday,
       textScale: 1.3,
     );
+    await openLoanTab(tester, 'Schedule');
     await tester.scrollUntilVisible(
       find.text('Installment 12 · Added'),
       300,

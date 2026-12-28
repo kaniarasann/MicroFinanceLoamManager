@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nordic_ledger/app.dart';
+import 'package:nordic_ledger/features/settings/presentation/screens/settings_screen.dart';
 
 import '../auth/auth_fakes.dart';
 import '../onboarding/onboarding_test_support.dart';
@@ -11,7 +12,8 @@ export '../auth/auth_fakes.dart';
 
 /// Signs Asha in (MPIN 2468) as [role] of "A Co" (`a`), optionally with a
 /// co-owner and a collector, pumps the real app at [width] and unlocks.
-/// [openSettings] then switches to the Settings tab. [vaultEnabled] marks
+/// [openSettings] then opens More › App settings; [openMore] (instead)
+/// stops on the More hub. [vaultEnabled] marks
 /// the company's Vault as set up (the company doc flag only).
 Future<AuthHarness> pumpSettingsApp(
   WidgetTester tester, {
@@ -23,6 +25,7 @@ Future<AuthHarness> pumpSettingsApp(
   List<String> otherMembers = const <String>[],
   bool biometricAvailable = false,
   bool openSettings = true,
+  bool openMore = false,
   List<Override> extraOverrides = const <Override>[],
   bool withCompany = true,
   bool vaultEnabled = false,
@@ -96,11 +99,34 @@ Future<AuthHarness> pumpSettingsApp(
     await tester.pump();
   }
   await settle(tester);
-  if (openSettings) {
-    await tester.tap(find.text('Settings').last);
-    await settle(tester);
+  if (openMore) {
+    await openMoreTab(tester);
+  } else if (openSettings) {
+    await openAppSettings(tester);
   }
   return h;
+}
+
+/// From the shell: the More tab, then its "App settings" row
+/// (`/settings/app`, the old Settings tab content).
+Future<void> openAppSettings(WidgetTester tester) async {
+  await tester.tap(find.text('More').last);
+  await settle(tester);
+  final row = find.byKey(const ValueKey<String>('more_app_settings'));
+  await tester.ensureVisible(row);
+  await tester.pump();
+  await tester.tap(row);
+  await settle(tester);
+}
+
+/// From App settings: back to the shell, the Today tab, then App settings
+/// again (re-reads anything read when the page opens).
+Future<void> reopenAppSettings(WidgetTester tester) async {
+  await tester.pageBack();
+  await settle(tester);
+  await tester.tap(find.text('Today').last);
+  await settle(tester);
+  await openAppSettings(tester);
 }
 
 const String kAshaUid = 'uid-asha';
@@ -118,4 +144,31 @@ Future<void> tapSetting(WidgetTester tester, String key) async {
   await tester.pump();
   await tester.tap(f);
   await settle(tester);
+}
+
+/// From the shell: the More tab (the hub of rows that replaced Settings).
+Future<void> openMoreTab(WidgetTester tester) async {
+  await tester.tap(find.text('More').last);
+  await settle(tester);
+}
+
+/// More › Company settings (owner) › [row]: `more_company_rename`,
+/// `more_company_join` or `more_company_register`.
+Future<void> tapCompanySetting(WidgetTester tester, String row) async {
+  await tapSetting(tester, 'more_company_settings');
+  await tester.tap(find.byKey(ValueKey<String>(row)));
+  await settle(tester);
+}
+
+/// Taps the More hub's [row], first leaving App settings (if it is open)
+/// and switching to the More tab (if the row is not on screen).
+Future<void> tapMoreRow(WidgetTester tester, String row) async {
+  if (find.byType(SettingsScreen).evaluate().isNotEmpty) {
+    await tester.pageBack();
+    await settle(tester);
+  }
+  if (find.byKey(ValueKey<String>(row)).evaluate().isEmpty) {
+    await openMoreTab(tester);
+  }
+  await tapSetting(tester, row);
 }

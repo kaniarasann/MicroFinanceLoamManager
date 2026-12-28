@@ -29,12 +29,25 @@ class ReliabilitySummaryCard extends ConsumerWidget {
   final String? borrowerName;
   final VoidCallback onViewDetails;
 
+  /// Narrower than this (a phone), the gauge sits centred above the
+  /// details; wider, beside them.
+  static const double _sideBySideMinWidth =
+      AppSizes.gaugeDiameterCompact + AppSpacing.md + AppSizes.dialogMinWidth;
+
+  /// A text link flush with the card's text: no side padding, still a
+  /// 48 dp tap target (the theme's minimum size).
+  static final ButtonStyle _inlineLink = TextButton.styleFrom(
+    padding: EdgeInsets.zero,
+    alignment: AlignmentDirectional.centerStart,
+  );
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final r = ref.watch(borrowerReliabilityProvider(borrowerId)).value;
     final s = r?.score;
     final viewDetails = TextButton(
       key: const ValueKey<String>('reliability_view_details'),
+      style: _inlineLink,
       onPressed: onViewDetails,
       child: const Text('${ReliabilityCopy.viewDetails} →'),
     );
@@ -57,61 +70,81 @@ class ReliabilitySummaryCard extends ConsumerWidget {
         ],
       );
     } else {
-      body = Wrap(
-        spacing: AppSpacing.md,
-        runSpacing: AppSpacing.sm,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      final gauge = ScoreGauge(
+        percent: s.percent,
+        label: ReliabilityCopy.bandLabel(s.band),
+        icon: ReliabilityCopy.bandIcon(s.band),
+        kind: ReliabilityCopy.bandKind(s.band),
+        semanticsLabel: ReliabilityCopy.semantics(s),
+        compact: true,
+      );
+      final details = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          ScoreGauge(
-            percent: s.percent,
+          StatusPill(
             label: ReliabilityCopy.bandLabel(s.band),
-            icon: ReliabilityCopy.bandIcon(s.band),
             kind: ReliabilityCopy.bandKind(s.band),
-            semanticsLabel: ReliabilityCopy.semantics(s),
-            compact: true,
+            icon: ReliabilityCopy.bandIcon(s.band),
+            maxLines: 2,
           ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: AppSizes.dialogMinWidth,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                StatusPill(
-                  label: ReliabilityCopy.bandLabel(s.band),
-                  kind: ReliabilityCopy.bandKind(s.band),
-                  icon: ReliabilityCopy.bandIcon(s.band),
-                  maxLines: 2,
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  ReliabilityCopy.countsLine(s, sep: ' · '),
-                  key: const ValueKey<String>('reliability_summary_counts'),
-                  style: AppTextStyles.bodyMdTabular,
-                ),
-                Text(
-                  s.percent == null
-                      ? ReliabilityCopy.needsDues
-                      : 'Last 12 months · this company',
-                  style: AppTextStyles.bodySm,
-                ),
-                TextButton(
-                  key: const ValueKey<String>('reliability_how'),
-                  onPressed: () => unawaited(
-                    showReliabilityExplainer(
-                      context,
-                      reliability: r,
-                      borrowerName: borrowerName,
-                    ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            ReliabilityCopy.countsLine(s, sep: ' · '),
+            key: const ValueKey<String>('reliability_summary_counts'),
+            style: AppTextStyles.bodyMdTabular,
+          ),
+          Text(
+            s.percent == null
+                ? ReliabilityCopy.needsDues
+                : 'Last 12 months · this company',
+            style: AppTextStyles.bodySm,
+          ),
+          // Both links on one line; they wrap only when it is too narrow
+          // (a small phone at 1.3x text).
+          Wrap(
+            spacing: AppSpacing.lg,
+            children: <Widget>[
+              TextButton(
+                key: const ValueKey<String>('reliability_how'),
+                style: _inlineLink,
+                onPressed: () => unawaited(
+                  showReliabilityExplainer(
+                    context,
+                    reliability: r,
+                    borrowerName: borrowerName,
                   ),
-                  child: const Text(ReliabilityCopy.howCalculated),
                 ),
-                viewDetails,
-              ],
-            ),
+                child: const Text(ReliabilityCopy.howCalculated),
+              ),
+              viewDetails,
+            ],
           ),
         ],
+      );
+      // Beside the details when there is room, else centred above them;
+      // the details always get the full remaining width.
+      body = LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints box) {
+          if (box.maxWidth >= _sideBySideMinWidth) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                gauge,
+                const SizedBox(width: AppSpacing.md),
+                Expanded(child: details),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Center(child: gauge),
+              const SizedBox(height: AppSpacing.sm),
+              details,
+            ],
+          );
+        },
       );
     }
     return AppCard(

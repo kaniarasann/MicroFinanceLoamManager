@@ -111,7 +111,7 @@ void main() {
       expect(find.text('Paid'), findsOne);
       expect(find.text('Remaining'), findsOne);
       expect(find.text('0% cleared'), findsOne);
-      expect(find.text('0/10 cycles'), findsOne);
+      expect(find.textContaining('· 0/10 cycles'), findsOne);
       expect(find.byType(LinearProgressIndicator), findsOne);
       expect(find.textContaining('Next ₹1,000 · '), findsOne);
       expect(find.text('Record ₹1,000'), findsOne);

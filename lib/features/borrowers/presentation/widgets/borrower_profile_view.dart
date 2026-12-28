@@ -5,39 +5,43 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/phone/indian_phone.dart';
+import '../../../../core/platform/maps_launcher.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/theme/app_breakpoints.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/today_provider.dart';
+import '../../../../core/widgets/action_bar.dart';
+import '../../../../core/widgets/adaptive_sheet.dart';
 import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/detail_tabs.dart';
 import '../../../../core/widgets/empty_state.dart';
-import '../../../../core/widgets/kpi_tile.dart';
-import '../../../../core/widgets/section_header.dart';
-import '../../../../core/widgets/segmented_toggle.dart';
+import '../../../../core/widgets/speed_dial_fab.dart';
 import '../../../../core/widgets/status_pill.dart';
+import '../../../../core/widgets/money_text.dart';
+import '../../../../domain/attachments/attachment_rules.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../../../domain/models/models.dart';
 import '../../../attachments/application/attachment_providers.dart';
+import '../../../attachments/presentation/attachment_flows.dart';
 import '../../../attachments/presentation/widgets/attachment_strip.dart';
 import '../../../company/application/company_providers.dart';
-import '../../../company/presentation/widgets/member_avatar.dart';
 import '../../../payments/application/combined_payment_providers.dart'
     show combinedEligible;
 import '../../../payments/presentation/screens/combined_payment_sheet.dart';
 import '../../../promises/application/promise_providers.dart';
+import '../../../promises/presentation/widgets/promise_sheet.dart';
 import '../../application/borrower_providers.dart';
 import '../../application/reminder_message.dart';
-import 'active_contract_card.dart';
+import '../location_copy.dart';
+import 'borrower_details_tab.dart';
 import 'borrower_form.dart';
-import 'borrower_location_row.dart';
+import 'borrower_loans_tab.dart';
 import 'borrower_number_picker.dart';
-import 'closed_contract_card.dart';
-import 'ledger_entry_tile.dart';
+import 'borrower_promises_tab.dart';
 import 'reliability_card.dart';
 import 'standing_pill.dart';
 
-/// Profile tabs.
-enum ProfileTab { active, ledger, closed, cancelled }
+export 'borrower_details_tab.dart' show otherPhoneLine;
 
 /// Snackbar copy for contact actions.
 abstract final class ContactCopy {
@@ -45,17 +49,49 @@ abstract final class ContactCopy {
   static const String whatsAppUnavailable = "Couldn't open WhatsApp.";
 }
 
-/// A profile line for an extra number: `+91 98450 12890 · Shop` (just the
-/// number when it has no label).
-String otherPhoneLine(BorrowerPhone phone) {
-  final number = IndianPhone.format(phone.e164);
-  final label = phone.label?.trim() ?? '';
-  return label.isEmpty ? number : '$number · $label';
+/// Profile copy.
+abstract final class ProfileCopy {
+  static const String recordPayment = 'Record payment';
+  static String recordCombined(int loans) => 'Record payment · $loans loans';
+  static const String newLoan = 'New loan';
+  static const String onboard = 'Onboard existing loan';
+  static const String promise = 'Promise to pay';
+  static const String edit = 'Edit details';
+  static const String archive = 'Archive borrower';
+  static const String directions = 'Directions';
+  static const String addAttachment = 'Add attachment';
+  static const String call = 'Call';
+  static const String whatsApp = 'WhatsApp';
+  static const String outstanding = 'Total outstanding';
+
+  /// `No active loans`, `1 active loan`, `3 active loans`.
+  static String activeLoanCount(int n) => switch (n) {
+    0 => 'No active loans',
+    1 => '1 active loan',
+    _ => '$n active loans',
+  };
+
+  /// `+91 98450 12890 · 1 more`.
+  static String phones(String primaryE164, int others) {
+    final number = IndianPhone.format(primaryE164);
+    return others == 0 ? number : '$number · $others more';
+  }
 }
 
-/// Borrower profile: header, Active exposure / Lifetime lent / Collected,
-/// Call / WhatsApp / + New loan, Active / Ledger / Closed tabs (plus
-/// Cancelled once a loan was cancelled) and recent receipts. Used as a page on phones and as the detail pane on tablets.
+/// Borrower profile (v2 compact, Stitch `407544ab`; S6 owner feedback),
+/// used as a page on phones and as the detail pane of the Borrowers split
+/// view on tablets:
+///
+/// - a header card: the name with round Call and WhatsApp buttons (both
+///   roles), the phone line, Total outstanding beside Active loans and the
+///   standing pill, and the Reliability row (expands in place);
+/// - [DetailTabs]: Loans, Promises, Files, Details;
+/// - a sticky [PrimaryActionBar] at the bottom: Record payment (the
+///   combined payment with 2+ eligible loans; New loan for an owner with
+///   no active loan) and the one ⋮ overflow (Onboard existing loan, Promise
+///   to pay, Edit details, Archive, Directions, Add attachment, each with
+///   its role gate);
+/// - for owners only, an extended "New loan" FAB over the bottom-right.
 class BorrowerProfileView extends ConsumerStatefulWidget {
   const BorrowerProfileView({
     required this.borrowerId,
@@ -74,20 +110,16 @@ class BorrowerProfileView extends ConsumerStatefulWidget {
 }
 
 class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
-  ProfileTab _tab = ProfileTab.active;
-
-  @override
-  void didUpdateWidget(BorrowerProfileView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.borrowerId != widget.borrowerId) _tab = ProfileTab.active;
-  }
+  /// The sticky action bar: the speed-dial scrim stops above it.
+  final GlobalKey _barKey = GlobalKey(debugLabel: 'borrower_action_bar');
 
   @override
   Widget build(BuildContext context) {
     final borrowerAsync = ref.watch(borrowerProvider(widget.borrowerId));
     final summaryAsync = ref.watch(borrowerSummaryProvider(widget.borrowerId));
     final isOwner = ref.watch(currentRoleProvider) == Role.owner;
-    final margin = WindowSize.of(context).margin;
+    final window = WindowSize.of(context);
+    final margin = window.margin;
     final attachmentsAsync = ref.watch(
       attachmentsForBorrowerProvider(widget.borrowerId),
     );
@@ -104,33 +136,32 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
       );
     }
     final summary = summaryAsync.value;
-    // The Cancelled tab exists only while the borrower has a cancelled
-    // loan; fall back to Active if it is selected without one.
-    final tab =
-        _tab == ProfileTab.cancelled && (summary?.cancelled.isEmpty ?? true)
-        ? ProfileTab.active
-        : _tab;
+    final attachments = attachmentsAsync.value ?? const <Attachment>[];
+    final primary = summary == null
+        ? null
+        : _primaryAction(borrower, summary, isOwner);
 
-    return ListView(
+    final fabActions = _fabActions(borrower, isOwner);
+    final content = ListView(
       key: ValueKey<String>('borrower_profile_${borrower.id}'),
       padding: EdgeInsets.fromLTRB(
         margin,
         AppSpacing.md,
         margin,
-        AppSpacing.xl,
+        // Room for the FAB (its 16dp offset, its height and a gap), so the
+        // last card is never hidden under it.
+        fabActions.isEmpty
+            ? AppSpacing.xl
+            : AppSpacing.md + AppSizes.fab + AppSpacing.md,
       ),
       children: <Widget>[
         _Header(
           borrower: borrower,
           summary: summary,
-          isOwner: isOwner,
-          onEdit: () =>
-              unawaited(showBorrowerForm(context, existing: borrower)),
-          onArchive: () => unawaited(_archive(borrower, summary)),
+          onCall: () => unawaited(_call(borrower)),
+          onWhatsApp: () => unawaited(_whatsApp(borrower, summary)),
         ),
-        const SizedBox(height: AppSpacing.md),
-        BorrowerLocationRow(borrower: borrower),
-        const SizedBox(height: AppSpacing.md),
+        const SizedBox(height: AppSpacing.lg),
         if (summary == null)
           summaryAsync.hasError
               ? const AppCard(
@@ -143,135 +174,312 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
                   padding: AppInsets.cardSpacious,
                   child: Center(child: CircularProgressIndicator()),
                 )
-        else ...<Widget>[
-          _StatTiles(summary: summary),
-          const SizedBox(height: AppSpacing.md),
-          _Actions(borrower: borrower, summary: summary, isOwner: isOwner),
-          const SizedBox(height: AppSpacing.lg),
-          ReliabilityCard(borrowerId: borrower.id, borrowerName: borrower.name),
-          const SizedBox(height: AppSpacing.lg),
-          SegmentedToggle<ProfileTab>(
+        else
+          DetailTabs(
             key: const ValueKey<String>('profile_tabs'),
-            expand: true,
-            // Four tabs scroll sideways on a narrow phone at 1.3x text.
-            scrollable: true,
-            selected: tab,
-            onChanged: (ProfileTab t) => setState(() => _tab = t),
-            segments: <ToggleSegment<ProfileTab>>[
-              ToggleSegment<ProfileTab>(
-                value: ProfileTab.active,
-                label: 'Active (${summary.active.length})',
+            tabs: <DetailTab>[
+              DetailTab(
+                label: 'Loans',
+                builder: (BuildContext _) => BorrowerLoansTab(summary: summary),
               ),
-              const ToggleSegment<ProfileTab>(
-                value: ProfileTab.ledger,
-                label: 'Ledger',
-              ),
-              ToggleSegment<ProfileTab>(
-                value: ProfileTab.closed,
-                label: 'Closed (${summary.closed.length})',
-              ),
-              if (summary.cancelled.isNotEmpty)
-                ToggleSegment<ProfileTab>(
-                  value: ProfileTab.cancelled,
-                  label: 'Cancelled (${summary.cancelled.length})',
+              DetailTab(
+                label: 'Promises',
+                builder: (BuildContext _) => BorrowerPromisesTab(
+                  borrowerId: borrower.id,
+                  summary: summary,
                 ),
+              ),
+              DetailTab(
+                label: 'Files',
+                builder: (BuildContext _) => AttachmentStrip(
+                  key: const ValueKey<String>('borrower_attachments'),
+                  attachments: attachments,
+                  parent: AttachmentParent.borrower(borrower),
+                  loading:
+                      attachmentsAsync.isLoading && !attachmentsAsync.hasValue,
+                ),
+              ),
+              DetailTab(
+                label: 'Details',
+                builder: (BuildContext _) =>
+                    BorrowerDetailsTab(borrower: borrower, summary: summary),
+              ),
             ],
           ),
-          const SizedBox(height: AppSpacing.md),
-          ..._tabContent(context, summary, tab),
-          if (tab != ProfileTab.ledger) ...<Widget>[
-            const SectionHeader(title: 'Recent receipts'),
-            _Receipts(entries: summary.recentReceipts),
-          ],
-        ],
-        const SizedBox(height: AppSpacing.md),
-        AttachmentStrip(
-          key: const ValueKey<String>('borrower_attachments'),
-          attachments: attachmentsAsync.value ?? const <Attachment>[],
-          parent: AttachmentParent.borrower(borrower),
-          loading: attachmentsAsync.isLoading && !attachmentsAsync.hasValue,
+      ],
+    );
+
+    final secondary = summary == null
+        ? const <BarAction>[]
+        : _overflow(borrower, summary, isOwner, attachments);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Expanded(
+          child: Stack(
+            children: <Widget>[
+              Positioned.fill(child: content),
+              PositionedDirectional(
+                end: margin,
+                bottom: AppSpacing.md,
+                child: SpeedDialFab(
+                  key: const ValueKey<String>('borrower_speed_dial'),
+                  scrimClearOf: _barKey,
+                  actions: fabActions,
+                ),
+              ),
+            ],
+          ),
         ),
+        if (primary != null)
+          DecoratedBox(
+            key: _barKey,
+            decoration: const BoxDecoration(
+              color: AppColors.surface,
+              border: Border(top: BorderSide(color: AppColors.border)),
+            ),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: margin,
+                vertical: AppSpacing.sm,
+              ),
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: PrimaryActionBar(
+                  key: const ValueKey<String>('borrower_action_bar'),
+                  primary: primary,
+                  secondary: secondary,
+                  overflowKey: const ValueKey<String>('borrower_menu'),
+                  overflowTooltip: 'Borrower options',
+                  // A wide pane keeps the button its natural width.
+                  fillWidth: !window.isExpanded,
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
 
-  List<Widget> _tabContent(
-    BuildContext context,
+  // ---- Actions -------------------------------------------------------------
+
+  /// Record payment (combined with 2+ eligible loans; asks which loan when
+  /// several are active but fewer than 2 can be combined); New loan for an
+  /// owner with no active loan; null for a collector with no active loan.
+  BarAction? _primaryAction(
+    Borrower borrower,
     BorrowerSummary summary,
-    ProfileTab tab,
+    bool isOwner,
   ) {
-    switch (tab) {
-      case ProfileTab.active:
-        if (summary.active.isEmpty) {
-          return const <Widget>[_InlineEmpty(text: 'No active loans.')];
-        }
-        final promiseViews = ref.watch(activePromiseViewsProvider).value;
-        return <Widget>[
-          for (final p in summary.active) ...<Widget>[
-            ActiveContractCard(
-              projection: p,
-              promise: promiseViews?[p.contract.id],
-              onOpen: () => unawaited(
-                context.push<void>(AppRoutes.contract(p.contract.id)),
-              ),
-              onRecord: () => unawaited(
-                context.push<void>(AppRoutes.recordPayment(p.contract.id)),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-          ],
-        ];
-      case ProfileTab.ledger:
-        if (summary.ledger.isEmpty) {
-          return const <Widget>[_InlineEmpty(text: 'No transactions yet.')];
-        }
-        return <Widget>[
-          AppCard(
-            child: Column(
-              children: <Widget>[
-                for (var i = 0; i < summary.ledger.length; i++) ...<Widget>[
-                  if (i > 0) const Divider(),
-                  LedgerEntryTile(entry: summary.ledger[i]),
-                ],
-              ],
+    final active = summary.active;
+    final eligible = active
+        .where((ContractProjection p) => combinedEligible(p.contract))
+        .length;
+    if (eligible >= 2) {
+      return BarAction(
+        key: const ValueKey<String>('combined_payment_button'),
+        icon: Icons.payments_outlined,
+        label: ProfileCopy.recordCombined(eligible),
+        onPressed: () => unawaited(
+          showCombinedPaymentSheet(context, borrowerId: borrower.id),
+        ),
+      );
+    }
+    if (active.isNotEmpty) {
+      return BarAction(
+        key: const ValueKey<String>('profile_record_payment'),
+        icon: Icons.payments_outlined,
+        label: ProfileCopy.recordPayment,
+        onPressed: () => unawaited(_recordPayment(active)),
+      );
+    }
+    if (isOwner) {
+      return BarAction(
+        key: const ValueKey<String>('profile_new_loan'),
+        icon: Icons.add,
+        label: ProfileCopy.newLoan,
+        onPressed: () => _newLoan(borrower),
+      );
+    }
+    return null;
+  }
+
+  List<BarAction> _overflow(
+    Borrower borrower,
+    BorrowerSummary summary,
+    bool isOwner,
+    List<Attachment> attachments,
+  ) {
+    final promisable = _promisable(summary);
+    final location = borrower.location;
+    final active = attachments.where((Attachment a) => a.isActive).toList();
+    final full = remainingAttachmentSlots(active.length) == 0;
+    return <BarAction>[
+      if (isOwner)
+        BarAction(
+          key: const ValueKey<String>('borrower_existing_loan'),
+          icon: Icons.history,
+          label: ProfileCopy.onboard,
+          onPressed: () => unawaited(
+            context.push<void>(
+              AppRoutes.onboardContract(borrowerId: borrower.id),
             ),
           ),
-        ];
-      case ProfileTab.closed:
-        if (summary.closed.isEmpty) {
-          return const <Widget>[_InlineEmpty(text: 'No closed loans.')];
-        }
-        return <Widget>[
-          for (final c in summary.closed) ...<Widget>[
-            ClosedContractCard(
-              contract: c,
-              successor: c.rolledOverToContractId == null
-                  ? null
-                  : summary.contractsById[c.rolledOverToContractId],
-              onOpen: () =>
-                  unawaited(context.push<void>(AppRoutes.contract(c.id))),
-              onOpenSuccessor: c.rolledOverToContractId == null
-                  ? null
-                  : () => unawaited(
-                      context.push<void>(
-                        AppRoutes.contract(c.rolledOverToContractId!),
-                      ),
-                    ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-          ],
-        ];
-      case ProfileTab.cancelled:
-        return <Widget>[
-          for (final c in summary.cancelled) ...<Widget>[
-            ClosedContractCard(
-              contract: c,
-              onOpen: () =>
-                  unawaited(context.push<void>(AppRoutes.contract(c.id))),
-            ),
-            const SizedBox(height: AppSpacing.md),
-          ],
-        ];
+        ),
+      if (promisable.isNotEmpty)
+        BarAction(
+          key: const ValueKey<String>('borrower_promise'),
+          icon: Icons.handshake_outlined,
+          label: ProfileCopy.promise,
+          onPressed: () => unawaited(_promise(promisable)),
+        ),
+      if (isOwner) ...<BarAction>[
+        BarAction(
+          key: const ValueKey<String>('borrower_edit'),
+          icon: Icons.edit_outlined,
+          label: ProfileCopy.edit,
+          onPressed: () =>
+              unawaited(showBorrowerForm(context, existing: borrower)),
+        ),
+        BarAction(
+          key: const ValueKey<String>('borrower_archive'),
+          icon: Icons.archive_outlined,
+          label: ProfileCopy.archive,
+          destructive: true,
+          onPressed: () => unawaited(_archive(borrower, summary)),
+        ),
+      ],
+      if (location != null)
+        BarAction(
+          key: const ValueKey<String>('borrower_directions_menu'),
+          icon: Icons.directions_outlined,
+          label: ProfileCopy.directions,
+          onPressed: () => unawaited(_directions(location)),
+        ),
+      BarAction(
+        key: const ValueKey<String>('borrower_add_attachment'),
+        icon: Icons.attach_file,
+        label: ProfileCopy.addAttachment,
+        onPressed: full
+            ? null
+            : () => unawaited(
+                addAttachmentTo(
+                  context,
+                  ref,
+                  parent: AttachmentParent.borrower(borrower),
+                  current: active,
+                ),
+              ),
+      ),
+    ];
+  }
+
+  /// The FAB holds New loan only (owner): a single extended FAB. Collectors
+  /// get none. Call and WhatsApp are icon buttons in the header.
+  List<SpeedDialAction> _fabActions(Borrower borrower, bool isOwner) =>
+      <SpeedDialAction>[
+        if (isOwner)
+          SpeedDialAction(
+            key: const ValueKey<String>('borrower_new_loan'),
+            icon: Icons.add,
+            label: ProfileCopy.newLoan,
+            onPressed: () => _newLoan(borrower),
+          ),
+      ];
+
+  /// Active loans that can take a promise: no open promise yet and
+  /// something overdue or due today (the loan detail's old gate). Empty
+  /// while the promise overlay loads.
+  List<ContractProjection> _promisable(BorrowerSummary summary) {
+    final views = ref.watch(activePromiseViewsProvider).value;
+    if (views == null) return const <ContractProjection>[];
+    return <ContractProjection>[
+      for (final p in summary.active)
+        if (p.contract.isActive &&
+            views[p.contract.id] != null &&
+            views[p.contract.id]!.open == null &&
+            promisableAmount(p).isPositive)
+          p,
+    ];
+  }
+
+  void _newLoan(Borrower borrower) => unawaited(
+    context.push<void>(AppRoutes.newContract(borrowerId: borrower.id)),
+  );
+
+  Future<void> _recordPayment(List<ContractProjection> active) async {
+    final id = active.length == 1
+        ? active.single.contract.id
+        : await _pickLoan(active, ProfileCopy.recordPayment);
+    if (id == null || !mounted) return;
+    unawaited(context.push<void>(AppRoutes.recordPayment(id)));
+  }
+
+  Future<void> _promise(List<ContractProjection> loans) async {
+    final id = loans.length == 1
+        ? loans.single.contract.id
+        : await _pickLoan(loans, ProfileCopy.promise);
+    if (id == null || !mounted) return;
+    unawaited(showPromiseSheet(context, id));
+  }
+
+  /// "Which loan?" sheet (dialog on wider windows). Pops the contract id.
+  Future<String?> _pickLoan(List<ContractProjection> loans, String title) =>
+      showAdaptiveSheet<String>(
+        context,
+        (BuildContext c) => _LoanPicker(loans: loans, title: title),
+      );
+
+  Future<void> _call(Borrower borrower) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final launcher = ref.read(contactLauncherProvider);
+    final number = await pickBorrowerNumber(
+      context,
+      primaryE164: borrower.phoneE164,
+      others: borrower.otherPhones,
+      actionLabel: ProfileCopy.call,
+    );
+    if (number == null) return;
+    if (!await launcher.call(number)) {
+      messenger?.showSnackBar(
+        const SnackBar(content: Text(ContactCopy.callUnavailable)),
+      );
+    }
+  }
+
+  Future<void> _whatsApp(Borrower borrower, BorrowerSummary? summary) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final text = ReminderMessage.build(
+      borrowerName: borrower.name,
+      companyName: ref.read(activeCompanyNameProvider) ?? '',
+      active: summary?.active ?? const <ContractProjection>[],
+      today: ref.read(todayProvider),
+    );
+    final launcher = ref.read(contactLauncherProvider);
+    final number = await pickBorrowerNumber(
+      context,
+      primaryE164: borrower.phoneE164,
+      others: borrower.otherPhones,
+      actionLabel: ProfileCopy.whatsApp,
+    );
+    if (number == null) return;
+    if (!await launcher.whatsApp(number, text)) {
+      messenger?.showSnackBar(
+        const SnackBar(content: Text(ContactCopy.whatsAppUnavailable)),
+      );
+    }
+  }
+
+  Future<void> _directions(BorrowerLocation location) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final ok = await ref
+        .read(mapsLauncherProvider)
+        .directions(location.lat, location.lng);
+    if (!ok) {
+      messenger?.showSnackBar(
+        const SnackBar(content: Text(LocationCopy.mapsUnavailable)),
+      );
     }
   }
 
@@ -322,151 +530,152 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
   }
 }
 
+/// The compact header card (Stitch `407544ab`): the name with round Call and
+/// WhatsApp buttons, the phone line, Total outstanding beside Active loans
+/// (count and standing pill), and the Reliability row below a divider.
 class _Header extends StatelessWidget {
   const _Header({
     required this.borrower,
     required this.summary,
-    required this.isOwner,
-    required this.onEdit,
-    required this.onArchive,
+    required this.onCall,
+    required this.onWhatsApp,
   });
 
   final Borrower borrower;
   final BorrowerSummary? summary;
-  final bool isOwner;
-  final VoidCallback onEdit;
-  final VoidCallback onArchive;
+  final VoidCallback onCall;
+  final VoidCallback onWhatsApp;
 
   @override
   Widget build(BuildContext context) {
     final stats = summary?.stats;
-    final locality = borrower.locality;
-    final others = borrower.otherPhones ?? const <BorrowerPhone>[];
+    final others = borrower.otherPhones?.length ?? 0;
+    final overdue = stats?.standing == Standing.overdue;
+    final hasPhone = borrower.phoneE164.trim().isNotEmpty;
+    final label = AppTextStyles.labelMd.copyWith(
+      color: AppColors.textSecondary,
+    );
     return AppCard(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      key: const ValueKey<String>('borrower_summary_header'),
+      padding: AppCardPadding.none,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          MemberAvatar(name: borrower.name, size: AppSizes.avatarLg),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
+          Padding(
+            padding: AppInsets.cardCompact,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Text(
-                  borrower.name,
-                  style: AppTextStyles.headlineSm,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          borrower.name,
+                          style: AppTextStyles.headlineLg,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    _RoundAction(
+                      buttonKey: const ValueKey<String>('borrower_call'),
+                      icon: Icons.call_outlined,
+                      label: ProfileCopy.call,
+                      onPressed: hasPhone ? onCall : null,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    _RoundAction(
+                      buttonKey: const ValueKey<String>('borrower_whatsapp'),
+                      icon: Icons.chat_bubble_outline,
+                      label: ProfileCopy.whatsApp,
+                      onPressed: hasPhone ? onWhatsApp : null,
+                    ),
+                  ],
                 ),
-                const SizedBox(height: AppSpacing.xxs),
-                Text(
-                  IndianPhone.format(borrower.phoneE164),
-                  style: AppTextStyles.bodyMdTabular.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                for (final (i, p) in others.indexed)
+                if (hasPhone)
                   Text(
-                    otherPhoneLine(p),
-                    key: ValueKey<String>('profile_other_phone_$i'),
+                    ProfileCopy.phones(borrower.phoneE164, others),
+                    key: const ValueKey<String>('borrower_phone_line'),
                     style: AppTextStyles.bodyMdTabular.copyWith(
                       color: AppColors.textSecondary,
                     ),
                   ),
-                if (locality != null)
+                if (summary != null && stats != null) ...<Widget>[
+                  const SizedBox(height: AppSpacing.md),
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      const Icon(
-                        Icons.place_outlined,
-                        size: AppSizes.iconSm,
-                        color: AppColors.textSecondary,
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
                       Expanded(
-                        child: Text(
-                          locality,
-                          style: AppTextStyles.bodyMd.copyWith(
-                            color: AppColors.textSecondary,
+                        child: MergeSemantics(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Text(ProfileCopy.outstanding, style: label),
+                              // Scale a very large amount down, never cut.
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: AlignmentDirectional.centerStart,
+                                child: MoneyText(
+                                  summary!.activeExposure,
+                                  key: const ValueKey<String>(
+                                    'borrower_outstanding',
+                                  ),
+                                  style: AppTextStyles.currencyDisplay,
+                                  color: overdue
+                                      ? StatusKind.overdue.foreground
+                                      : null,
+                                ),
+                              ),
+                            ],
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: MergeSemantics(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              // The count is part of its label ("1 active
+                              // loan"), so it never reads as a stray digit.
+                              Text(
+                                ProfileCopy.activeLoanCount(stats.activeCount),
+                                key: const ValueKey<String>(
+                                  'borrower_active_count',
+                                ),
+                                style: AppTextStyles.titleMdTabular,
+                                textAlign: TextAlign.end,
+                              ),
+                              if (stats.activeCount > 0) ...<Widget>[
+                                const SizedBox(height: AppSpacing.xs),
+                                StandingPill(
+                                  standing: stats.standing,
+                                  daysOverdue: stats.maxDaysOverdue,
+                                  promisedOn: stats.promisedOn,
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
                       ),
                     ],
-                  ),
-                if (stats != null && stats.activeCount > 0) ...<Widget>[
-                  const SizedBox(height: AppSpacing.sm),
-                  StandingPill(
-                    standing: stats.standing,
-                    daysOverdue: stats.maxDaysOverdue,
                   ),
                 ],
               ],
             ),
           ),
-          if (isOwner)
-            PopupMenuButton<String>(
-              key: const ValueKey<String>('borrower_menu'),
-              tooltip: 'Borrower options',
-              icon: const Icon(Icons.more_vert),
-              onSelected: (String v) => v == 'edit' ? onEdit() : onArchive(),
-              itemBuilder: (BuildContext context) =>
-                  const <PopupMenuEntry<String>>[
-                    PopupMenuItem<String>(
-                      key: ValueKey<String>('borrower_edit'),
-                      value: 'edit',
-                      child: Text('Edit details'),
-                    ),
-                    PopupMenuItem<String>(
-                      key: ValueKey<String>('borrower_archive'),
-                      value: 'archive',
-                      child: Text('Archive borrower'),
-                    ),
-                  ],
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatTiles extends StatelessWidget {
-  const _StatTiles({required this.summary});
-
-  final BorrowerSummary summary;
-
-  @override
-  Widget build(BuildContext context) {
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Expanded(
-            child: KpiTile(
-              key: const ValueKey<String>('tile_exposure'),
-              label: 'Active exposure',
-              value: summary.activeExposure,
-              valueKind: summary.stats.standing == Standing.overdue
-                  ? StatusKind.overdue
-                  : null,
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: KpiTile(
-              key: const ValueKey<String>('tile_lent'),
-              label: 'Lifetime lent',
-              value: summary.lifetimeLent,
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: KpiTile(
-              key: const ValueKey<String>('tile_collected'),
-              label: 'Collected',
-              value: summary.collected,
-              valueKind: StatusKind.collected,
-            ),
+          const Divider(height: AppSizes.borderWidth),
+          ReliabilityCard(
+            borrowerId: borrower.id,
+            borrowerName: borrower.name,
+            embedded: true,
           ),
         ],
       ),
@@ -474,149 +683,70 @@ class _StatTiles extends StatelessWidget {
   }
 }
 
-class _Actions extends ConsumerWidget {
-  const _Actions({
-    required this.borrower,
-    required this.summary,
-    required this.isOwner,
+/// A 48dp round outlined icon button with a tooltip (its semantics label).
+class _RoundAction extends StatelessWidget {
+  const _RoundAction({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.buttonKey,
   });
 
-  final Borrower borrower;
-  final BorrowerSummary summary;
-  final bool isOwner;
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+
+  /// Key of the rendered [IconButton].
+  final Key? buttonKey;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    Future<void> call() async {
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      final launcher = ref.read(contactLauncherProvider);
-      final number = await pickBorrowerNumber(
-        context,
-        primaryE164: borrower.phoneE164,
-        others: borrower.otherPhones,
-        actionLabel: 'Call',
-      );
-      if (number == null) return;
-      if (!await launcher.call(number)) {
-        messenger?.showSnackBar(
-          const SnackBar(content: Text(ContactCopy.callUnavailable)),
-        );
-      }
-    }
-
-    Future<void> whatsApp() async {
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      final text = ReminderMessage.build(
-        borrowerName: borrower.name,
-        companyName: ref.read(activeCompanyNameProvider) ?? '',
-        active: summary.active,
-        today: ref.read(todayProvider),
-      );
-      final launcher = ref.read(contactLauncherProvider);
-      final number = await pickBorrowerNumber(
-        context,
-        primaryE164: borrower.phoneE164,
-        others: borrower.otherPhones,
-        actionLabel: 'WhatsApp',
-      );
-      if (number == null) return;
-      if (!await launcher.whatsApp(number, text)) {
-        messenger?.showSnackBar(
-          const SnackBar(content: Text(ContactCopy.whatsAppUnavailable)),
-        );
-      }
-    }
-
-    return Wrap(
-      spacing: AppSpacing.sm,
-      runSpacing: AppSpacing.sm,
-      children: <Widget>[
-        OutlinedButton.icon(
-          key: const ValueKey<String>('borrower_call'),
-          onPressed: () => unawaited(call()),
-          icon: const Icon(Icons.call_outlined),
-          label: const Text('Call'),
-        ),
-        OutlinedButton.icon(
-          key: const ValueKey<String>('borrower_whatsapp'),
-          onPressed: () => unawaited(whatsApp()),
-          icon: const Icon(Icons.chat_outlined),
-          label: const Text('WhatsApp'),
-        ),
-        // Owners and collectors: one payment split across 2+ active loans.
-        if (summary.active
-                .where((ContractProjection p) => combinedEligible(p.contract))
-                .length >=
-            2)
-          OutlinedButton.icon(
-            key: const ValueKey<String>('combined_payment_button'),
-            onPressed: () => unawaited(
-              showCombinedPaymentSheet(context, borrowerId: borrower.id),
-            ),
-            icon: const Icon(Icons.call_split),
-            label: const Text('Record combined payment'),
-          ),
-        if (isOwner)
-          FilledButton.icon(
-            key: const ValueKey<String>('borrower_new_loan'),
-            onPressed: () => unawaited(
-              context.push<void>(
-                AppRoutes.newContract(borrowerId: borrower.id),
-              ),
-            ),
-            icon: const Icon(Icons.add),
-            label: const Text('New loan'),
-          ),
-        if (isOwner)
-          OutlinedButton.icon(
-            key: const ValueKey<String>('borrower_existing_loan'),
-            onPressed: () => unawaited(
-              context.push<void>(
-                AppRoutes.onboardContract(borrowerId: borrower.id),
-              ),
-            ),
-            icon: const Icon(Icons.history),
-            label: const Text('Existing loan'),
-          ),
-      ],
-    );
-  }
-}
-
-class _Receipts extends StatelessWidget {
-  const _Receipts({required this.entries});
-
-  final List<LedgerEntry> entries;
-
-  @override
-  Widget build(BuildContext context) {
-    if (entries.isEmpty) {
-      return const _InlineEmpty(text: 'No payments recorded yet.');
-    }
-    return AppCard(
-      key: const ValueKey<String>('recent_receipts'),
-      child: Column(
-        children: <Widget>[
-          for (var i = 0; i < entries.length; i++) ...<Widget>[
-            if (i > 0) const Divider(),
-            LedgerEntryTile(entry: entries[i]),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _InlineEmpty extends StatelessWidget {
-  const _InlineEmpty({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => AppCard(
-    child: Text(
-      text,
-      style: AppTextStyles.bodyMd.copyWith(color: AppColors.textSecondary),
+  Widget build(BuildContext context) => IconButton.outlined(
+    key: buttonKey,
+    tooltip: label,
+    onPressed: onPressed,
+    style: IconButton.styleFrom(
+      foregroundColor: AppColors.primary,
+      backgroundColor: AppColors.surface,
+      side: const BorderSide(color: AppColors.border),
+      fixedSize: const Size.square(AppSizes.minTouchTarget),
     ),
+    icon: Icon(icon, size: AppSizes.iconMd),
+  );
+}
+
+/// Lists [loans] (name and outstanding); pops the chosen contract id.
+class _LoanPicker extends StatelessWidget {
+  const _LoanPicker({required this.loans, required this.title});
+
+  final List<ContractProjection> loans;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    key: const ValueKey<String>('loan_picker'),
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: <Widget>[
+      Text('$title: which loan?', style: AppTextStyles.headlineSm),
+      const SizedBox(height: AppSpacing.md),
+      for (final p in loans)
+        ListTile(
+          key: ValueKey<String>('loan_pick_${p.contract.id}'),
+          minTileHeight: AppSizes.minTouchTarget,
+          contentPadding: EdgeInsets.zero,
+          title: Text(loanName(p.contract), style: AppTextStyles.bodyLgTabular),
+          trailing: const Icon(
+            Icons.chevron_right,
+            color: AppColors.textSecondary,
+          ),
+          onTap: () => Navigator.of(context).pop(p.contract.id),
+        ),
+      const SizedBox(height: AppSpacing.sm),
+      TextButton(
+        key: const ValueKey<String>('loan_picker_cancel'),
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+    ],
   );
 }

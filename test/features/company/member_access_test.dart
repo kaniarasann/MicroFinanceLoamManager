@@ -358,7 +358,6 @@ void main() {
         company: gate,
         uri: Uri.parse(location),
         pendingInviteCode: null,
-        devRoutes: false,
       );
       expect(go(AppRoutes.home), isNull);
       expect(go(AppRoutes.splash), AppRoutes.home);

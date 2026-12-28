@@ -27,6 +27,7 @@ import '../../borrowers/borrowers_screen_test.dart' as bs show pumpBorrowers;
 import '../../contracts/contract_widget_harness.dart'
     as ch
     show pumpContracts, pumpFrames;
+import '../../borrowers/profile_test_helpers.dart';
 import '../payment_test_support.dart';
 
 Key k(String v) => ValueKey<String>(v);
@@ -480,25 +481,20 @@ void main() {
         await open(tester, 'b1');
         expect(tester.takeException(), isNull);
         expect(find.text('Active (2)'), findsOneWidget);
-        expect(find.text('Closed (1)'), findsOneWidget);
+        expect(find.text('Closed loans (1)'), findsOneWidget);
         expect(find.text('Cancelled (1)'), findsOneWidget);
         expect(find.textContaining(RegExp('^Loan #09 · ₹')), findsNothing);
-        await tester.ensureVisible(find.text('Closed (1)'));
-        await tester.tap(find.text('Closed (1)'));
-        await tester.pumpAndSettle();
+        // Sprint 6 Task 14: Closed and Cancelled are collapsed sections of
+        // the Loans tab.
+        await expandProfileSection(tester, 'closed_section');
         expect(find.textContaining(RegExp('^Loan #09 · ₹')), findsNothing);
-        await tester.ensureVisible(find.text('Cancelled (1)'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Cancelled (1)'));
-        await tester.pumpAndSettle();
+        await expandProfileSection(tester, 'closed_section');
+        await expandProfileSection(tester, 'cancelled_section');
         expect(find.byKey(k('cancelled_card_c9')), findsOneWidget);
         expect(find.textContaining(RegExp('^Loan #09 · ₹')), findsOneWidget);
         expect(tester.takeException(), isNull);
-        // Back to Active: the cancelled card leaves again.
-        await tester.ensureVisible(find.text('Active (2)'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Active (2)'));
-        await tester.pumpAndSettle();
+        // Collapsed again: the cancelled card leaves.
+        await expandProfileSection(tester, 'cancelled_section');
         expect(find.byKey(k('cancelled_card_c9')), findsNothing);
       });
     }
@@ -530,7 +526,7 @@ void main() {
     }
 
     Future<void> openDialog(WidgetTester tester) async {
-      await tester.tap(find.byKey(k('contract_menu')));
+      await tester.tap(find.byKey(k('action_bar_overflow')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(k('cancel_loan')));
       await tester.pumpAndSettle();

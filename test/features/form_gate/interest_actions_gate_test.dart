@@ -5,6 +5,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import '../contracts/interest_widget_harness.dart';
+import '../contracts/loan_detail_test_helpers.dart';
 import 'form_gate_support.dart';
 
 Future<SlowAckFirestore> _reference(WidgetTester t) async {
@@ -30,6 +31,7 @@ void main() {
       WidgetTester t,
     ) async {
       final db = await _reference(t);
+      await openLoanTab(t, 'Schedule');
       await _tap(t, 'period_actions_3');
       await _tap(t, 'owner_action_waive');
       await typeInto(t, 'owner_action_note', 'x');
@@ -43,6 +45,7 @@ void main() {
         WidgetTester t,
       ) async {
         final db = await _reference(t);
+        await openLoanTab(t, 'Schedule');
         await _tap(t, 'period_actions_3');
         await _tap(t, 'owner_action_$action');
         await typeInto(t, 'owner_action_note', 'Festival');
@@ -54,7 +57,7 @@ void main() {
   group('rate change', () {
     Future<SlowAckFirestore> open(WidgetTester t) async {
       final db = await _reference(t);
-      await _tap(t, 'contract_menu');
+      await _tap(t, 'action_bar_overflow');
       await _tap(t, 'menu_change_rate');
       return db;
     }

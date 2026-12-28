@@ -148,3 +148,16 @@ void expectAdaptive(WidgetTester tester, String key, double width) {
 /// Whether the button [key] is enabled.
 bool vEnabled(WidgetTester tester, String key) =>
     tester.widget<ButtonStyleButton>(vKey(key)).onPressed != null;
+
+/// Opens the Vault home's ⋮ and taps its item [key] (Sprint 7 Task 15).
+Future<void> vMenu(WidgetTester tester, String key) async {
+  await openVaultMenu(tester);
+  await tester.tap(vKey(key));
+  await vaultSettle(tester);
+}
+
+/// Selects the Vault home tab [label] (Sprint 7 Task 15).
+Future<void> vTab(WidgetTester tester, String label) async {
+  await selectVaultTab(tester, label);
+  await vaultSettle(tester);
+}

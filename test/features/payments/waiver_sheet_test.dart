@@ -7,6 +7,7 @@ import 'package:nordic_ledger/domain/models/models.dart';
 import 'package:nordic_ledger/features/borrowers/presentation/widgets/ledger_entry_tile.dart';
 
 import '../contracts/contract_test_support.dart';
+import '../contracts/loan_detail_test_helpers.dart';
 import 'payment_widget_harness.dart';
 
 // Stitch contract on 3 Dec 2023: outstanding ₹64,000.
@@ -21,36 +22,38 @@ void main() {
     WidgetTester t,
   ) async {
     await pumpPayments(t);
-    expect(find.text('Close loan ₹64,000'), findsOneWidget);
-    expect(confirmLabel(t), 'Confirm & record ₹4,000 (UPI)');
+    expect(find.text('Full balance ₹64,000'), findsOneWidget);
+    expect(confirmLabel(t), 'Save ₹4,000');
     await tapKey(t, 'chip_close');
     expect(find.text('64,000'), findsOneWidget);
-    expect(confirmLabel(t), 'Confirm & close loan');
+    expect(confirmLabel(t), 'Save & close loan');
     expect(
       find.text('After this: ₹0 outstanding · closes the loan'),
       findsOneWidget,
     );
     // Back to Full due: the waive toggle goes away, the label returns.
     await tapKey(t, 'chip_full');
-    expect(confirmLabel(t), 'Confirm & record ₹4,000 (UPI)');
-    expect(find.byKey(k('waive_toggle')), findsNothing);
+    expect(confirmLabel(t), 'Save ₹4,000');
+    expect(find.byKey(k('waive_toggle'), skipOffstage: false), findsNothing);
   });
 
   testWidgets('owner sees the waive toggle under Close loan; collector not', (
     WidgetTester t,
   ) async {
     await pumpPayments(t);
-    expect(find.byKey(k('waive_toggle')), findsNothing);
+    expect(find.byKey(k('waive_toggle'), skipOffstage: false), findsNothing);
     await tapKey(t, 'chip_close');
-    expect(find.byKey(k('waive_toggle')), findsOneWidget);
+    expect(find.byKey(k('waive_toggle'), skipOffstage: false), findsOneWidget);
+    // It lives in More options.
+    await openMoreOptions(t);
     expect(find.text('Settle for less (waive the rest)'), findsOneWidget);
   });
 
   testWidgets('collector never sees the waive toggle', (WidgetTester t) async {
     await pumpPayments(t, role: Role.collector);
     await tapKey(t, 'chip_close');
-    expect(confirmLabel(t), 'Confirm & close loan');
-    expect(find.byKey(k('waive_toggle')), findsNothing);
+    expect(confirmLabel(t), 'Save & close loan');
+    expect(find.byKey(k('waive_toggle'), skipOffstage: false), findsNothing);
   });
 
   testWidgets('waiver maths, required reason, then close with waiver', (
@@ -66,7 +69,7 @@ void main() {
       find.text('Cash ₹62,000 + waived ₹2,000 = closes the loan'),
       findsOneWidget,
     );
-    expect(confirmLabel(t), 'Confirm & close loan');
+    expect(confirmLabel(t), 'Save & close loan');
     expect(confirmTap(t), isNull, reason: 'reason required');
     await typeInto(t, 'waive_reason', 'x');
     await typeInto(t, 'waive_reason', '');
@@ -127,10 +130,12 @@ void main() {
       height: 6000,
       seed: waivedSeed(),
     );
-    expect(find.text('Waived ₹2,000 · Early closure'), findsOneWidget);
-    expect(find.byKey(k('reverse_tx-w')), findsOneWidget);
+    // The header keeps the waived line.
     expect(find.byKey(k('waived_line')), findsOneWidget);
     expect(find.text('Waived ₹2,000'), findsOneWidget);
+    await openLoanTab(t, 'History');
+    expect(find.text('Waived ₹2,000 · Early closure'), findsOneWidget);
+    expect(find.byKey(k('reverse_tx-w')), findsOneWidget);
     final amount = t.widget<Text>(
       find.descendant(
         of: find.byKey(k('ledger_amount_tx-w')),

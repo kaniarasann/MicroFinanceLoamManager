@@ -18,6 +18,7 @@ import 'package:nordic_ledger/features/borrowers/presentation/widgets/borrower_f
 import 'package:url_launcher/url_launcher.dart';
 
 import 'borrower_test_support.dart';
+import 'profile_test_helpers.dart';
 
 Key k(String v) => ValueKey<String>(v);
 
@@ -464,6 +465,7 @@ void main() {
         await tester.tap(find.byKey(k('borrower_row_b1')));
         await tester.pumpAndSettle();
         await frames(tester);
+        await openProfileTab(tester, 'Details');
         expect(find.text(LocationCopy.noLocation), findsOneWidget);
         expect(find.byKey(k('borrower_directions')), findsNothing);
         expect(find.text(LocationCopy.setLocation), findsOneWidget);
@@ -486,12 +488,17 @@ void main() {
         await tester.tap(find.byKey(k('borrower_row_b1')));
         await tester.pumpAndSettle();
         await frames(tester);
+        await openProfileTab(tester, 'Details');
         expect(find.text('Saved 1 Nov 2023 · ±9 m · by Kumar'), findsOneWidget);
         await tapKey(tester, 'borrower_directions');
         expect(
           h.maps.single.toString(),
           'https://www.google.com/maps/dir/?api=1&destination=13.08%2C80.27',
         );
+        // The ⋮ menu offers Directions too (only with a location).
+        await tapProfileMenuItem(tester, 'borrower_directions_menu');
+        expect(h.maps, hasLength(2));
+        expect(h.maps.last, h.maps.first);
       });
     }
 
@@ -501,7 +508,12 @@ void main() {
       final h = await pumpApp(tester, width: 1200, role: Role.collector);
       await tester.tap(find.byKey(k('borrower_row_b1')));
       await frames(tester);
-      expect(find.byKey(k('borrower_menu')), findsNothing);
+      await openProfileMenu(tester);
+      expect(find.byKey(k('borrower_edit')), findsNothing);
+      expect(find.byKey(k('borrower_archive')), findsNothing);
+      await tester.tapAt(Offset.zero);
+      await frames(tester);
+      await openProfileTab(tester, 'Details');
       expect(find.byKey(k('borrower_set_location')), findsOneWidget);
       await tapKey(tester, 'borrower_set_location');
       await frames(tester);
@@ -520,6 +532,7 @@ void main() {
       await tester.tap(find.byKey(k('borrower_row_b1')));
       await tester.pumpAndSettle();
       await frames(tester);
+      await openProfileTab(tester, 'Details');
       await tapKey(tester, 'borrower_set_location');
       expect(find.text(LocationCopy.denied), findsOneWidget);
       await tester.tap(find.text(LocationCopy.openSettings));
@@ -536,6 +549,7 @@ void main() {
       await tester.tap(find.byKey(k('borrower_row_b1')));
       await tester.pumpAndSettle();
       await frames(tester);
+      await openProfileTab(tester, 'Details');
       await tapKey(tester, 'borrower_set_location');
       await frames(tester);
       expect(
@@ -562,6 +576,7 @@ void main() {
         await tester.tap(find.byKey(k('borrower_row_b1')));
         await tester.pumpAndSettle();
         await frames(tester);
+        await openProfileTab(tester, 'Details');
         expect(find.byKey(k('borrower_location_row')), findsOneWidget);
         expect(find.byKey(k('borrower_directions')), findsOneWidget);
         expect(tester.takeException(), isNull);

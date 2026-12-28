@@ -3,23 +3,37 @@ import 'package:flutter/material.dart';
 import '../theme/app_breakpoints.dart';
 import '../theme/app_theme.dart';
 
-Widget _sheetBody(BuildContext sheetContext, WidgetBuilder builder) => Padding(
+/// [selfScrolling]: the content scrolls itself (e.g. a body that scrolls
+/// over a sticky footer) and gets bounded height, with no padding added.
+Widget _sheetBody(
+  BuildContext sheetContext,
+  WidgetBuilder builder, {
+  bool selfScrolling = false,
+}) => Padding(
   padding: EdgeInsets.only(
     bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
   ),
-  child: SingleChildScrollView(
-    padding: AppInsets.sheet,
-    child: builder(sheetContext),
-  ),
+  child: selfScrolling
+      ? builder(sheetContext)
+      : SingleChildScrollView(
+          padding: AppInsets.sheet,
+          child: builder(sheetContext),
+        ),
 );
 
-Widget _dialogBody(BuildContext dialogContext, WidgetBuilder builder) => Dialog(
+Widget _dialogBody(
+  BuildContext dialogContext,
+  WidgetBuilder builder, {
+  bool selfScrolling = false,
+}) => Dialog(
   child: ConstrainedBox(
     constraints: const BoxConstraints(maxWidth: AppSizes.dialogMaxWidth),
-    child: SingleChildScrollView(
-      padding: AppInsets.cardSpacious,
-      child: builder(dialogContext),
-    ),
+    child: selfScrolling
+        ? builder(dialogContext)
+        : SingleChildScrollView(
+            padding: AppInsets.cardSpacious,
+            child: builder(dialogContext),
+          ),
   ),
 );
 
@@ -45,9 +59,19 @@ Future<T?> showAdaptiveSheet<T>(BuildContext context, WidgetBuilder builder) {
 /// [Page] (go_router `pageBuilder`), so a deep link such as
 /// `/contracts/{id}/pay` opens as a sheet / dialog over the previous page.
 class AdaptiveSheetPage<T> extends Page<T> {
-  const AdaptiveSheetPage({required this.builder, super.key, super.name});
+  const AdaptiveSheetPage({
+    required this.builder,
+    this.selfScrolling = false,
+    super.key,
+    super.name,
+  });
 
   final WidgetBuilder builder;
+
+  /// The content brings its own scroll view and padding (it gets the
+  /// sheet's bounded height), e.g. a form with a sticky Save footer.
+  /// False (default): the content is wrapped in a padded scroll view.
+  final bool selfScrolling;
 
   @override
   Route<T> createRoute(BuildContext context) {
@@ -56,13 +80,15 @@ class AdaptiveSheetPage<T> extends Page<T> {
         settings: this,
         isScrollControlled: true,
         useSafeArea: true,
-        builder: (BuildContext c) => _sheetBody(c, builder),
+        builder: (BuildContext c) =>
+            _sheetBody(c, builder, selfScrolling: selfScrolling),
       );
     }
     return DialogRoute<T>(
       context: context,
       settings: this,
-      builder: (BuildContext c) => _dialogBody(c, builder),
+      builder: (BuildContext c) =>
+          _dialogBody(c, builder, selfScrolling: selfScrolling),
     );
   }
 }
