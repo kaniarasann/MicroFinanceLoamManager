@@ -18,6 +18,7 @@ import '../../features/contracts/presentation/screens/create_contract_screen.dar
 import '../../features/contracts/presentation/screens/onboard_contract_screen.dart';
 import '../../features/company/presentation/members_screen.dart';
 import '../../features/dashboard/presentation/screens/home_screen.dart';
+import '../../features/notifications/application/notification_providers.dart';
 import '../../features/overdue/presentation/screens/overdue_screen.dart';
 import '../../features/reports/presentation/screens/reports_screen.dart';
 import '../../features/onboarding/application/onboarding_providers.dart';
@@ -36,6 +37,8 @@ import '../../features/vault/presentation/widgets/lender_entry_sheet.dart'
 import '../../features/vault/presentation/screens/vault_set_up_screen.dart';
 import '../../features/vault/presentation/screens/vault_settings_screen.dart';
 import '../validation/onboarding_validators.dart';
+import 'resume_point.dart';
+import 'resume_providers.dart';
 
 part 'app_router.g.dart';
 
@@ -221,7 +224,6 @@ abstract final class AppRoutes {
   /// Deep link `/join?code=XXXXXX` (`nordicledger://app/join?code=…`).
   static const String joinLink = '/join';
 
-
   /// Routes that only make sense before the session is unlocked.
   static const Set<String> gate = <String>{splash, signIn, mpinSetup, mpin};
 
@@ -249,13 +251,16 @@ abstract final class AppRoutes {
 ///      install referrer) → the join screen;
 ///    - company loading → splash (onboarding screens stay put);
 ///    - no company → `/onboarding/register` (join is allowed too);
-///    - company ready → `/home` for gate / unknown locations. Onboarding
-///      stays reachable ("Join another company").
+///    - company ready → [resumeTo] (the screen the auto-lock left, see
+///      [ResumePoint]) for gate locations when there is one, else `/home`
+///      for gate / unknown locations. Onboarding stays reachable ("Join
+///      another company").
 String? appRedirect({
   required AuthStage stage,
   required CompanyGate company,
   required Uri uri,
   String? pendingInviteCode,
+  String? resumeTo,
 }) {
   final path = uri.path;
   if (AppRoutes.legal.contains(path)) return null;
@@ -285,6 +290,7 @@ String? appRedirect({
       return AppRoutes.onboardingRegister;
     case CompanyGate.ready:
       if (onboarding || AppRoutes.inCompanyShell(path)) return null;
+      if (resumeTo != null && AppRoutes.gate.contains(path)) return resumeTo;
       return AppRoutes.home;
   }
 }
@@ -326,6 +332,40 @@ String? authRedirect(AuthStage stage, String location) => appRedirect(
   uri: Uri.parse(location),
 );
 
+/// Saves where the user is when an unlocked session auto-locks, and drops
+/// it when the session ends (sign-out, Forgot MPIN, MPIN set-up). A lock on
+/// a cold start (loading → locked) saves nothing: that unlock opens Today.
+void _trackResumePoint(
+  Ref ref,
+  GoRouter router,
+  AuthStage? previous,
+  AuthStage next,
+) {
+  final store = ref.read(resumePointStoreProvider.notifier);
+  switch (next) {
+    case AuthStage.locked when previous == AuthStage.unlocked:
+      final config = router.routerDelegate.currentConfiguration;
+      store.save(
+        resumePointFor(
+          companyId: ref.read(activeCompanyIdProvider).value,
+          base: config.uri,
+          pushed: <Uri>[
+            for (final m in config.matches)
+              if (m is ImperativeRouteMatch) m.matches.uri,
+          ],
+          homeTab: ref.read(shellTabTrackerProvider).tab,
+        ),
+      );
+    case AuthStage.loading:
+    case AuthStage.signedOut:
+    case AuthStage.needsMpinSetup:
+      store.clear();
+    case AuthStage.locked:
+    case AuthStage.unlocked:
+      break;
+  }
+}
+
 /// Re-runs the redirect when the auth stage, company gate or pending invite
 /// code changes.
 class _RouterRefresh extends ChangeNotifier {
@@ -340,7 +380,11 @@ GoRouter appRouter(Ref ref) {
   ref
     ..listen<AuthStage>(
       sessionControllerProvider.select((SessionState s) => s.stage),
-      (_, _) => refresh.ping(),
+      (AuthStage? previous, AuthStage next) {
+        // Before the redirect replaces the screen with the MPIN pad.
+        _trackResumePoint(ref, router, previous, next);
+        refresh.ping();
+      },
     )
     ..listen<CompanyGate>(companyGateProvider, (
       CompanyGate? previous,
@@ -366,11 +410,20 @@ GoRouter appRouter(Ref ref) {
         () => ref.read(pendingInviteCodeProvider.notifier).offer(code),
       );
     }
+    // A notification waiting to open wins: it opens over Today.
+    final resume =
+        stage == AuthStage.unlocked && ref.read(pendingDeepLinkProvider) == null
+        ? resumableIn(
+            ref.read(resumePointStoreProvider),
+            ref.read(activeCompanyIdProvider).value,
+          )
+        : null;
     return appRedirect(
       stage: stage,
       company: ref.read(companyGateProvider),
       uri: uri,
       pendingInviteCode: ref.read(pendingInviteCodeProvider),
+      resumeTo: resume?.base,
     );
   }
 
