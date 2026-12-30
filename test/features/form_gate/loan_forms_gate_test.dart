@@ -65,11 +65,15 @@ final class _FailingRepo extends ContractRepository {
 
 /// The step flow's Save: on the Review a visible error is on another page,
 /// so Save jumps there; nothing is written and the error shows.
-Future<void> _expectFlowBlocked(WidgetTester t, SlowAckFirestore db) async {
+Future<void> _expectFlowBlocked(
+  WidgetTester t,
+  SlowAckFirestore db, {
+  String saveKey = 'create_contract_submit',
+}) async {
   expect(visibleFieldErrors(t), isNotEmpty, reason: 'precondition');
   await showStep(t, 'review');
   final before = await activityCount(t, db, 'co-1');
-  await tapSave(t, 'create_contract_submit');
+  await tapSave(t, saveKey);
   await errorsPaintedWhilePumping(t, frames: 5);
   expect(await activityCount(t, db, 'co-1'), before);
   expect(visibleFieldErrors(t), isNotEmpty, reason: 'the error shows');
@@ -189,7 +193,8 @@ void main() {
       await typeInto(t, 'opening_total_field', '100000');
       await t.pumpAndSettle();
       expect(find.textContaining('already fully repaid'), findsOneWidget);
-      await expectBlocked(t, db, 'onboard_submit');
+      await _expectFlowBlocked(t, db, saveKey: 'onboard_submit');
+      expect(find.byKey(k('existing_loan_page_collected')), findsOneWidget);
       expect(await _contracts(t, db), 0);
     });
 
@@ -200,6 +205,7 @@ void main() {
       await ob.enterWeeklyTerms(t);
       await typeInto(t, 'opening_total_field', '30000');
       await t.pumpAndSettle();
+      await showStep(t, 'review');
       // Onboarding commits its batches in order, 3 s grace each.
       await expectCleanSave(t, db, 'onboard_submit', frames: 80);
       expect(await _contracts(t, db), 1);

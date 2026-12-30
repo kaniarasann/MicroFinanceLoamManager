@@ -13,6 +13,9 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/civil_date.dart';
 import '../../../../core/time/today_provider.dart';
 import '../../../../core/widgets/form_gate.dart';
+import '../../../../core/widgets/step_flow.dart';
+import '../../../../core/phone/indian_phone.dart';
+import '../../application/loan_label.dart' show frequencyLabel;
 import '../../../../domain/ledger/ledger.dart';
 import '../../../../domain/models/models.dart';
 import '../../../attachments/application/attachment_providers.dart'
@@ -27,7 +30,8 @@ import '../../data/contract_repository.dart';
 import '../widgets/borrower_card.dart';
 import '../widgets/date_field.dart';
 import '../widgets/loan_amount_fields.dart';
-import '../widgets/loan_kind_toggle.dart';
+import '../widgets/loan_review_card.dart';
+import '../widgets/loan_type_choice.dart';
 import '../widgets/loan_schedule_fields.dart';
 import '../widgets/loan_summary_card.dart';
 import '../widgets/loan_terms_controller.dart';
@@ -291,6 +295,7 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
             notes: _notes.text,
             purpose: _purpose,
             name: _name.text,
+            tenure: t.tenure,
             attachments: _files,
           );
       // Saved with the contract: nothing left to discard.
@@ -317,6 +322,77 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
     }
   }
 
+  final GlobalKey<StepFlowState> _flow = GlobalKey<StepFlowState>();
+
+  /// The borrower page shows on its own after "Change".
+  bool _pickBorrower = false;
+
+  void _edit(String page) =>
+      _flow.currentState?.goTo(page, returnToReview: true);
+
+  /// Something was typed or picked past page 1 (switching to New loan
+  /// would lose it).
+  bool get _typedAnything =>
+      <TextEditingController>[
+        _terms.sanctioned,
+        _terms.upfrontFlat,
+        _terms.upfrontPct,
+        _terms.installment,
+        _terms.tenure,
+        _opening,
+        _previousRef,
+        _guarantor,
+        _notes,
+        _name,
+      ].any((TextEditingController c) => c.text.trim().isNotEmpty) ||
+      _rows.isNotEmpty ||
+      _purpose != null ||
+      _files.isNotEmpty ||
+      _terms.disbursedOn != null;
+
+  bool get _detailsEmpty =>
+      _previousRef.text.trim().isEmpty &&
+      _name.text.trim().isEmpty &&
+      _guarantor.text.trim().isEmpty &&
+      _notes.text.trim().isEmpty &&
+      _purpose == null &&
+      _files.isEmpty;
+
+  /// Page 1 "New loan": the create flow, for the same borrower.
+  Future<void> _switchToNew() async {
+    if (_typedAnything) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext c) => AlertDialog(
+          key: const ValueKey<String>('switch_loan_type_dialog'),
+          title: const Text('Switch to New loan?'),
+          content: const Text(
+            'The amounts, dates and payments you entered will be cleared.',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(c).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              key: const ValueKey<String>('switch_loan_type_confirm'),
+              onPressed: () => Navigator.of(c).pop(true),
+              child: const Text('Switch'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    if (!mounted) return;
+    context.pushReplacement(AppRoutes.newContract(borrowerId: _borrowerId));
+  }
+
+  /// The borrower page shows without a preset borrower, after "Change",
+  /// and when the preset one no longer resolves.
+  bool _borrowerPageShown(bool missing) =>
+      widget.borrowerId == null || _pickBorrower || missing;
+
   @override
   Widget build(BuildContext context) {
     final role = ref.watch(currentRoleProvider);
@@ -326,87 +402,193 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
     }
     final today = ref.watch(todayProvider);
     final id = _borrowerId;
+    final async = id == null ? null : ref.watch(borrowerProvider(id));
     // Frozen while saving: never re-validate against our own pending write.
     final (borrower, nextLoanNo) = _gate.frozenOr<(Borrower?, int)>((
-      id == null ? null : ref.watch(borrowerProvider(id)).value,
+      async?.value,
       ref.watch(nextLoanNoPreviewBaseProvider),
     ));
+    final missing = async != null && async.hasValue && async.value == null;
     final d = _draft(today, nextLoanNo);
     final errors = _errors(d, borrower);
-    final window = WindowSize.of(context);
-    final margin = window.margin;
+    final saving = _gate.saving;
+    final firstName = borrower?.name.split(' ').first ?? 'the borrower';
+    final summary = _summaryLine(d);
 
-    final form = <Widget>[
-      LoanKindToggle(
-        selected: LoanKind.existing,
-        onChanged: (LoanKind _) => context.pushReplacement(
-          AppRoutes.newContract(borrowerId: _borrowerId),
+    return StepFlow(
+      key: _flow,
+      flowKey: 'existing_loan',
+      appBarTitle: 'Add loan',
+      gate: _gate,
+      errors: errors,
+      submitLabel: 'Onboard loan',
+      submitKey: const ValueKey<String>('onboard_submit'),
+      submitError: _error,
+      onSubmit: () => unawaited(_submit(d, borrower, nextLoanNo)),
+      hideOnExpanded: const <String>{'today'},
+      sidePane: (BuildContext c) => ListView(
+        key: const ValueKey<String>('onboard_preview_pane'),
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.md,
+          WindowSize.of(c).margin,
+          AppSpacing.xl,
         ),
+        children: <Widget>[
+          const Text('As of today', style: AppTextStyles.headlineSm),
+          const SizedBox(height: AppSpacing.sm),
+          OnboardingPreview(projection: d.preview),
+        ],
       ),
-      const SizedBox(height: AppSpacing.md),
-      KeyedSubtree(
-        key: _gate.anchor(_borrowerField),
-        child: BorrowerCard(
-          borrower: borrower,
-          loading: id != null && borrower == null,
-          errorText: _gate.errorFor(errors, _borrowerField),
-          onPicked: (String picked) => setState(() => _borrowerId = picked),
+      pages: <StepFlowPage>[
+        StepFlowPage(
+          id: 'type',
+          title: 'Is this a new loan or one you already gave?',
+          builder: (BuildContext c, bool _) => LoanTypeChoice(
+            selected: LoanKind.existing,
+            borrower: borrower,
+            enabled: !saving,
+            onChangeBorrower: () {
+              setState(() => _pickBorrower = true);
+              _flow.currentState?.goTo('borrower');
+            },
+            onChanged: (LoanKind _) => unawaited(_switchToNew()),
+          ),
         ),
-      ),
-      ..._step('Step 1', 'Original loan'),
-      LoanAmountFields(
-        terms: _terms,
-        draft: d.terms,
-        showAllErrors: _gate.submitted,
-        upfrontHelperText:
-            'Enter what was deducted at disbursement. Unknown? Enter ₹0.',
-      ),
-      const SizedBox(height: AppSpacing.md),
-      LoanSummaryCard(
-        sanctioned: d.terms.sanctioned ?? Money.zero,
-        upfront: d.terms.upfront,
-        net: d.terms.netDisbursed,
-      ),
-      ..._step('Step 2', 'Original dates & schedule'),
-      DateField(
-        fieldKey: const ValueKey<String>('disbursed_on_field'),
-        label: 'Disbursed on',
-        value: d.disbursedOn,
-        first: earliestOnboardDisbursal(today),
-        last: today,
-        errorText: d.errorFor(LedgerFields.disbursedOn),
-        onChanged: _terms.disbursedOnChanged,
-      ),
-      const SizedBox(height: AppSpacing.md),
-      LoanScheduleFields(
-        terms: _terms,
-        draft: d.terms,
-        today: today,
-        showAllErrors: _gate.submitted,
-        firstDueMin: d.disbursedOn,
-        firstDueMax: latestOnboardFirstDue(d.disbursedOn),
-        firstDueErrorText: d.errorFor(LedgerFields.firstDueDate),
-        showSchedulePreview: false,
-      ),
-      ..._step('Step 3', 'Collected so far'),
-      PastPaymentsSection(
-        draft: d,
-        openingController: _opening,
-        showAllErrors: _gate.submitted,
-        onModeChanged: (PastPaymentsMode m) => setState(() => _mode = m),
-        onOpeningChanged: (Money? m) => setState(() => _openingTotal = m),
-        onOpeningModeChanged: (PaymentMode m) =>
-            setState(() => _openingMode = m),
-        onAdd: () => unawaited(_addRow(d.disbursedOn, today)),
-        onEdit: (int i) => unawaited(_editRow(i, d.disbursedOn, today)),
-        onDelete: _deleteRow,
-        onFill: () => unawaited(_fill(d)),
-      ),
-      if (!window.isExpanded) ...<Widget>[
-        ..._step('Step 4', 'As of today'),
-        OnboardingPreview(projection: d.preview),
+        StepFlowPage(
+          id: 'borrower',
+          title: 'Who borrowed the money?',
+          fields: const <String>{_borrowerField},
+          visible: _borrowerPageShown(missing),
+          builder: (BuildContext c, bool _) => KeyedSubtree(
+            key: _gate.anchor(_borrowerField),
+            child: BorrowerCard(
+              borrower: borrower,
+              loading: async != null && !async.hasValue,
+              errorText: _gate.errorFor(errors, _borrowerField),
+              onPicked: (String picked) => setState(() => _borrowerId = picked),
+            ),
+          ),
+        ),
+        StepFlowPage(
+          id: 'original',
+          title: 'What was the original loan?',
+          catchAll: true,
+          fields: const <String>{
+            LedgerFields.sanctioned,
+            LedgerFields.upfrontInput,
+            LedgerFields.disbursedOn,
+          },
+          builder: (BuildContext c, bool show) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              LoanAmountFields(
+                terms: _terms,
+                draft: d.terms,
+                showAllErrors: show,
+                upfrontHelperText:
+                    'Enter what was deducted at disbursement. Unknown? '
+                    'Enter ₹0.',
+              ),
+              const SizedBox(height: AppSpacing.md),
+              LoanSummaryCard(
+                sanctioned: d.terms.sanctioned ?? Money.zero,
+                upfront: d.terms.upfront,
+                net: d.terms.netDisbursed,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              DateField(
+                fieldKey: const ValueKey<String>('disbursed_on_field'),
+                label: 'Disbursed on',
+                value: d.disbursedOn,
+                first: earliestOnboardDisbursal(today),
+                last: today,
+                errorText: d.errorFor(LedgerFields.disbursedOn),
+                onChanged: _terms.disbursedOnChanged,
+              ),
+            ],
+          ),
+        ),
+        StepFlowPage(
+          id: 'schedule',
+          title: 'How was it being repaid?',
+          fields: const <String>{
+            LedgerFields.installmentAmount,
+            LedgerFields.installmentCount,
+            LedgerFields.preferredWeekday,
+            LedgerFields.preferredMonthDay,
+            LedgerFields.scheduleMonthDays,
+            LedgerFields.everyNWeeks,
+            LedgerFields.firstDueDate,
+          },
+          builder: (BuildContext c, bool show) => LoanScheduleFields(
+            terms: _terms,
+            draft: d.terms,
+            today: today,
+            showAllErrors: show,
+            firstDueMin: d.disbursedOn,
+            firstDueMax: latestOnboardFirstDue(d.disbursedOn),
+            firstDueErrorText: d.errorFor(LedgerFields.firstDueDate),
+            showSchedulePreview: false,
+            showTenureField: true,
+          ),
+        ),
+        StepFlowPage(
+          id: 'collected',
+          title: 'What has $firstName paid so far?',
+          fields: const <String>{
+            LedgerFields.openingTotal,
+            LedgerFields.pastPayments,
+            '${LedgerFields.pastPayments}.*',
+          },
+          footerLine: summary,
+          builder: (BuildContext c, bool show) => PastPaymentsSection(
+            draft: d,
+            openingController: _opening,
+            showAllErrors: show,
+            onModeChanged: (PastPaymentsMode m) => setState(() => _mode = m),
+            onOpeningChanged: (Money? m) => setState(() => _openingTotal = m),
+            onOpeningModeChanged: (PaymentMode m) =>
+                setState(() => _openingMode = m),
+            onAdd: () => unawaited(_addRow(d.disbursedOn, today)),
+            onEdit: (int i) => unawaited(_editRow(i, d.disbursedOn, today)),
+            onDelete: _deleteRow,
+            onFill: () => unawaited(_fill(d)),
+          ),
+        ),
+        StepFlowPage(
+          id: 'today',
+          title: 'As of today',
+          footerLine: summary,
+          builder: (BuildContext c, bool _) =>
+              OnboardingPreview(projection: d.preview),
+        ),
+        StepFlowPage(
+          id: 'details',
+          title: 'Anything else to note?',
+          subtitle: 'All optional.',
+          fields: const <String>{LedgerFields.previousRef},
+          optional: true,
+          isEmpty: () => _detailsEmpty,
+          builder: (BuildContext c, bool _) => _details(d),
+        ),
+        StepFlowPage(
+          id: 'review',
+          title: 'Check and onboard',
+          footerLine: summary,
+          builder: (BuildContext c, bool _) => _review(d, borrower),
+        ),
       ],
-      ..._step('Optional', 'Reference & agreement'),
+    );
+  }
+
+  static final TextStyle _label = AppTextStyles.labelMd.copyWith(
+    color: AppColors.textSecondary,
+  );
+
+  Widget _details(OnboardingDraft d) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: <Widget>[
       TextField(
         key: const ValueKey<String>('previous_ref_field'),
         controller: _previousRef,
@@ -431,6 +613,7 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
         controller: _guarantor,
         textCapitalization: TextCapitalization.words,
         maxLength: 80,
+        onChanged: (String _) => setState(() {}),
         decoration: const InputDecoration(
           labelText: 'Guarantor (optional)',
           counterText: '',
@@ -460,6 +643,7 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
         minLines: 2,
         maxLines: 4,
         maxLength: 500,
+        onChanged: (String _) => setState(() {}),
         decoration: const InputDecoration(
           labelText: 'Notes (optional)',
           counterText: '',
@@ -473,171 +657,120 @@ class _OnboardContractScreenState extends ConsumerState<OnboardContractScreen> {
         helperText: loanAttachmentsHelper,
         onChanged: (List<PreparedAttachment> f) => setState(() => _files = f),
       ),
-    ];
+    ],
+  );
 
-    final Widget body;
-    if (window.isExpanded) {
-      body = Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            maxWidth: WindowSize.maxContentWidth,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Expanded(
-                flex: 7,
-                child: ListView(
-                  key: const ValueKey<String>('onboard_form'),
-                  padding: EdgeInsets.fromLTRB(
-                    margin,
-                    AppSpacing.md,
-                    AppSpacing.md,
-                    AppSpacing.xl,
-                  ),
-                  children: form,
-                ),
-              ),
-              Expanded(
-                flex: 5,
-                child: ListView(
-                  key: const ValueKey<String>('onboard_preview_pane'),
-                  padding: EdgeInsets.fromLTRB(
-                    AppSpacing.md,
-                    AppSpacing.md,
-                    margin,
-                    AppSpacing.xl,
-                  ),
-                  children: <Widget>[
-                    Text('Step 4', style: _label),
-                    const Text('As of today', style: AppTextStyles.headlineSm),
-                    const SizedBox(height: AppSpacing.sm),
-                    OnboardingPreview(projection: d.preview),
-                  ],
-                ),
-              ),
-            ],
+  Widget _review(OnboardingDraft d, Borrower? borrower) {
+    final edit = _gate.saving ? null : _edit;
+    final t = d.terms;
+    final rows = d.schedule;
+    final p = d.preview;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text('Outstanding today', style: _label),
+        Text(
+          p == null ? '—' : formatInr(p.outstanding),
+          key: const ValueKey<String>('review_outstanding'),
+          style: AppTextStyles.currencyDisplayTabular,
+        ),
+        Text(
+          '${formatInr(d.collected)} collected so far',
+          style: AppTextStyles.bodyMdTabular.copyWith(
+            color: AppColors.textSecondary,
           ),
         ),
-      );
-    } else {
-      body = Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: AppSizes.formMaxWidth),
-          child: ListView(
-            key: const ValueKey<String>('onboard_form'),
-            padding: EdgeInsets.fromLTRB(
-              margin,
-              AppSpacing.md,
-              margin,
-              AppSpacing.xl,
+        const SizedBox(height: AppSpacing.md),
+        LoanReviewCard(
+          title: 'Borrower',
+          rows: <(String, String?)>[
+            ('Name', borrower?.name),
+            (
+              'Phone',
+              borrower == null ? null : IndianPhone.format(borrower.phoneE164),
             ),
-            children: form,
-          ),
+          ],
+          onEdit: edit == null
+              ? null
+              : () {
+                  setState(() => _pickBorrower = true);
+                  _edit('borrower');
+                },
         ),
-      );
-    }
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Onboard existing loan')),
-      body: SafeArea(top: false, child: body),
-      bottomNavigationBar: _footer(d, borrower, nextLoanNo),
+        const SizedBox(height: AppSpacing.md),
+        LoanReviewCard(
+          title: 'Original loan',
+          rows: <(String, String?)>[
+            ('Sanctioned', formatInr(t.sanctioned ?? Money.zero)),
+            ('Upfront interest', formatInr(t.upfront)),
+            ('Paid out', formatInr(t.netDisbursed)),
+            ('Disbursed on', formatCivilDate(d.disbursedOn)),
+          ],
+          onEdit: edit == null ? null : () => _edit('original'),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        LoanReviewCard(
+          title: 'Schedule',
+          rows: <(String, String?)>[
+            ('Frequency', frequencyLabel(t.frequency)),
+            (
+              'Installment',
+              t.installmentAmount == null
+                  ? null
+                  : formatInr(t.installmentAmount!),
+            ),
+            ('Installments', rows == null ? null : '${rows.length}'),
+            (
+              'First due',
+              rows == null || rows.isEmpty
+                  ? null
+                  : formatCivilDate(rows.first.dueDate),
+            ),
+          ],
+          onEdit: edit == null ? null : () => _edit('schedule'),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        LoanReviewCard(
+          title: 'Collected so far',
+          rows: <(String, String?)>[
+            ('Collected', formatInr(d.collected)),
+            ('Payments', '${d.pastPayments.length}'),
+            if (p != null) ('Overdue installments', '${p.overdueCount}'),
+          ],
+          onEdit: edit == null ? null : () => _edit('collected'),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        LoanReviewCard(
+          title: 'Details',
+          rows: <(String, String?)>[
+            ('Previous ref.', _previousRef.text.trim()),
+            ('Name', _name.text.trim()),
+            ('Guarantor', _guarantor.text.trim()),
+            ('Purpose', _purpose),
+            ('Notes', _notes.text.trim()),
+            ('Attachments', _files.isEmpty ? null : '${_files.length}'),
+          ],
+          onEdit: edit == null ? null : () => _edit('details'),
+        ),
+      ],
     );
   }
 
-  static final TextStyle _label = AppTextStyles.labelMd.copyWith(
-    color: AppColors.textSecondary,
-  );
-
-  List<Widget> _step(String step, String title) => <Widget>[
-    Padding(
-      padding: AppInsets.sectionHeader,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(step, style: _label),
-          Text(title, style: AppTextStyles.headlineSm),
-        ],
-      ),
-    ),
-  ];
-
-  Widget _footer(OnboardingDraft d, Borrower? borrower, int nextLoanNo) {
+  /// "Outstanding ₹… · n overdue" above the footer buttons (key
+  /// `onboard_summary_line`).
+  Widget _summaryLine(OnboardingDraft d) {
     final p = d.preview;
     final summary = p == null
         ? 'Complete the form to see the balance'
         : 'Outstanding ${formatInr(p.outstanding)} · '
               '${p.overdueCount} overdue';
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.border)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: AppInsets.cardCompact,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(
-                summary,
-                key: const ValueKey<String>('onboard_summary_line'),
-                style: AppTextStyles.labelLgTabular.copyWith(
-                  color: p != null && p.hasOverdue
-                      ? AppColors.overdue
-                      : AppColors.textPrimary,
-                ),
-              ),
-              if (_error != null) ...<Widget>[
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  _error!,
-                  key: const ValueKey<String>('onboard_error'),
-                  style: AppTextStyles.bodyMd.copyWith(
-                    color: AppColors.overdue,
-                  ),
-                ),
-              ] else if (_gate.submitted && d.errors.isNotEmpty) ...<Widget>[
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  'Fix the highlighted fields to onboard this loan.',
-                  key: const ValueKey<String>('onboard_fix_fields'),
-                  style: AppTextStyles.bodyMd.copyWith(
-                    color: AppColors.overdue,
-                  ),
-                ),
-              ],
-              const SizedBox(height: AppSpacing.sm),
-              FilledButton(
-                key: const ValueKey<String>('onboard_submit'),
-                onPressed: _gate.saving
-                    ? null
-                    : () => unawaited(_submit(d, borrower, nextLoanNo)),
-                child: _gate.saving
-                    ? const SizedBox.square(
-                        dimension: AppSizes.iconSm,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppColors.onPrimary,
-                        ),
-                      )
-                    : const Text('Onboard loan'),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'Works offline · syncs automatically',
-                textAlign: TextAlign.center,
-                style: AppTextStyles.bodySm.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
+    return Text(
+      summary,
+      key: const ValueKey<String>('onboard_summary_line'),
+      style: AppTextStyles.labelLgTabular.copyWith(
+        color: p != null && p.hasOverdue
+            ? AppColors.overdue
+            : AppColors.textPrimary,
       ),
     );
   }

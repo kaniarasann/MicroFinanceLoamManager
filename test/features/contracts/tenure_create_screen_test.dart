@@ -148,7 +148,8 @@ void main() {
     }
   }
 
-  testWidgets('the onboarding form has no tenure field', (
+  // Owner, 2026-12-30: an existing loan takes the same tenure as a new one.
+  testWidgets('the onboarding form has the tenure field too', (
     WidgetTester tester,
   ) async {
     await pumpContracts(
@@ -156,7 +157,8 @@ void main() {
       initial: '/contracts/onboard?borrowerId=b1',
       seed: LedgerSeed()..borrowers.add(anita()),
     );
+    await showStep(tester, 'schedule');
     expect(find.byKey(k('installment_field')), findsOneWidget);
-    expect(find.byKey(k('tenure_field')), findsNothing);
+    expect(find.byKey(k('tenure_field')), findsOneWidget);
   });
 }

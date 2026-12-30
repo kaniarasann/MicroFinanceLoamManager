@@ -40,6 +40,7 @@ final class OnboardContractCommand implements LoanTermsInput {
     this.notes,
     this.purpose,
     this.name,
+    this.tenure,
     this.stampAccounts = false,
     this.defaultBankAccountId,
     this.attachments = const <PreparedAttachment>[],
@@ -110,9 +111,10 @@ final class OnboardContractCommand implements LoanTermsInput {
   @override
   final String? name;
 
-  /// Tenure is New-loan only this run.
+  /// The optional number of installments (blank = sanctioned ÷
+  /// installment), the same as on a new loan.
   @override
-  int? get tenure => null;
+  final int? tenure;
 }
 
 /// Validates [cmd]: the new-loan terms plus the onboarding windows and past
