@@ -35,6 +35,20 @@ class OnboardingPreview extends StatelessWidget {
     }
     final cash = p.totalPaid - p.totalWaived;
     final n = p.overdueCount;
+    // The plan's own rows, and the computed rows that carry what was
+    // missed to the end (auto-extension): counted apart so this page
+    // agrees with the Schedule page the owner just filled in.
+    final planned = p.rows
+        .where((ProjectedRow r) => r.countsAsCycle && !r.isExtension)
+        .toList();
+    final added = p.extensionRows.length;
+    final paid = planned
+        .where((ProjectedRow r) => r.status == RowStatus.paid)
+        .length;
+    CivilDate? planEnd;
+    for (final r in planned) {
+      if (planEnd == null || r.dueDate.isAfter(planEnd)) planEnd = r.dueDate;
+    }
     final semantics =
         'As of today: collected ${formatInr(cash)}, outstanding '
         '${formatInr(p.outstanding)}, overdue ${formatInr(p.overdueAmount)} '
@@ -84,12 +98,23 @@ class OnboardingPreview extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           Text(
             'Maturity ${formatCivilDate(p.maturityDate)} · '
-            '${p.cyclesPaid}/${p.cyclesTotal} cycles paid',
+            '$paid of ${planned.length} paid'
+            '${added > 0 ? ' · $added added' : ''}',
             key: const ValueKey<String>('preview_maturity'),
             style: AppTextStyles.bodyMdTabular.copyWith(
               color: AppColors.textSecondary,
             ),
           ),
+          if (added > 0 && planEnd != null) ...<Widget>[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'The plan ended ${formatCivilDate(planEnd)}. $added missed '
+              '${added == 1 ? 'installment is' : 'installments are'} '
+              'added at the end.',
+              key: const ValueKey<String>('preview_added_note'),
+              style: AppTextStyles.bodySmTabular,
+            ),
+          ],
           if (p.hasOverdue) ...<Widget>[
             const SizedBox(height: AppSpacing.sm),
             const Row(
