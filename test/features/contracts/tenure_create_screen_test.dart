@@ -2,6 +2,7 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../helpers/step_flow_driver.dart';
 import 'contract_test_support.dart';
 import 'contract_widget_harness.dart';
 
@@ -23,8 +24,10 @@ void main() {
       textScale: scale,
       seed: LedgerSeed()..borrowers.add(anita()),
     );
+    await showStep(tester, 'amount');
     await typeInto(tester, 'sanctioned_field', '150000');
     await typeInto(tester, 'upfront_flat_field', '15000');
+    await showStep(tester, 'schedule');
     await typeInto(tester, 'installment_field', '20000');
     return db;
   }
@@ -43,6 +46,7 @@ void main() {
   }
 
   Future<void> save(WidgetTester tester) async {
+    await showStep(tester, 'review');
     await tester.ensureVisible(find.byKey(k('create_contract_submit')));
     await tester.tap(find.byKey(k('create_contract_submit')));
     await pumpFrames(tester);
@@ -135,6 +139,9 @@ void main() {
         await save(tester);
         expect(await all(tester, db, 'contracts'), isEmpty);
         expect(await all(tester, db, 'installments'), isEmpty);
+        // Save jumped back to the schedule page, which shows the error.
+        await tester.pumpAndSettle();
+        expect(find.byKey(k('new_loan_page_schedule')), findsOneWidget);
         expect(find.text(message), findsOneWidget);
         expect(tester.takeException(), isNull);
       });

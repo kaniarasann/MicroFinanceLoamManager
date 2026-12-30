@@ -8,10 +8,15 @@ import '../../../../core/errors/app_failure.dart';
 import '../../../../core/money/inr_format.dart';
 import '../../../../core/money/money.dart';
 import '../../../../core/routing/app_router.dart';
-import '../../../../core/theme/app_breakpoints.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/today_provider.dart';
 import '../../../../core/widgets/form_gate.dart';
+import '../../../../core/widgets/step_flow.dart';
+import '../../../../core/phone/indian_phone.dart';
+import '../../../../core/time/civil_date.dart';
+import '../../../../domain/ledger/onboarding.dart' show earliestNewLoanStart;
+import '../../../../domain/ledger/validators.dart' show LedgerFields;
+import '../../application/loan_label.dart' show frequencyLabel;
 import '../../../../domain/models/models.dart';
 import '../../../attachments/application/attachment_providers.dart'
     show AttachmentActions, PreparedAttachment, attachmentActionsProvider;
@@ -26,11 +31,13 @@ import '../../application/loan_number.dart';
 import '../../data/contract_repository.dart';
 import '../../../vault/presentation/widgets/account_picker_field.dart';
 import '../widgets/borrower_card.dart';
-import '../widgets/contract_kind_toggle.dart';
+import '../widgets/contract_kind_choice.dart';
+import '../widgets/date_field.dart';
 import '../widgets/interest_schedule_fields.dart';
 import '../widgets/interest_terms_fields.dart';
 import '../widgets/loan_amount_fields.dart';
-import '../widgets/loan_kind_toggle.dart';
+import '../widgets/loan_review_card.dart';
+import '../widgets/loan_type_choice.dart';
 import '../../../../domain/ledger/loan_name.dart';
 import '../widgets/loan_name_field.dart';
 import '../widgets/loan_schedule_fields.dart';
@@ -233,6 +240,69 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
     }
   }
 
+  /// Something was typed or picked past page 1 (switching to Existing loan
+  /// would lose it).
+  bool get _typedAnything =>
+      <TextEditingController>[
+        _terms.sanctioned,
+        _terms.upfrontFlat,
+        _terms.upfrontPct,
+        _terms.installment,
+        _terms.rate,
+        _terms.principalPerPeriod,
+        _terms.tenure,
+        _guarantor,
+        _notes,
+        _name,
+      ].any((TextEditingController c) => c.text.trim().isNotEmpty) ||
+      _purpose != null ||
+      _files.isNotEmpty;
+
+  bool get _detailsEmpty =>
+      _name.text.trim().isEmpty &&
+      _guarantor.text.trim().isEmpty &&
+      _notes.text.trim().isEmpty &&
+      _purpose == null &&
+      _files.isEmpty;
+
+  /// Page 1 "Existing loan": the onboarding flow, for the same borrower.
+  Future<void> _switchToExisting() async {
+    if (_typedAnything) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext c) => AlertDialog(
+          key: const ValueKey<String>('switch_loan_type_dialog'),
+          title: const Text('Switch to Existing loan?'),
+          content: const Text(
+            'The amounts and dates you entered will be cleared.',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(c).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              key: const ValueKey<String>('switch_loan_type_confirm'),
+              onPressed: () => Navigator.of(c).pop(true),
+              child: const Text('Switch'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    if (!mounted) return;
+    context.pushReplacement(AppRoutes.onboardContract(borrowerId: _borrowerId));
+  }
+
+  final GlobalKey<StepFlowState> _flow = GlobalKey<StepFlowState>();
+
+  /// The borrower page shows on its own after "Change".
+  bool _pickBorrower = false;
+
+  void _edit(String page) =>
+      _flow.currentState?.goTo(page, returnToReview: true);
+
   @override
   Widget build(BuildContext context) {
     final role = ref.watch(currentRoleProvider);
@@ -248,206 +318,417 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
     final interest = _terms.interestDraft(today);
     final isInterest = _kind == ContractKind.interest;
     final id = _borrowerId;
-    final borrower = _gate.frozenOr<Borrower?>(
-      id == null ? null : ref.watch(borrowerProvider(id)).value,
-    );
+    final async = id == null ? null : ref.watch(borrowerProvider(id));
+    final borrower = _gate.frozenOr<Borrower?>(async?.value);
+    // A preset id that no longer resolves (deleted, other company).
+    final missing = async != null && async.hasValue && async.value == null;
     final errors = _errors(draft, interest, borrower);
-    final margin = WindowSize.of(context).margin;
+    final saving = _gate.saving;
+    final firstName = borrower?.name.split(' ').first ?? 'the borrower';
+    final outflow = _outflowLine(draft, interest);
+    final net = isInterest ? interest.netDisbursed : draft.netDisbursed;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('New loan contract')),
-      body: SafeArea(
-        top: false,
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: AppSizes.formMaxWidth),
-            child: ListView(
-              key: const ValueKey<String>('create_contract_form'),
-              padding: EdgeInsets.fromLTRB(
-                margin,
-                AppSpacing.md,
-                margin,
-                AppSpacing.xl,
+    return StepFlow(
+      key: _flow,
+      flowKey: 'new_loan',
+      appBarTitle: 'Add loan',
+      gate: _gate,
+      errors: errors,
+      submitLabel: 'Create & disburse ${formatInr(net)}',
+      submitKey: const ValueKey<String>('create_contract_submit'),
+      submitError: _error,
+      onSubmit: () => unawaited(_submit(draft, interest, borrower)),
+      pages: <StepFlowPage>[
+        StepFlowPage(
+          id: 'type',
+          title: 'Is this a new loan or one you already gave?',
+          builder: (BuildContext c, bool _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              LoanTypeChoice(
+                selected: LoanKind.newLoan,
+                borrower: borrower,
+                enabled: !saving,
+                onChangeBorrower: () {
+                  setState(() => _pickBorrower = true);
+                  _flow.currentState?.goTo('borrower');
+                },
+                onChanged: (LoanKind _) => unawaited(_switchToExisting()),
               ),
-              children: <Widget>[
-                LoanKindToggle(
-                  selected: LoanKind.newLoan,
-                  onChanged: (LoanKind _) => context.pushReplacement(
-                    AppRoutes.onboardContract(borrowerId: _borrowerId),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                ContractKindToggle(
-                  selected: _kind,
-                  onChanged: (ContractKind k) => setState(() => _kind = k),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                KeyedSubtree(
-                  key: _gate.anchor(_borrowerField),
-                  child: BorrowerCard(
-                    borrower: borrower,
-                    loading: id != null && borrower == null,
-                    errorText: _gate.errorFor(errors, _borrowerField),
-                    onPicked: (String picked) =>
-                        setState(() => _borrowerId = picked),
-                  ),
-                ),
-                // Advisory only (D-4): never part of the form's errors.
-                if (borrower != null) ...<Widget>[
-                  const SizedBox(height: AppSpacing.md),
-                  ReliabilitySummaryCard(
-                    key: ValueKey<String>('reliability_${borrower.id}'),
-                    borrowerId: borrower.id,
-                    borrowerName: borrower.name,
-                    onViewDetails: () => unawaited(
-                      context.push<void>(AppRoutes.borrower(borrower.id)),
-                    ),
-                  ),
-                ],
-                if (isInterest) ...<Widget>[
-                  _step('Step 1', 'Principal & interest'),
-                  InterestTermsFields(
-                    terms: _terms,
-                    draft: interest,
-                    showAllErrors: _gate.submitted,
-                  ),
-                  // Owners with a Vault only (E-1); defaults to Cash.
-                  AccountPickerField(
-                    type: TxType.disbursement,
-                    picked: _accountId,
-                    enabled: !_gate.saving,
-                    onPicked: (String id) => setState(() => _accountId = id),
-                    outflow: interest.netDisbursed,
-                    outflowOn: interest.disbursedOn,
-                  ),
-                  _step('Step 2', 'Repayment schedule'),
-                  InterestScheduleFields(
-                    terms: _terms,
-                    draft: interest,
-                    today: today,
-                  ),
-                ] else ...<Widget>[
-                  _step('Step 1', 'Sanctioned principal'),
-                  LoanAmountFields(
-                    terms: _terms,
-                    draft: draft,
-                    showAllErrors: _gate.submitted,
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  LoanSummaryCard(
-                    sanctioned: draft.sanctioned ?? Money.zero,
-                    upfront: draft.upfront,
-                    net: draft.netDisbursed,
-                  ),
-                  // Owners with a Vault only (E-1); defaults to Cash.
-                  AccountPickerField(
-                    type: TxType.disbursement,
-                    picked: _accountId,
-                    enabled: !_gate.saving,
-                    onPicked: (String id) => setState(() => _accountId = id),
-                    outflow: draft.netDisbursed,
-                    outflowOn: draft.disbursedOn,
-                  ),
-                  _step('Step 2', 'Recovery schedule'),
-                  LoanScheduleFields(
-                    terms: _terms,
-                    draft: draft,
-                    today: today,
-                    showAllErrors: _gate.submitted,
-                    showTenureField: true,
-                  ),
-                ],
-                _step('Optional', 'Agreement & security'),
-                LoanNameField(
-                  controller: _name,
-                  defaultName: defaultLoanName(
-                    nextLoanNo,
-                    (isInterest ? interest.sanctioned : draft.sanctioned) ??
-                        Money.zero,
-                  ),
-                  enabled: !_gate.saving,
-                  onChanged: (String _) => setState(() {}),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                TextField(
-                  key: const ValueKey<String>('guarantor_field'),
-                  controller: _guarantor,
-                  textCapitalization: TextCapitalization.words,
-                  maxLength: 80,
-                  decoration: const InputDecoration(
-                    labelText: 'Guarantor (optional)',
-                    counterText: '',
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Text('Purpose', style: _label),
-                const SizedBox(height: AppSpacing.sm),
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.sm,
-                  children: <Widget>[
-                    for (final p in loanPurposes)
-                      ChoiceChip(
-                        key: ValueKey<String>('purpose_$p'),
-                        label: Text(p),
-                        selected: _purpose == p,
-                        onSelected: (bool on) =>
-                            setState(() => _purpose = on ? p : null),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.md),
-                TextField(
-                  key: const ValueKey<String>('notes_field'),
-                  controller: _notes,
-                  textCapitalization: TextCapitalization.sentences,
-                  minLines: 2,
-                  maxLines: 4,
-                  maxLength: 500,
-                  decoration: const InputDecoration(
-                    labelText: 'Notes (optional)',
-                    counterText: '',
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                PendingAttachmentsField(
-                  files: _files,
-                  enabled: !_gate.saving,
-                  parentKind: AttachmentParentKind.contract,
-                  helperText: loanAttachmentsHelper,
-                  onChanged: (List<PreparedAttachment> f) =>
-                      setState(() => _files = f),
-                ),
-              ],
-            ),
+              // The borrower page is skipped from a profile, so the
+              // advisory score shows here too.
+              if (borrower != null && !_borrowerPageShown(missing))
+                ..._reliability(borrower),
+            ],
           ),
         ),
-      ),
-      bottomNavigationBar: _footer(draft, interest, borrower),
+        StepFlowPage(
+          id: 'borrower',
+          title: 'Who is borrowing?',
+          fields: const <String>{_borrowerField},
+          visible: _borrowerPageShown(missing),
+          builder: (BuildContext c, bool _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              KeyedSubtree(
+                key: _gate.anchor(_borrowerField),
+                child: BorrowerCard(
+                  borrower: borrower,
+                  loading: async != null && !async.hasValue,
+                  errorText: _gate.errorFor(errors, _borrowerField),
+                  onPicked: (String picked) =>
+                      setState(() => _borrowerId = picked),
+                ),
+              ),
+              if (borrower != null) ..._reliability(borrower),
+            ],
+          ),
+        ),
+        StepFlowPage(
+          id: 'kind',
+          title: 'How will interest be charged?',
+          builder: (BuildContext c, bool _) => ContractKindChoice(
+            selected: _kind,
+            enabled: !saving,
+            onChanged: (ContractKind k) => setState(() => _kind = k),
+          ),
+        ),
+        StepFlowPage(
+          id: 'amount',
+          title: 'How much are you lending?',
+          catchAll: true,
+          fields: const <String>{
+            LedgerFields.sanctioned,
+            LedgerFields.upfrontInput,
+            LedgerFields.interestRateBps,
+            LedgerFields.principalPerPeriod,
+          },
+          footerLine: outflow,
+          builder: (BuildContext c, bool show) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              if (isInterest)
+                InterestTermsFields(
+                  terms: _terms,
+                  draft: interest,
+                  showAllErrors: show,
+                )
+              else ...<Widget>[
+                LoanAmountFields(
+                  terms: _terms,
+                  draft: draft,
+                  showAllErrors: show,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                LoanSummaryCard(
+                  sanctioned: draft.sanctioned ?? Money.zero,
+                  upfront: draft.upfront,
+                  net: draft.netDisbursed,
+                ),
+              ],
+              // Owners with a Vault only (E-1); defaults to Cash.
+              AccountPickerField(
+                type: TxType.disbursement,
+                picked: _accountId,
+                enabled: !saving,
+                onPicked: (String id) => setState(() => _accountId = id),
+                outflow: net,
+                outflowOn: isInterest
+                    ? interest.disbursedOn
+                    : draft.disbursedOn,
+              ),
+            ],
+          ),
+        ),
+        StepFlowPage(
+          id: 'schedule',
+          title: 'When will $firstName pay?',
+          fields: const <String>{
+            LedgerFields.installmentAmount,
+            LedgerFields.installmentCount,
+            LedgerFields.preferredWeekday,
+            LedgerFields.preferredMonthDay,
+            LedgerFields.scheduleMonthDays,
+            LedgerFields.everyNWeeks,
+            LedgerFields.firstDueDate,
+            LedgerFields.disbursedOn,
+          },
+          footerLine: outflow,
+          builder: (BuildContext c, bool show) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              // Backdating: a loan handed over a few days ago and entered
+              // late.
+              DateField(
+                fieldKey: const ValueKey<String>('disbursed_on_field'),
+                label: 'Loan start date',
+                value: draft.disbursedOn,
+                first: earliestNewLoanStart(today),
+                last: today,
+                onChanged: _terms.disbursedOnChanged,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              if (isInterest)
+                InterestScheduleFields(
+                  terms: _terms,
+                  draft: interest,
+                  today: today,
+                  firstDueMin: interest.disbursedOn,
+                  firstDueMax: interest.disbursedOn.addDays(366),
+                )
+              else
+                LoanScheduleFields(
+                  terms: _terms,
+                  draft: draft,
+                  today: today,
+                  showAllErrors: show,
+                  showTenureField: true,
+                  firstDueMin: draft.disbursedOn,
+                  firstDueMax: draft.disbursedOn.addDays(366),
+                ),
+            ],
+          ),
+        ),
+        StepFlowPage(
+          id: 'details',
+          title: 'Anything else to note?',
+          subtitle: 'All optional.',
+          optional: true,
+          isEmpty: () => _detailsEmpty,
+          builder: (BuildContext c, bool _) => _details(
+            nextLoanNo,
+            (isInterest ? interest.sanctioned : draft.sanctioned) ?? Money.zero,
+          ),
+        ),
+        StepFlowPage(
+          id: 'review',
+          title: 'Check and create',
+          footerLine: outflow,
+          builder: (BuildContext c, bool _) =>
+              _review(draft, interest, borrower, nextLoanNo),
+        ),
+      ],
     );
   }
+
+  /// The borrower page shows without a preset borrower, after "Change",
+  /// and when the preset one no longer resolves.
+  bool _borrowerPageShown(bool missing) =>
+      widget.borrowerId == null || _pickBorrower || missing;
+
+  /// Advisory only (D-4): never part of the form's errors.
+  List<Widget> _reliability(Borrower borrower) => <Widget>[
+    const SizedBox(height: AppSpacing.md),
+    ReliabilitySummaryCard(
+      key: ValueKey<String>('reliability_${borrower.id}'),
+      borrowerId: borrower.id,
+      borrowerName: borrower.name,
+      onViewDetails: () =>
+          unawaited(context.push<void>(AppRoutes.borrower(borrower.id))),
+    ),
+  ];
 
   static final TextStyle _label = AppTextStyles.labelMd.copyWith(
     color: AppColors.textSecondary,
   );
 
-  Widget _step(String step, String title) => Padding(
-    padding: AppInsets.sectionHeader,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(step, style: _label),
-        Text(title, style: AppTextStyles.headlineSm),
-      ],
-    ),
+  Widget _details(int nextLoanNo, Money sanctioned) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: <Widget>[
+      LoanNameField(
+        controller: _name,
+        defaultName: defaultLoanName(nextLoanNo, sanctioned),
+        enabled: !_gate.saving,
+        onChanged: (String _) => setState(() {}),
+      ),
+      const SizedBox(height: AppSpacing.md),
+      TextField(
+        key: const ValueKey<String>('guarantor_field'),
+        controller: _guarantor,
+        textCapitalization: TextCapitalization.words,
+        maxLength: 80,
+        onChanged: (String _) => setState(() {}),
+        decoration: const InputDecoration(
+          labelText: 'Guarantor (optional)',
+          counterText: '',
+        ),
+      ),
+      const SizedBox(height: AppSpacing.md),
+      Text('Purpose', style: _label),
+      const SizedBox(height: AppSpacing.sm),
+      Wrap(
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.sm,
+        children: <Widget>[
+          for (final p in loanPurposes)
+            ChoiceChip(
+              key: ValueKey<String>('purpose_$p'),
+              label: Text(p),
+              selected: _purpose == p,
+              onSelected: (bool on) => setState(() => _purpose = on ? p : null),
+            ),
+        ],
+      ),
+      const SizedBox(height: AppSpacing.md),
+      TextField(
+        key: const ValueKey<String>('notes_field'),
+        controller: _notes,
+        textCapitalization: TextCapitalization.sentences,
+        minLines: 2,
+        maxLines: 4,
+        maxLength: 500,
+        onChanged: (String _) => setState(() {}),
+        decoration: const InputDecoration(
+          labelText: 'Notes (optional)',
+          counterText: '',
+        ),
+      ),
+      const SizedBox(height: AppSpacing.md),
+      PendingAttachmentsField(
+        files: _files,
+        enabled: !_gate.saving,
+        parentKind: AttachmentParentKind.contract,
+        helperText: loanAttachmentsHelper,
+        onChanged: (List<PreparedAttachment> f) => setState(() => _files = f),
+      ),
+    ],
   );
 
-  Widget _footer(
+  Widget _review(
     ContractDraft draft,
     InterestLoanDraft interest,
     Borrower? borrower,
+    int nextLoanNo,
   ) {
+    final isInterest = _kind == ContractKind.interest;
+    final edit = _gate.saving ? null : _edit;
+    final sanctioned =
+        (isInterest ? interest.sanctioned : draft.sanctioned) ?? Money.zero;
+    final net = isInterest ? interest.netDisbursed : draft.netDisbursed;
+    final frequency = isInterest ? interest.frequency : draft.frequency;
+    final String repays;
+    final List<(String, String?)> schedule;
+    if (isInterest) {
+      final rate = interest.interestRateBps;
+      final per = interest.interestPerPeriod;
+      final last = interest.lastDue;
+      repays = <String>[
+        if (rate != null) '${formatBpsPercent(rate)} per period',
+        if (per != null) '${formatInr(per)} interest',
+      ].join(' · ');
+      schedule = <(String, String?)>[
+        ('Frequency', frequencyLabel(frequency)),
+        ('First due', formatCivilDate(interest.firstDue)),
+        if (interest.periodCount != null)
+          ('Periods', '${interest.periodCount}'),
+        if (last != null) ('Last due', formatCivilDate(last)),
+      ];
+    } else {
+      final rows = draft.schedule;
+      repays = rows == null || rows.isEmpty
+          ? ''
+          : 'Repays ${formatInr(sanctioned)} in ${rows.length} installments';
+      schedule = <(String, String?)>[
+        ('Frequency', frequencyLabel(frequency)),
+        (
+          'Installment',
+          draft.installmentAmount == null
+              ? null
+              : formatInr(draft.installmentAmount!),
+        ),
+        ('Installments', rows == null ? null : '${rows.length}'),
+        (
+          'First due',
+          rows == null || rows.isEmpty
+              ? null
+              : formatCivilDate(rows.first.dueDate),
+        ),
+        (
+          'Maturity',
+          rows == null || rows.isEmpty
+              ? null
+              : formatCivilDate(rows.last.dueDate),
+        ),
+      ];
+    }
+    final name = _name.text.trim().isEmpty
+        ? defaultLoanName(nextLoanNo, sanctioned)
+        : _name.text.trim();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text('Paid out today', style: _label),
+        Text(
+          formatInr(net),
+          key: const ValueKey<String>('review_net'),
+          style: AppTextStyles.currencyDisplayTabular,
+        ),
+        if (repays.isNotEmpty)
+          Text(
+            repays,
+            style: AppTextStyles.bodyMdTabular.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+        const SizedBox(height: AppSpacing.md),
+        LoanReviewCard(
+          title: 'Borrower',
+          rows: <(String, String?)>[
+            ('Name', borrower?.name),
+            (
+              'Phone',
+              borrower == null ? null : IndianPhone.format(borrower.phoneE164),
+            ),
+          ],
+          onEdit: edit == null
+              ? null
+              : () {
+                  setState(() => _pickBorrower = true);
+                  _edit('borrower');
+                },
+        ),
+        const SizedBox(height: AppSpacing.md),
+        LoanReviewCard(
+          title: 'Loan',
+          rows: <(String, String?)>[
+            (
+              'Interest',
+              isInterest ? 'Interest per period' : 'Upfront interest',
+            ),
+            ('Sanctioned', formatInr(sanctioned)),
+            if (isInterest)
+              ('Fee', formatInr(interest.fee))
+            else
+              ('Upfront interest', formatInr(draft.upfront)),
+            ('Paid out', formatInr(net)),
+          ],
+          onEdit: edit == null ? null : () => _edit('amount'),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        LoanReviewCard(
+          title: 'Schedule',
+          rows: schedule,
+          onEdit: edit == null ? null : () => _edit('schedule'),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        LoanReviewCard(
+          title: 'Details',
+          rows: <(String, String?)>[
+            ('Name', name),
+            ('Guarantor', _guarantor.text.trim()),
+            ('Purpose', _purpose),
+            ('Notes', _notes.text.trim()),
+            ('Attachments', _files.isEmpty ? null : '${_files.length}'),
+          ],
+          onEdit: edit == null ? null : () => _edit('details'),
+        ),
+      ],
+    );
+  }
+
+  /// The running outflow line above the footer buttons (key
+  /// `outflow_line`).
+  Widget _outflowLine(ContractDraft draft, InterestLoanDraft interest) {
     final String outflow;
     if (_kind == ContractKind.interest) {
       final first = interest.isValid ? interest.preview(count: 1) : null;
@@ -472,54 +753,10 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
       }
       outflow = 'Outflow ${formatInr(draft.netDisbursed)}$rows';
     }
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.border)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: AppInsets.cardCompact,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(
-                outflow,
-                key: const ValueKey<String>('outflow_line'),
-                style: AppTextStyles.labelLgTabular,
-              ),
-              if (_error != null) ...<Widget>[
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  _error!,
-                  key: const ValueKey<String>('create_contract_error'),
-                  style: AppTextStyles.bodyMd.copyWith(
-                    color: AppColors.overdue,
-                  ),
-                ),
-              ],
-              const SizedBox(height: AppSpacing.sm),
-              FilledButton(
-                key: const ValueKey<String>('create_contract_submit'),
-                onPressed: _gate.saving
-                    ? null
-                    : () => unawaited(_submit(draft, interest, borrower)),
-                child: _gate.saving
-                    ? const SizedBox.square(
-                        dimension: AppSizes.iconSm,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppColors.onPrimary,
-                        ),
-                      )
-                    : const Text('Create & disburse loan'),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return Text(
+      outflow,
+      key: const ValueKey<String>('outflow_line'),
+      style: AppTextStyles.labelLgTabular,
     );
   }
 }

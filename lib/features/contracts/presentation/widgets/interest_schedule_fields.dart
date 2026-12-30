@@ -17,12 +17,19 @@ class InterestScheduleFields extends StatelessWidget {
     required this.terms,
     required this.draft,
     required this.today,
+    this.firstDueMin,
+    this.firstDueMax,
     super.key,
   });
 
   final LoanTermsController terms;
   final InterestLoanDraft draft;
   final CivilDate today;
+
+  /// Limits of the "First due date" picker; default today … today + 366
+  /// (a backdated loan passes its start date … start + 366).
+  final CivilDate? firstDueMin;
+  final CivilDate? firstDueMax;
 
   String? _dayError() {
     for (final field in collectionDayErrorFields(draft.frequency)) {
@@ -59,8 +66,8 @@ class InterestScheduleFields extends StatelessWidget {
         fieldKey: const ValueKey<String>('first_due_field'),
         label: 'First due date',
         value: draft.firstDue,
-        first: today,
-        last: today.addDays(366),
+        first: firstDueMin ?? today,
+        last: firstDueMax ?? today.addDays(366),
         errorText: draft.errorFor(LedgerFields.firstDueDate),
         onChanged: terms.firstDuePicked,
       ),

@@ -83,6 +83,14 @@ final class PastPaymentInput {
 CivilDate earliestOnboardDisbursal(CivilDate today) =>
     today.addDays(-maxOnboardBackdateDays);
 
+/// How far back a **new** loan's start date may go: a loan handed over a
+/// few days ago and entered late. Older loans are onboarded instead.
+const int maxNewLoanBackdateDays = 30;
+
+/// Earliest "Loan start date" of a new loan created on [today].
+CivilDate earliestNewLoanStart(CivilDate today) =>
+    today.addDays(-maxNewLoanBackdateDays);
+
 /// Latest "First collection date" for a loan disbursed on [disbursedOn].
 CivilDate latestOnboardFirstDue(CivilDate disbursedOn) =>
     disbursedOn.addDays(maxFirstDueAfterDisbursalDays);

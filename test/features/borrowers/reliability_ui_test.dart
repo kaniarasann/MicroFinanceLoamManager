@@ -4,6 +4,8 @@ import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../helpers/step_flow_driver.dart';
 import 'package:nordic_ledger/core/money/money.dart';
 import 'package:nordic_ledger/core/theme/app_theme.dart';
 import 'package:nordic_ledger/core/time/civil_date.dart';
@@ -541,9 +543,12 @@ void main() {
             borrowerReliabilityProvider('b1').overrideWithValue(value),
           ],
         );
+        await showStep(tester, 'amount');
         await cw.typeInto(tester, 'sanctioned_field', '100000');
         await cw.typeInto(tester, 'upfront_flat_field', '7000');
+        await showStep(tester, 'schedule');
         await cw.typeInto(tester, 'installment_field', '10000');
+        await showStep(tester, 'review');
         await tester.tap(find.byKey(k('create_contract_submit')));
         await cw.pumpFrames(tester);
         final contracts = await tester.runAsync(

@@ -5,6 +5,7 @@ import 'package:nordic_ledger/core/errors/app_failure.dart';
 import 'package:nordic_ledger/domain/models/models.dart';
 import 'package:nordic_ledger/features/contracts/data/contract_repository.dart';
 
+import '../../helpers/step_flow_driver.dart';
 import 'contract_test_support.dart';
 import 'contract_widget_harness.dart';
 
@@ -82,8 +83,10 @@ void main() {
         width: 400,
         seed: LedgerSeed()..borrowers.add(anita()),
       );
+      await showStep(tester, 'amount');
       await typeInto(tester, 'sanctioned_field', '150000');
       await typeInto(tester, 'upfront_flat_field', '15000');
+      await showStep(tester, 'schedule');
       await typeInto(tester, 'installment_field', '20000');
       return db;
     }
@@ -100,6 +103,7 @@ void main() {
     }
 
     Future<void> save(WidgetTester tester) async {
+      await showStep(tester, 'review');
       await tester.ensureVisible(find.byKey(k('create_contract_submit')));
       await tester.tap(find.byKey(k('create_contract_submit')));
       await pumpFrames(tester);
@@ -166,7 +170,9 @@ void main() {
     ) async {
       final db = await pumpTerms(tester);
       await typeInto(tester, 'tenure_field', '7');
+      await showStep(tester, 'amount');
       await typeInto(tester, 'sanctioned_field', '100000');
+      await showStep(tester, 'schedule');
       final f = tester.widget<TextField>(find.byKey(k('tenure_field')));
       expect(f.decoration!.errorText, startsWith('Choose 1 to 5 instalments'));
       await save(tester);

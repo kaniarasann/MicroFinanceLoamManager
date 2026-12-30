@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nordic_ledger/core/widgets/step_flow.dart';
 
 final Finder _next = find.byKey(const ValueKey<String>('step_flow_next'));
 final Finder _skip = find.byKey(const ValueKey<String>('step_flow_skip'));
@@ -65,3 +66,10 @@ Future<void> submitFlow(WidgetTester t, String flowKey, Key submitKey) async {
 /// The "Step n of N" / "Review" text on screen.
 String? stepCounter(WidgetTester t) =>
     _counter.evaluate().isEmpty ? null : t.widget<Text>(_counter).data;
+
+/// Shows page [id] of the step flow on screen directly (no Next, no
+/// validation): for tests that check one page's fields.
+Future<void> showStep(WidgetTester t, String id) async {
+  t.state<StepFlowState>(find.byType(StepFlow)).goTo(id);
+  await t.pumpAndSettle();
+}
