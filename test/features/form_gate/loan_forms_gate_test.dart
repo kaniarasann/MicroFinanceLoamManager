@@ -352,17 +352,27 @@ void main() {
       WidgetTester t,
     ) async {
       final db = await open(t);
+      await showStep(t, 'terms');
       await typeInto(t, 'sanctioned_field', '70000');
       await typeInto(t, 'upfront_flat_field', '7000');
       expect(find.byKey(k('settle_invalid')), findsOneWidget);
-      await expectBlocked(t, db, 'rollover_confirm');
+      // Save on the review writes nothing and jumps back to the amount.
+      await showStep(t, 'review');
+      final before = await activityCount(t, db, 'co-1');
+      await tapSave(t, 'rollover_confirm');
+      await errorsPaintedWhilePumping(t, frames: 5);
+      expect(await activityCount(t, db, 'co-1'), before);
+      expect(find.byKey(k('rollover_page_terms')), findsOneWidget);
+      expect(find.byKey(k('settle_invalid')), findsOneWidget);
     });
 
     testWidgets('clean save: one rollover, no red error while saving', (
       WidgetTester t,
     ) async {
       final db = await open(t);
+      await showStep(t, 'terms');
       await typeInto(t, 'upfront_flat_field', '7000');
+      await showStep(t, 'review');
       await expectCleanSave(t, db, 'rollover_confirm');
     });
   });
