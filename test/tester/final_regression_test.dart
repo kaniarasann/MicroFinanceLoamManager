@@ -8,8 +8,7 @@ import 'package:nordic_ledger/domain/models/models.dart';
 import 'package:nordic_ledger/features/contracts/presentation/screens/contract_placeholder_screen.dart';
 import 'package:nordic_ledger/features/dashboard/presentation/screens/dashboard_screen.dart';
 
-import '../features/borrowers/borrowers_screen_test.dart'
-    show pumpBorrowers;
+import '../features/borrowers/borrowers_screen_test.dart' show pumpBorrowers;
 import '../features/borrowers/profile_test_helpers.dart';
 import '../features/contracts/contract_test_support.dart' as cs;
 import '../features/contracts/contract_widget_harness.dart' as ch;
@@ -90,7 +89,12 @@ void main() {
         expect(t.takeException(), isNull);
         expect(find.byKey(k('record_repayment')), findsOneWidget);
         _expectTouch(t, 'record_repayment');
-        for (final tab in <String>['Schedule', 'History', 'Files', 'Overview']) {
+        for (final tab in <String>[
+          'Schedule',
+          'History',
+          'Files',
+          'Overview',
+        ]) {
           await openLoanTab(t, tab);
           expect(t.takeException(), isNull, reason: tab);
         }

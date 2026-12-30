@@ -22,7 +22,7 @@ import 'dashboard_screen.dart';
 
 /// The company shell: Today · Calendar · Borrowers · More. The header
 /// shows "{Company} ▾ · {Role}" and opens the company switcher. Owners get
-/// the "New loan" FAB in the expanded rail.
+/// the "Add loan" FAB in the expanded rail.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({this.initialTab, super.key});
 
@@ -170,7 +170,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ? FloatingActionButton(
                 key: const ValueKey<String>('rail_new_loan'),
                 heroTag: 'rail_new_loan',
-                tooltip: 'New loan',
+                tooltip: 'Add loan',
                 onPressed: () =>
                     unawaited(context.push<void>(AppRoutes.newContract())),
                 child: const Icon(Icons.add),

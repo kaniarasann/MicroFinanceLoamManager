@@ -620,19 +620,28 @@ void main() {
   });
 
   group('entry points', () {
-    testWidgets('owner: borrower profile "Existing loan" opens onboarding '
-        'with the borrower preselected; the toggle keeps it', (
+    testWidgets('Add loan from a profile opens page 1 with the borrower', (
       WidgetTester tester,
     ) async {
       await _pump(tester, initial: '/borrowers/b1');
-      // Sprint 6 Task 14: Onboard existing loan is in the ⋮ menu.
-      await tapProfileMenuItem(tester, 'borrower_existing_loan');
-      await tester.pumpAndSettle();
-      expect(find.byKey(k('existing_loan_page_type')), findsOneWidget);
-      expect(find.text('Anita Sharma'), findsWidgets);
-      await tester.tap(find.byKey(k('loan_type_new')));
+      // One entry: page 1 asks new or existing.
+      await openProfileMenu(tester);
+      expect(find.byKey(k('borrower_existing_loan')), findsNothing);
+      await tester.tapAt(Offset.zero);
+      await pumpFrames(tester);
+      await tapProfileAction(tester, 'borrower_new_loan');
       await tester.pumpAndSettle();
       expect(find.byKey(k('new_loan_page_type')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(k('loan_type_borrower')),
+          matching: find.text('Anita Sharma'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(k('loan_type_existing')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(k('existing_loan_page_type')), findsOneWidget);
       expect(find.text('Anita Sharma'), findsWidgets);
     });
 

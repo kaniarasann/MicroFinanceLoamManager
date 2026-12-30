@@ -323,8 +323,8 @@ void main() {
       expect(find.byKey(k('record_c1')), findsOneWidget);
       expect(find.text('Record ₹10,000'), findsOneWidget);
 
-      // The owner's FAB is New loan only; Call / WhatsApp in the header.
-      expect(find.text('New loan'), findsOneWidget);
+      // The owner's FAB is Add loan only; Call / WhatsApp in the header.
+      expect(find.text('Add loan'), findsOneWidget);
       await tapProfileAction(tester, 'borrower_whatsapp');
       expect(launches.launched.single.host, 'wa.me');
       await tapProfileAction(tester, 'borrower_call');
@@ -410,7 +410,8 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     await openProfileMenu(tester);
-    expect(find.byKey(k('borrower_existing_loan')), findsOneWidget);
+    // One loan entry: existing loans start from Add loan's page 1.
+    expect(find.byKey(k('borrower_existing_loan')), findsNothing);
     await tester.tapAt(Offset.zero);
     await pumpFrames(tester);
     await tapProfileAction(tester, 'borrower_new_loan');

@@ -22,7 +22,7 @@ import '../widgets/excess_review_card.dart';
 import '../widgets/promises_card.dart';
 import '../widgets/today_kpi_strip.dart';
 
-/// The Today destination (ia-redesign §7.1): the header (date, New loan
+/// The Today destination (ia-redesign §7.1): the header (date, Add loan
 /// for owners), the excess-review row (only with excess), the Today KPI
 /// strip (Due today · Collected today · Overdue · Promised today; 2×2 on
 /// phones), the Due today list, the month's Promises card and, for owners
@@ -135,7 +135,7 @@ class _DashboardBodyState extends ConsumerState<_DashboardBody> {
 
     final header = _Header(
       today: today,
-      // On expanded windows the rail carries the "New loan" FAB.
+      // On expanded windows the rail carries the "Add loan" FAB.
       showNewLoan: isOwner && !size.isExpanded,
     );
     // Both roles, each with its own copy; only while there is excess.
@@ -275,7 +275,7 @@ class _Header extends StatelessWidget {
               onPressed: () =>
                   unawaited(context.push<void>(AppRoutes.newContract())),
               icon: const Icon(Icons.add),
-              label: const Text('New loan'),
+              label: const Text('Add loan'),
             ),
         ],
       ),

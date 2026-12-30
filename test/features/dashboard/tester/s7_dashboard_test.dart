@@ -242,6 +242,42 @@ void main() {
     });
   }
 
+  testWidgets('the dashboard and rail say Add loan', (
+    WidgetTester tester,
+  ) async {
+    await pumpLedgerScreen(
+      tester,
+      const HomeScreen(),
+      width: 1024,
+      height: 1400,
+      seed: s7Seed(),
+      wrapInScaffold: false,
+    );
+    expect(
+      tester
+          .widget<FloatingActionButton>(find.byKey(k('rail_new_loan')))
+          .tooltip,
+      'Add loan',
+    );
+    // Compact: the header button (the rail carries it when expanded).
+    await pumpLedgerScreen(
+      tester,
+      const HomeScreen(),
+      width: 360,
+      height: 2400,
+      seed: s7Seed(),
+      wrapInScaffold: false,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(k('dashboard_new_loan')),
+        matching: find.text('Add loan'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('New loan'), findsNothing);
+  });
+
   testWidgets('S7-D9 home shell @360 collector: bottom nav, no New loan', (
     WidgetTester tester,
   ) async {
