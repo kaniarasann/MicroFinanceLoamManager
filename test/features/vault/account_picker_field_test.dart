@@ -14,6 +14,7 @@ import 'package:nordic_ledger/features/vault/application/vault_providers.dart'
     hide vaultSettings;
 
 import '../../domain/vault/vault_fixtures.dart' show vaultAccount;
+import '../../helpers/step_flow_driver.dart';
 import '../contracts/contract_widget_harness.dart' show pumpContracts;
 import '../payments/payment_widget_harness.dart';
 import '../payments/payment_test_support.dart';
@@ -145,6 +146,9 @@ void main() {
         findsOneWidget,
       );
       expect(_picker, findsOneWidget);
+      // Cash (the sheet's default mode) → Cash; UPI → the default bank.
+      expect(_shown(t), 'cash');
+      await tapKey(t, 'mode_upi');
       expect(_shown(t), _hdfc);
       await _pick(t, 'SBI');
       await tapKey(t, 'combined_save');
@@ -181,6 +185,7 @@ void main() {
         role: Role.collector,
       );
       expect(_picker, findsNothing);
+      await tapKey(t, 'mode_upi');
       await tapKey(t, 'combined_save');
       await settleWrites(t);
       expect(
@@ -226,11 +231,12 @@ void main() {
         await openMoreOptions(t);
         expect(_picker, findsOneWidget);
         expect(find.text('Into account'), findsOneWidget);
-        // UPI (the sheet's default mode) → the default bank, marked.
+        // Cash (the sheet's default mode) → Cash; UPI → the default bank,
+        // marked.
+        expect(_shown(t), 'cash');
+        await tapKey(t, 'mode_upi');
         expect(_shown(t), _hdfc);
         expect(find.text('Default'), findsWidgets);
-        await tapKey(t, 'mode_cash');
-        expect(_shown(t), 'cash');
         await tapKey(t, 'mode_bank');
         expect(_shown(t), _hdfc);
         // Open the list: unarchived accounts only.
@@ -268,6 +274,7 @@ void main() {
         extraOverrides: _accounts(),
       );
       expect(_picker, findsNothing);
+      await tapKey(t, 'mode_upi');
       await tapKey(t, 'pay_confirm');
       await settleWrites(t);
       final pays = await _payments(t, db);
@@ -332,6 +339,7 @@ void main() {
           company: _vault(),
           extraOverrides: _accounts(),
         );
+        await showStep(t, 'amount');
         expect(_picker, findsOneWidget);
         expect(find.text('Paid out from'), findsOneWidget);
         expect(_shown(t), 'cash');
@@ -344,6 +352,7 @@ void main() {
         initial: '/contracts/new',
         extraOverrides: _accounts(),
       );
+      await showStep(t, 'amount');
       expect(_picker, findsNothing);
     });
   });
@@ -402,6 +411,7 @@ void _payoutWarningTests() {
         company: _vault(),
         extraOverrides: <Override>[..._accounts(), ..._flows()],
       );
+      await showStep(t, 'amount');
       expect(_warning, findsNothing);
       await typeInto(t, 'sanctioned_field', '5000');
       expect(_warning, findsNothing);

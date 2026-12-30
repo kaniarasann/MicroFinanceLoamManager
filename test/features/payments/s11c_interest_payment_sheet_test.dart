@@ -210,7 +210,7 @@ void main() {
     expect(
       find.text(
         'Received ₹500 (₹392 interest, ₹108 principal) from Ravi Kumar for '
-        'Loan #01 on 28 Dec 2026 via UPI. Principal outstanding ₹9,692. '
+        'Loan #01 on 28 Dec 2026 via Cash. Principal outstanding ₹9,692. '
         '— Sri Lakshmi Finance',
       ),
       findsOneWidget,
