@@ -8,11 +8,14 @@ import '../../../../core/errors/app_failure.dart';
 import '../../../../core/money/inr_format.dart';
 import '../../../../core/money/money.dart';
 import '../../../../core/routing/app_router.dart';
-import '../../../../core/theme/app_breakpoints.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/time/today_provider.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/form_gate.dart';
+import '../../../../core/widgets/step_flow.dart';
+import '../../../../core/time/civil_date.dart';
+import '../../../contracts/application/loan_label.dart' show frequencyLabel;
+import '../../../contracts/presentation/widgets/loan_review_card.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../../../domain/models/models.dart';
 import '../../../company/application/company_providers.dart';
@@ -188,6 +191,11 @@ class _RolloverScreenState extends ConsumerState<RolloverScreen> {
     return _page(view);
   }
 
+  final GlobalKey<StepFlowState> _flow = GlobalKey<StepFlowState>();
+
+  void _edit(String page) =>
+      _flow.currentState?.goTo(page, returnToReview: true);
+
   Widget _page(ContractView view) {
     final today = ref.watch(todayProvider);
     final c = view.contract;
@@ -199,139 +207,201 @@ class _RolloverScreenState extends ConsumerState<RolloverScreen> {
       upfrontMode: draft.upfrontMode,
       upfrontInput: draft.upfrontInput ?? 0,
     );
-    final margin = WindowSize.of(context).margin;
+    final errors = _errors(draft, quote);
     // A negative handover shows at once; any other settlement error once
-    // Save was pressed.
-    final netError = quote.netCash.isNegative
+    // Next or Save revealed it.
+    String? netError(bool show) => quote.netCash.isNegative
         ? quote.error
-        : _gate.errorFor(_errors(draft, quote), _netField);
-    return Scaffold(
-      appBar: AppBar(title: Text('Roll over ${loanName(c)}')),
-      body: SafeArea(
-        top: false,
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: AppSizes.dialogMaxWidth,
-            ),
-            child: ListView(
-              key: const ValueKey<String>('rollover_form'),
-              padding: EdgeInsets.fromLTRB(
-                margin,
-                AppSpacing.md,
-                margin,
-                AppSpacing.xl,
-              ),
-              children: <Widget>[
-                ClosingContractCard(projection: view.projection),
-                _heading('New contract'),
-                LoanAmountFields(
-                  terms: terms,
-                  draft: draft,
-                  showAllErrors: _gate.submitted,
-                  sanctionedLabel: 'New sanctioned amount',
-                ),
-                const SizedBox(height: AppSpacing.md),
-                RolloverSettlementCard(
-                  newSanctioned: draft.sanctioned ?? Money.zero,
-                  upfront: quote.newUpfront,
-                  oldOutstanding: quote.settledOldOutstanding,
-                  oldLoanNo: c.loanNo,
-                  error: netError,
-                ),
-                // Owners with a Vault, only when cash is handed over (E-1).
-                if (quote.netCash.isPositive)
-                  AccountPickerField(
-                    type: TxType.disbursement,
-                    picked: _accountId,
-                    enabled: !_gate.saving,
-                    onPicked: (String id) => setState(() => _accountId = id),
-                    outflow: quote.netCash,
-                    outflowOn: draft.disbursedOn,
-                  ),
-                _heading('New schedule'),
-                LoanScheduleFields(
-                  terms: terms,
-                  draft: draft,
-                  today: today,
-                  showAllErrors: _gate.submitted,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      bottomNavigationBar: _footer(view, draft, quote),
-    );
-  }
-
-  Widget _heading(String title) => Padding(
-    padding: AppInsets.sectionHeader,
-    child: Text(title, style: AppTextStyles.headlineSm),
-  );
-
-  Widget _footer(ContractView view, ContractDraft draft, RolloverQuote quote) {
-    final cycles = draft.cycles;
-    final inst = draft.installmentAmount;
-    final net = quote.netCash.isNegative ? Money.zero : quote.netCash;
-    final outflow =
-        'Outflow ${formatInr(net)}'
-        '${cycles != null && inst != null ? ' · $cycles × ${formatInr(inst)}' : ''}';
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.border)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: AppInsets.cardCompact,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+        : (show ? _netErrorOf(errors) : null);
+    final firstName = c.borrowerName.split(' ').first;
+    final outflow = _outflowLine(draft, quote);
+    return StepFlow(
+      key: _flow,
+      flowKey: 'rollover',
+      appBarTitle: 'Roll over ${loanName(c)}',
+      maxWidth: AppSizes.dialogMaxWidth,
+      gate: _gate,
+      errors: errors,
+      submitLabel: 'Confirm rollover',
+      submitKey: const ValueKey<String>('rollover_confirm'),
+      submitError: _error,
+      onSubmit: () => unawaited(_confirm(view, draft, quote)),
+      pages: <StepFlowPage>[
+        StepFlowPage(
+          id: 'old',
+          title: '${loanName(c)} closes',
+          builder: (BuildContext ctx, bool _) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Text(
-                outflow,
-                key: const ValueKey<String>('rollover_outflow'),
-                style: AppTextStyles.labelLgTabular,
-              ),
-              if (_error != null) ...<Widget>[
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  _error!,
-                  key: const ValueKey<String>('rollover_error'),
-                  style: AppTextStyles.bodyMd.copyWith(
-                    color: AppColors.overdue,
+              ClosingContractCard(projection: view.projection),
+              const SizedBox(height: AppSpacing.md),
+              DecoratedBox(
+                key: const ValueKey<String>('rollover_old_note'),
+                decoration: const BoxDecoration(
+                  color: AppColors.primarySubtle,
+                  borderRadius: AppRadii.mdAll,
+                ),
+                child: Padding(
+                  padding: AppInsets.cardCompact,
+                  child: Text(
+                    'The ${formatInr(view.projection.outstanding)} still '
+                    'owed is settled from the new loan.',
+                    style: AppTextStyles.bodyMdTabular,
                   ),
                 ),
-              ],
-              const SizedBox(height: AppSpacing.sm),
-              FilledButton(
-                key: const ValueKey<String>('rollover_confirm'),
-                onPressed: _gate.saving || !quote.isValid
-                    ? null
-                    : () => unawaited(_confirm(view, draft, quote)),
-                child: _gate.saving
-                    ? const SizedBox.square(
-                        dimension: AppSizes.iconSm,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppColors.onPrimary,
-                        ),
-                      )
-                    : const Text('Confirm rollover'),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              const Text(
-                'Works offline · syncs automatically',
-                textAlign: TextAlign.center,
-                style: AppTextStyles.bodySm,
               ),
             ],
           ),
         ),
-      ),
+        StepFlowPage(
+          id: 'terms',
+          title: 'New loan amount',
+          catchAll: true,
+          fields: const <String>{
+            LedgerFields.sanctioned,
+            LedgerFields.upfrontInput,
+            _netField,
+          },
+          footerLine: outflow,
+          builder: (BuildContext ctx, bool show) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              LoanAmountFields(
+                terms: terms,
+                draft: draft,
+                showAllErrors: show,
+                sanctionedLabel: 'New sanctioned amount',
+              ),
+              const SizedBox(height: AppSpacing.md),
+              RolloverSettlementCard(
+                newSanctioned: draft.sanctioned ?? Money.zero,
+                upfront: quote.newUpfront,
+                oldOutstanding: quote.settledOldOutstanding,
+                oldLoanNo: c.loanNo,
+                error: netError(show),
+              ),
+              // Owners with a Vault, only when cash is handed over (E-1).
+              if (quote.netCash.isPositive)
+                AccountPickerField(
+                  type: TxType.disbursement,
+                  picked: _accountId,
+                  enabled: !_gate.saving,
+                  onPicked: (String id) => setState(() => _accountId = id),
+                  outflow: quote.netCash,
+                  outflowOn: draft.disbursedOn,
+                ),
+            ],
+          ),
+        ),
+        StepFlowPage(
+          id: 'schedule',
+          title: 'When will $firstName pay?',
+          fields: const <String>{
+            LedgerFields.installmentAmount,
+            LedgerFields.installmentCount,
+            LedgerFields.preferredWeekday,
+            LedgerFields.preferredMonthDay,
+            LedgerFields.scheduleMonthDays,
+            LedgerFields.everyNWeeks,
+            LedgerFields.firstDueDate,
+          },
+          footerLine: outflow,
+          builder: (BuildContext ctx, bool show) => LoanScheduleFields(
+            terms: terms,
+            draft: draft,
+            today: today,
+            showAllErrors: show,
+          ),
+        ),
+        StepFlowPage(
+          id: 'review',
+          title: 'Check and roll over',
+          footerLine: outflow,
+          builder: (BuildContext ctx, bool _) => _review(view, draft, quote),
+        ),
+      ],
+    );
+  }
+
+  /// The settlement error once revealed (a FormGate field that is not a
+  /// text input, so it is read straight from the list).
+  String? _netErrorOf(List<FieldError> errors) {
+    for (final e in errors) {
+      if (e.field == _netField) return e.message;
+    }
+    return null;
+  }
+
+  Widget _review(ContractView view, ContractDraft draft, RolloverQuote quote) {
+    final c = view.contract;
+    final edit = _gate.saving ? null : _edit;
+    final rows = draft.schedule;
+    final label = AppTextStyles.labelMd.copyWith(
+      color: AppColors.textSecondary,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text('Handed over today', style: label),
+        Text(
+          formatInr(quote.netCash.isNegative ? Money.zero : quote.netCash),
+          key: const ValueKey<String>('review_net'),
+          style: AppTextStyles.currencyDisplayTabular,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        LoanReviewCard(
+          title: 'Old loan closes',
+          rows: <(String, String?)>[
+            ('Loan', loanName(c)),
+            ('Settled', formatInr(quote.settledOldOutstanding)),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
+        LoanReviewCard(
+          title: 'New loan',
+          rows: <(String, String?)>[
+            ('Sanctioned', formatInr(draft.sanctioned ?? Money.zero)),
+            ('Upfront interest', formatInr(quote.newUpfront)),
+            ('Settles old loan', formatInr(quote.settledOldOutstanding)),
+            ('Handed over', formatInr(quote.netCash)),
+          ],
+          onEdit: edit == null ? null : () => _edit('terms'),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        LoanReviewCard(
+          title: 'Schedule',
+          rows: <(String, String?)>[
+            ('Frequency', frequencyLabel(draft.frequency)),
+            (
+              'Installment',
+              draft.installmentAmount == null
+                  ? null
+                  : formatInr(draft.installmentAmount!),
+            ),
+            ('Installments', rows == null ? null : '${rows.length}'),
+            (
+              'First due',
+              rows == null || rows.isEmpty
+                  ? null
+                  : formatCivilDate(rows.first.dueDate),
+            ),
+          ],
+          onEdit: edit == null ? null : () => _edit('schedule'),
+        ),
+      ],
+    );
+  }
+
+  /// The running outflow line (key `rollover_outflow`).
+  Widget _outflowLine(ContractDraft draft, RolloverQuote quote) {
+    final cycles = draft.cycles;
+    final inst = draft.installmentAmount;
+    final net = quote.netCash.isNegative ? Money.zero : quote.netCash;
+    return Text(
+      'Outflow ${formatInr(net)}'
+      '${cycles != null && inst != null ? ' · $cycles × ${formatInr(inst)}' : ''}',
+      key: const ValueKey<String>('rollover_outflow'),
+      style: AppTextStyles.labelLgTabular,
     );
   }
 }

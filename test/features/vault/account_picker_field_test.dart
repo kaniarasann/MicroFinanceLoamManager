@@ -306,6 +306,7 @@ void main() {
         company: _vault(),
         extraOverrides: _accounts(),
       );
+      await showStep(t, 'terms');
       // Prefilled ₹1,00,000 over ₹64,000 outstanding → ₹36,000 net.
       expect(_picker, findsOneWidget);
       expect(find.text('Paid out from'), findsOneWidget);
@@ -322,6 +323,7 @@ void main() {
         initial: '/contracts/c1/rollover',
         extraOverrides: _accounts(),
       );
+      await showStep(t, 'terms');
       expect(_picker, findsNothing);
     });
   });
@@ -393,6 +395,7 @@ void _payoutWarningTests() {
         company: _vault(),
         extraOverrides: <Override>[..._accounts(), ..._flows()],
       );
+      await showStep(t, 'terms');
       // Prefilled ₹36,000 net out of Cash (₹10,000) → −₹26,000.
       expect(_warning, findsOneWidget);
       expect(find.textContaining('Cash has ₹10,000'), findsOneWidget);
@@ -428,6 +431,7 @@ void _payoutWarningTests() {
         initial: '/contracts/c1/rollover',
         extraOverrides: <Override>[..._accounts(), ..._flows()],
       );
+      await showStep(t, 'terms');
       // Without a Vault there is no picker, so no warning either.
       expect(_warning, findsNothing);
     });
