@@ -9,6 +9,7 @@ import 'package:nordic_ledger/core/money/money.dart';
 import 'package:nordic_ledger/core/theme/app_theme.dart';
 import 'package:nordic_ledger/domain/ledger/vault_ledger.dart';
 import 'package:nordic_ledger/domain/models/models.dart';
+import 'package:nordic_ledger/features/contracts/presentation/widgets/loan_review_card.dart';
 import 'package:nordic_ledger/features/payments/presentation/screens/combined_payment_sheet.dart';
 import 'package:nordic_ledger/features/vault/application/vault_providers.dart'
     hide vaultSettings;
@@ -40,6 +41,16 @@ List<Override> _accounts() => <Override>[
 ];
 
 final Finder _picker = find.byKey(const ValueKey<String>('account_picker'));
+
+/// A Review card with the row "Paid out from" = [value] (null: no such row).
+Finder _paidFrom(String? value) => find.byWidgetPredicate(
+  (Widget w) =>
+      w is LoanReviewCard &&
+      w.rows.any(
+        ((String, String?) r) =>
+            r.$1 == 'Paid out from' && (value == null || r.$2 == value),
+      ),
+);
 
 String? _shown(WidgetTester t) => t
     .widget<DropdownButtonFormField<String>>(
@@ -325,6 +336,25 @@ void main() {
       );
       await showStep(t, 'terms');
       expect(_picker, findsNothing);
+      await showStep(t, 'review');
+      expect(_paidFrom(null), findsNothing);
+    });
+
+    testWidgets('Review shows the picked "Paid out from" account', (
+      WidgetTester t,
+    ) async {
+      await pumpPayments(
+        t,
+        initial: '/contracts/c1/rollover',
+        company: _vault(),
+        extraOverrides: _accounts(),
+      );
+      await showStep(t, 'review');
+      expect(_paidFrom('Cash'), findsOneWidget);
+      await showStep(t, 'terms');
+      await _pick(t, 'SBI');
+      await showStep(t, 'review');
+      expect(_paidFrom('SBI'), findsOneWidget);
     });
   });
 
@@ -356,6 +386,27 @@ void main() {
       );
       await showStep(t, 'amount');
       expect(_picker, findsNothing);
+      await showStep(t, 'review');
+      expect(_paidFrom(null), findsNothing);
+    });
+
+    testWidgets('Review shows the picked "Paid out from" account', (
+      WidgetTester t,
+    ) async {
+      await pumpContracts(
+        t,
+        initial: '/contracts/new',
+        company: _vault(),
+        extraOverrides: _accounts(),
+      );
+      await showStep(t, 'amount');
+      await typeInto(t, 'sanctioned_field', '50000');
+      await showStep(t, 'review');
+      expect(_paidFrom('Cash'), findsOneWidget);
+      await showStep(t, 'amount');
+      await _pick(t, 'SBI');
+      await showStep(t, 'review');
+      expect(_paidFrom('SBI'), findsOneWidget);
     });
   });
 }

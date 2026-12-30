@@ -17,6 +17,33 @@ import '../../application/vault_providers.dart';
 import '../vault_form_support.dart' show vaultPickableAccounts;
 import 'vault_negative_warning.dart';
 
+/// The account [AccountPickerField] shows for [type] / [picked] /
+/// [paymentMode], or null when it shows no picker (no Vault, a collector,
+/// or accounts still loading). Review pages use this to name the account.
+VaultAccount? shownPickerAccount(
+  WidgetRef ref, {
+  required TxType type,
+  required String? picked,
+  PaymentMode? paymentMode,
+}) {
+  final stamp = ref.watch(accountStampProvider);
+  if (!stamp.showPicker) return null;
+  final accounts = vaultPickableAccounts(
+    ref.watch(vaultAccountsProvider).value ?? const <VaultAccount>[],
+  );
+  if (accounts.isEmpty) return null;
+  VaultAccount? byId(String? id) {
+    for (final a in accounts) {
+      if (a.id == id) return a;
+    }
+    return null;
+  }
+
+  return byId(picked ?? stamp.defaultFor(type, paymentMode: paymentMode)) ??
+      byId(cashAccountId) ??
+      accounts.first;
+}
+
 /// The Vault **Account** picker of the loan and payment flows (E-1, Gate 1;
 /// Stitch v13): "Paid out from" on a disbursement, "Into account" on a
 /// payment.
@@ -66,18 +93,20 @@ class AccountPickerField extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // No Vault, a collector, or still loading: nothing to pick (a save now
+    // stamps the default).
+    final shown = shownPickerAccount(
+      ref,
+      type: type,
+      picked: picked,
+      paymentMode: paymentMode,
+    );
+    if (shown == null) return const SizedBox.shrink();
     final stamp = ref.watch(accountStampProvider);
-    if (!stamp.showPicker) return const SizedBox.shrink();
     final accounts = vaultPickableAccounts(
       ref.watch(vaultAccountsProvider).value ?? const <VaultAccount>[],
     );
-    // Still loading: nothing to pick yet (a save now stamps the default).
-    if (accounts.isEmpty) return const SizedBox.shrink();
-    bool offered(String? id) => accounts.any((VaultAccount a) => a.id == id);
-    final wanted = picked ?? stamp.defaultFor(type, paymentMode: paymentMode);
-    final value = offered(wanted)
-        ? wanted!
-        : (offered(cashAccountId) ? cashAccountId : accounts.first.id);
+    final value = shown.id;
     final payout = type == TxType.disbursement;
     final defaultBank = stamp.defaultBankId;
 

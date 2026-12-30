@@ -14,6 +14,8 @@ import '../../../../core/widgets/form_gate.dart';
 import '../../../../core/widgets/step_flow.dart';
 import '../../../../core/phone/indian_phone.dart';
 import '../../../../core/time/civil_date.dart';
+import '../../../../domain/activity/activity_builder.dart'
+    show vaultAccountLabel;
 import '../../../../domain/ledger/onboarding.dart' show earliestNewLoanStart;
 import '../../../../domain/ledger/validators.dart' show LedgerFields;
 import '../../application/loan_label.dart' show frequencyLabel;
@@ -606,6 +608,12 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
         (isInterest ? interest.sanctioned : draft.sanctioned) ?? Money.zero;
     final net = isInterest ? interest.netDisbursed : draft.netDisbursed;
     final frequency = isInterest ? interest.frequency : draft.frequency;
+    final startedOn = isInterest ? interest.disbursedOn : draft.disbursedOn;
+    final account = shownPickerAccount(
+      ref,
+      type: TxType.disbursement,
+      picked: _accountId,
+    );
     final String repays;
     final List<(String, String?)> schedule;
     if (isInterest) {
@@ -657,7 +665,12 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Text('Paid out today', style: _label),
+        Text(
+          startedOn == ref.watch(todayProvider)
+              ? 'Paid out today'
+              : 'Paid out on ${formatCivilDate(startedOn)}',
+          style: _label,
+        ),
         Text(
           formatInr(net),
           key: const ValueKey<String>('review_net'),
@@ -691,16 +704,28 @@ class _CreateContractScreenState extends ConsumerState<CreateContractScreen> {
         LoanReviewCard(
           title: 'Loan',
           rows: <(String, String?)>[
-            (
-              'Interest',
-              isInterest ? 'Interest per period' : 'Upfront interest',
-            ),
-            ('Sanctioned', formatInr(sanctioned)),
-            if (isInterest)
-              ('Fee', formatInr(interest.fee))
-            else
+            ('Type', isInterest ? 'Interest per period' : 'Upfront interest'),
+            if (isInterest) ...<(String, String?)>[
+              ('Principal', formatInr(sanctioned)),
+              ('Processing fee', formatInr(interest.fee)),
+              (
+                'Repayment style',
+                interest.isFixed ? 'Fixed principal + interest' : 'Open-ended',
+              ),
+              if (interest.isFixed)
+                (
+                  'Principal per period',
+                  interest.principalPerPeriod == null
+                      ? null
+                      : formatInr(interest.principalPerPeriod!),
+                ),
+            ] else ...<(String, String?)>[
+              ('Sanctioned', formatInr(sanctioned)),
               ('Upfront interest', formatInr(draft.upfront)),
+            ],
             ('Paid out', formatInr(net)),
+            if (account != null) ('Paid out from', vaultAccountLabel(account)),
+            ('Loan start date', formatCivilDate(startedOn)),
           ],
           onEdit: edit == null ? null : () => _edit('amount'),
         ),

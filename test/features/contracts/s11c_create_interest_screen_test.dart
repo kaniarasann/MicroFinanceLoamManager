@@ -1,6 +1,7 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nordic_ledger/features/contracts/presentation/widgets/loan_review_card.dart';
 
 import '../../helpers/step_flow_driver.dart';
 import 'contract_test_support.dart';
@@ -54,6 +55,19 @@ Future<void> _submit(WidgetTester tester) async {
   await _tapKey(tester, 'create_contract_submit');
 }
 
+/// A Review card holding both [label] and [value].
+Finder _reviewRow(String label, String value) => find.byWidgetPredicate(
+  (Widget w) =>
+      w is LoanReviewCard &&
+      w.rows.any(((String, String?) r) => r.$1 == label && r.$2 == value),
+);
+
+/// A Review card with a row labelled [label].
+Finder _reviewLabel(String label) => find.byWidgetPredicate(
+  (Widget w) =>
+      w is LoanReviewCard && w.rows.any(((String, String?) r) => r.$1 == label),
+);
+
 /// [text] inside the upfront schedule preview card.
 Finder _inPreview(String text) => find.descendant(
   of: find.byKey(k('schedule_preview')),
@@ -81,6 +95,35 @@ String _split(int seq, WidgetTester tester) =>
     tester.widget<Text>(find.byKey(k('interest_preview_split_$seq'))).data!;
 
 void main() {
+  testWidgets('interest Review: the input labels and the repayment terms', (
+    WidgetTester tester,
+  ) async {
+    await _pumpInterest(tester);
+    await typeInto(tester, 'sanctioned_field', '10000');
+    await typeInto(tester, 'interest_rate_field', '2');
+    await typeInto(tester, 'upfront_flat_field', '200');
+    await showStep(tester, 'review');
+    expect(_reviewRow('Principal', '₹10,000'), findsOneWidget);
+    expect(_reviewRow('Processing fee', '₹200'), findsOneWidget);
+    expect(_reviewRow('Repayment style', 'Open-ended'), findsOneWidget);
+    expect(_reviewLabel('Principal per period'), findsNothing);
+    expect(_reviewLabel('Sanctioned'), findsNothing);
+    expect(_reviewLabel('Fee'), findsNothing);
+    expect(_reviewLabel('Interest'), findsNothing); // the kind sits on page 2
+
+    await showStep(tester, 'amount');
+    await tester.ensureVisible(find.text('Fixed principal + interest'));
+    await tester.tap(find.text('Fixed principal + interest'));
+    await tester.pump();
+    await typeInto(tester, 'principal_per_period_field', '1000');
+    await showStep(tester, 'review');
+    expect(
+      _reviewRow('Repayment style', 'Fixed principal + interest'),
+      findsOneWidget,
+    );
+    expect(_reviewRow('Principal per period', '₹1,000'), findsOneWidget);
+  });
+
   for (final (width, scale) in _variants) {
     final tag = '@${width.toInt()} ×$scale';
 

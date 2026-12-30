@@ -16,6 +16,8 @@ import '../../../../core/widgets/step_flow.dart';
 import '../../../../core/time/civil_date.dart';
 import '../../../contracts/application/loan_label.dart' show frequencyLabel;
 import '../../../contracts/presentation/widgets/loan_review_card.dart';
+import '../../../../domain/activity/activity_builder.dart'
+    show vaultAccountLabel;
 import '../../../../domain/ledger/ledger.dart';
 import '../../../../domain/models/models.dart';
 import '../../../company/application/company_providers.dart';
@@ -336,6 +338,10 @@ class _RolloverScreenState extends ConsumerState<RolloverScreen> {
     final c = view.contract;
     final edit = _gate.saving ? null : _edit;
     final rows = draft.schedule;
+    // The picker shows only when cash is handed over; so does this row.
+    final account = quote.netCash.isPositive
+        ? shownPickerAccount(ref, type: TxType.disbursement, picked: _accountId)
+        : null;
     final label = AppTextStyles.labelMd.copyWith(
       color: AppColors.textSecondary,
     );
@@ -364,6 +370,7 @@ class _RolloverScreenState extends ConsumerState<RolloverScreen> {
             ('Upfront interest', formatInr(quote.newUpfront)),
             ('Settles old loan', formatInr(quote.settledOldOutstanding)),
             ('Handed over', formatInr(quote.netCash)),
+            if (account != null) ('Paid out from', vaultAccountLabel(account)),
           ],
           onEdit: edit == null ? null : () => _edit('terms'),
         ),

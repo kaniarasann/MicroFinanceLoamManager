@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nordic_ledger/domain/models/models.dart';
 import 'package:nordic_ledger/features/contracts/presentation/screens/onboard_contract_screen.dart';
+import 'package:nordic_ledger/features/contracts/presentation/widgets/loan_review_card.dart';
 
 import '../../helpers/step_flow_driver.dart';
 import 'contract_test_support.dart';
@@ -13,6 +14,13 @@ LedgerSeed _oneBorrower() => LedgerSeed()..borrowers.add(anita());
 const String _flow = 'new_loan';
 
 Finder _page(String id) => find.byKey(k('${_flow}_page_$id'));
+
+/// A Review card holding both [label] and [value].
+Finder _reviewRow(String label, String value) => find.byWidgetPredicate(
+  (Widget w) =>
+      w is LoanReviewCard &&
+      w.rows.any(((String, String?) r) => r.$1 == label && r.$2 == value),
+);
 
 void main() {
   // Today: Tue 7 Nov 2023 (fixtureClock).
@@ -322,6 +330,35 @@ void main() {
     ))!.docs.single.data();
     expect(c['disbursedOn'], '2023-11-06');
     expect(c['firstDueDate'], '2023-11-13');
+  });
+
+  testWidgets('Review names the payout date: today, or the backdated day', (
+    WidgetTester tester,
+  ) async {
+    await pumpContracts(tester, initial: newLoan, seed: _oneBorrower());
+    await goToStep(tester, _flow, 'amount');
+    await typeInto(tester, 'sanctioned_field', '100000');
+    await goToStep(tester, _flow, 'schedule');
+    await typeInto(tester, 'installment_field', '10000');
+    await showStep(tester, 'review');
+    expect(find.text('Paid out today'), findsOneWidget);
+    expect(_reviewRow('Loan start date', '7 Nov 2023'), findsOneWidget);
+
+    await showStep(tester, 'schedule');
+    await tester.tap(find.byKey(k('disbursed_on_field')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(DatePickerDialog),
+        matching: find.text('6'),
+      ),
+    );
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await showStep(tester, 'review');
+    expect(find.text('Paid out today'), findsNothing);
+    expect(find.text('Paid out on 6 Nov 2023'), findsOneWidget);
+    expect(_reviewRow('Loan start date', '6 Nov 2023'), findsOneWidget);
   });
 
   testWidgets('create & disburse: one batch, then the contract page', (
