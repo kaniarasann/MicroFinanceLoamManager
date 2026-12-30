@@ -73,7 +73,8 @@ void main() {
             find.text('8 instalments: 7 × ₹20,000 + last ₹10,000'),
             findsOneWidget,
           );
-          expect(find.text('+5 more · Maturity 2 Jan 2024'), findsOneWidget);
+          expect(find.byKey(k('preview_row_8')), findsOneWidget);
+          expect(find.byKey(k('preview_row_9')), findsNothing);
           expect(
             find.text('Outflow ₹1,35,000 · 7 × ₹20,000 + last ₹10,000'),
             findsOneWidget,
@@ -101,7 +102,8 @@ void main() {
           find.text('7 instalments: 6 × ₹20,000 + last ₹30,000'),
           findsOneWidget,
         );
-        expect(find.text('+4 more · Maturity 26 Dec 2023'), findsOneWidget);
+        expect(find.byKey(k('preview_row_7')), findsOneWidget);
+        expect(find.byKey(k('preview_row_8')), findsNothing);
         expect(
           find.text('Outflow ₹1,35,000 · 6 × ₹20,000 + last ₹30,000'),
           findsOneWidget,

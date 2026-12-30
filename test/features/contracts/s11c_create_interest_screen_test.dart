@@ -275,7 +275,7 @@ void main() {
       expect(_inPreview('Thu, 16 Nov 2023'), findsOneWidget);
       expect(_inPreview('Fri, 1 Dec 2023'), findsOneWidget);
       expect(_inPreview('Sat, 16 Dec 2023'), findsOneWidget);
-      expect(find.text('+1 more · Maturity 1 Jan 2024'), findsOneWidget);
+      expect(_inPreview('Mon, 1 Jan 2024'), findsOneWidget);
 
       // Move the 1st to the 5th: 16 Nov, 5 Dec, 16 Dec, then 5 Jan.
       await _tapKey(tester, 'semi_day_0');
@@ -289,7 +289,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('5th'), findsOneWidget);
       expect(_inPreview('Tue, 5 Dec 2023'), findsOneWidget);
-      expect(find.text('+1 more · Maturity 5 Jan 2024'), findsOneWidget);
+      expect(_inPreview('Fri, 5 Jan 2024'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await _submit(tester);
@@ -324,7 +324,7 @@ void main() {
       expect(_inPreview('Mon, 13 Nov 2023'), findsOneWidget);
       expect(_inPreview('Mon, 27 Nov 2023'), findsOneWidget);
       expect(_inPreview('Mon, 11 Dec 2023'), findsOneWidget);
-      expect(find.text('+1 more · Maturity 25 Dec 2023'), findsOneWidget);
+      expect(_inPreview('Mon, 25 Dec 2023'), findsOneWidget);
 
       await _tapKey(tester, 'every_n_weeks_picker');
       await tester.pumpAndSettle();
@@ -332,7 +332,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(_inPreview('Mon, 4 Dec 2023'), findsOneWidget);
       expect(_inPreview('Mon, 25 Dec 2023'), findsOneWidget);
-      expect(find.text('+1 more · Maturity 15 Jan 2024'), findsOneWidget);
+      expect(_inPreview('Mon, 15 Jan 2024'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await _submit(tester);

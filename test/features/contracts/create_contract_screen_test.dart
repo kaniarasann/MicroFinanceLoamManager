@@ -172,7 +172,9 @@ void main() {
     expect(find.text('Outflow ₹45,000'), findsOneWidget);
   });
 
-  testWidgets('cycles, maturity and preview rows', (WidgetTester tester) async {
+  testWidgets('cycles, maturity and every preview row', (
+    WidgetTester tester,
+  ) async {
     await pumpContracts(tester, initial: newLoan, seed: _oneBorrower());
     await goToStep(tester, _flow, 'amount');
     await typeInto(tester, 'sanctioned_field', '100000');
@@ -182,9 +184,10 @@ void main() {
     expect(find.text('4 cycles'), findsOneWidget);
     expect(find.byKey(k('preview_row_1')), findsOneWidget);
     expect(find.byKey(k('preview_row_3')), findsOneWidget);
-    expect(find.byKey(k('preview_row_4')), findsNothing);
+    expect(find.byKey(k('preview_row_4')), findsOneWidget);
+    expect(find.byKey(k('preview_row_5')), findsNothing);
     expect(find.text('₹30,000'), findsNWidgets(3));
-    expect(find.text('+1 more · Maturity 5 Dec 2023'), findsOneWidget);
+    expect(find.byKey(k('preview_more')), findsNothing);
     expect(find.text('Maturity 5 Dec 2023'), findsOneWidget);
     expect(
       find.text('Outflow ₹1,00,000 · 3 × ₹30,000 + last ₹10,000'),
