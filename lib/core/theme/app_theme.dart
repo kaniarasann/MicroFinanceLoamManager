@@ -229,6 +229,10 @@ abstract final class AppSizes {
   static const double splashProgressWidth = 160;
   static const double progressBarHeight = 4;
 
+  /// Step flows: a choice card's minimum height and its selected border.
+  static const double choiceCardMinHeight = 96;
+  static const double choiceCardSelectedBorder = 2;
+
   /// Google "G" mark inside the sign-in button.
   static const double googleMark = 20;
 
