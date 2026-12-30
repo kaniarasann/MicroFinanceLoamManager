@@ -271,6 +271,78 @@ void main() {
       );
     }
 
+    testWidgets('entries are grouped under month headers', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        initial: '/contracts/c1/timeline',
+        seed: _seedUpfront,
+        today: kStitchToday,
+      );
+      final months = <(String, String)>[
+        ('2023-12', 'December 2023'),
+        ('2023-11', 'November 2023'),
+        ('2023-10', 'October 2023'),
+      ];
+      final ys = <double>[
+        for (final (String key, String label) in months)
+          tester
+              .getTopLeft(
+                find.descendant(
+                  of: find.byKey(k('month_$key')),
+                  matching: find.text(label),
+                ),
+              )
+              .dy,
+      ];
+      for (var i = 1; i < ys.length; i++) {
+        expect(ys[i], greaterThan(ys[i - 1]), reason: months[i].$2);
+      }
+      // A month's first day sits below its header, above the next month.
+      final nov22 = tester.getTopLeft(find.byKey(k('day_2023-11-22'))).dy;
+      expect(nov22, greaterThan(ys[1]));
+      expect(nov22, lessThan(ys[2]));
+      expect(find.byKey(k('timeline_rail_2023-11')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('balance shows only on balance-changing rows', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        initial: '/contracts/c1/timeline',
+        seed: _seedUpfront,
+        today: kStitchToday,
+      );
+      String bal(String id) =>
+          tester.widget<Text>(find.byKey(k('bal_$id'))).data!;
+      // Created: the sanctioned amount; the reversal: the balance after it.
+      expect(bal('created:c1'), 'Bal ₹1,00,000');
+      expect(bal('tx-r'), 'Bal ₹70,000');
+      // A promise and a file move no balance.
+      expect(find.byKey(k('bal_pr-1')), findsNothing);
+      expect(find.byKey(k('bal_att-1')), findsNothing);
+    });
+
+    testWidgets('a reversed row shows no balance and keeps its tag', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        initial: '/contracts/c1/timeline',
+        seed: _seedUpfront,
+        today: kStitchToday,
+      );
+      expect(find.byKey(k('bal_tx-4')), findsNothing);
+      expect(
+        find.descendant(of: _tileOf('tx-4'), matching: find.text('Reversed')),
+        findsOneWidget,
+      );
+      expect(find.byKey(k('bal_tx-3')), findsOneWidget);
+    });
+
     testWidgets('semantics summary of the chart', (WidgetTester tester) async {
       final handle = tester.ensureSemantics();
       await _pump(

@@ -265,6 +265,12 @@ abstract final class AppSizes {
   /// Contract timeline: overdue left rail width.
   static const double timelineRail = 4;
 
+  /// Loan timeline (activity list): the status dot, the rail line behind
+  /// the dots and the column that holds them.
+  static const double timelineDot = 12;
+  static const double timelineLine = 2;
+  static const double timelineDotColumn = 24;
+
   /// Dashed border of auto-extension rows: dash and gap length.
   static const double dashLength = 6;
   static const double dashGap = 4;
