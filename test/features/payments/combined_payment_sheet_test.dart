@@ -230,6 +230,11 @@ void main() {
           pays.map((Map<String, dynamic> p) => p['groupId']).toSet(),
           hasLength(1),
         );
+        // Owner, 2026-12-30: Cash is the default mode.
+        expect(
+          pays.map((Map<String, dynamic> p) => p['mode']).toSet(),
+          <String>{'cash'},
+        );
         final acts = (await tester.runAsync(() => _combinedActivity(db)))!;
         expect(acts, hasLength(1));
         // The sheet closed; the snackbar offers the receipt.

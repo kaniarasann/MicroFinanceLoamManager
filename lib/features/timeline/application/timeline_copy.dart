@@ -26,6 +26,23 @@ String timelineDayLabel(CivilDate day, CivilDate today) {
   return _day(day, today);
 }
 
+/// Month header: "December 2026".
+String timelineMonthLabel(CivilDate day) =>
+    '${civilMonthName(day.month)} ${day.year}';
+
+/// The receivable (or, on an interest loan, the principal) after [e], for
+/// the row's "Bal ₹…": only on entries that set or move it, and never on
+/// a reversed / undone one.
+Money? timelineBalanceAfter(TimelineEntry e) {
+  if (e.reversed || e.undone) return null;
+  return switch (e.effect) {
+    BalanceChangeEffect(:final after) => after,
+    InterestSplitEffect(:final principalAfter) => principalAfter,
+    LoanTermsEffect(:final sanctioned) => sanctioned,
+    _ => null,
+  };
+}
+
 /// The entry's title.
 String timelineEntryLabel(TimelineEntry e) {
   final fx = e.effect;

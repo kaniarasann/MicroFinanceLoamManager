@@ -368,6 +368,7 @@ class ContractActions {
     String? notes,
     String? purpose,
     String? name,
+    int? tenure,
     List<PreparedAttachment> attachments = const <PreparedAttachment>[],
   }) async {
     final actor = await _actor();
@@ -406,6 +407,7 @@ class ContractActions {
               notes: notes,
               purpose: purpose,
               name: name,
+              tenure: tenure,
               stampAccounts: stamp.stamps,
               defaultBankAccountId: stamp.defaultBankId,
               attachments: attachments,

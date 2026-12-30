@@ -36,6 +36,7 @@ void main() {
     CivilDate? firstDue,
     int upfrontInput = 500000,
     String? previousRef = '  Book 3 / 117 ',
+    int? tenure,
   }) => OnboardContractCommand(
     cid: kCid,
     borrower: anita(),
@@ -55,6 +56,7 @@ void main() {
     previousRef: previousRef,
     guarantor: 'Mohan',
     purpose: 'Shop stock',
+    tenure: tenure,
   );
 
   /// ₹36,600 daily ₹100 → 366 rows, disbursed 400 days ago: the largest
@@ -240,6 +242,27 @@ void main() {
       final p = await projectSaved(r.id);
       expect(p.overdueCount, 10);
       expect(p.overdueAmount, rs(100000));
+    });
+
+    test(
+      'a tenure of 7: 6 × ₹10,000 + last ₹40,000, as on a new loan',
+      () async {
+        final r = await onboardAll(weekly(previousRef: null, tenure: 7));
+        expect((await contractRaw(r.id))['baseInstallmentCount'], 7);
+        final rows = (await all('installments'))
+          ..sort((a, b) => (a['seq'] as int).compareTo(b['seq'] as int));
+        expect(rows.map((m) => m['amountDuePaise']), <int>[
+          for (var i = 0; i < 6; i++) 1000000,
+          4000000,
+        ]);
+      },
+    );
+
+    test('a tenure above the blank count is rejected', () async {
+      expect(
+        validateOnboardCommand(weekly(tenure: 11)).map((e) => e.field),
+        contains(LedgerFields.installmentCount),
+      );
     });
 
     test('upfront ₹0 is allowed: net = sanctioned', () async {

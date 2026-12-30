@@ -4,6 +4,7 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../helpers/step_flow_driver.dart';
 import 'contract_test_support.dart';
 import 'contract_widget_harness.dart';
 
@@ -25,14 +26,17 @@ Future<FakeFirebaseFirestore> _pump(
   seed: _oneBorrower(),
 );
 
+/// Picks the interest kind on its page, then shows the amount page.
 Future<void> _tapKind(WidgetTester tester, String label) async {
+  await showStep(tester, 'kind');
   final f = find.descendant(
-    of: find.byKey(k('contract_kind_toggle')),
+    of: find.byKey(k('contract_kind_choice')),
     matching: find.text(label),
   );
   await tester.ensureVisible(f);
   await tester.tap(f);
   await tester.pump();
+  await showStep(tester, 'amount');
 }
 
 Future<void> _tapKey(WidgetTester tester, String key) async {
@@ -56,7 +60,9 @@ void main() {
     WidgetTester tester,
   ) async {
     await _pump(tester);
+    await showStep(tester, 'amount');
     await typeInto(tester, 'sanctioned_field', '100000');
+    await showStep(tester, 'schedule');
     await typeInto(tester, 'installment_field', '30000');
     final before = find
         .descendant(
@@ -69,10 +75,12 @@ void main() {
     expect(before, isNotEmpty);
 
     await _tapKind(tester, 'Interest per period');
+    await showStep(tester, 'schedule');
     expect(find.byKey(k('installment_field')), findsNothing);
     await _tapKind(tester, 'Upfront interest');
 
     expect(_fieldText(tester, 'sanctioned_field'), contains('1,00,000'));
+    await showStep(tester, 'schedule');
     expect(_fieldText(tester, 'installment_field'), contains('30,000'));
     final after = find
         .descendant(
@@ -94,11 +102,15 @@ void main() {
 
     await typeInto(tester, 'interest_rate_field', '0');
     expect(find.text(_rateError), findsOneWidget);
+    await showStep(tester, 'schedule');
     expect(find.byKey(k('interest_preview')), findsNothing);
+    await showStep(tester, 'amount');
 
     await typeInto(tester, 'interest_rate_field', '50.01');
     expect(find.text(_rateError), findsOneWidget);
+    await showStep(tester, 'schedule');
     expect(find.byKey(k('interest_preview')), findsNothing);
+    await showStep(tester, 'amount');
 
     await typeInto(tester, 'interest_rate_field', '50');
     expect(find.text(_rateError), findsNothing);
@@ -134,12 +146,16 @@ void main() {
       find.text('Principal per period cannot exceed the principal.'),
       findsOneWidget,
     );
+    await showStep(tester, 'review');
     await _tapKey(tester, 'create_contract_submit');
     await pumpFrames(tester);
     final snap = await tester.runAsync(
       () => db.collection('companies/$kCid/contracts').get(),
     );
     expect(snap!.docs, isEmpty);
+    // Save jumped back to the page with the error.
+    await tester.pumpAndSettle();
+    expect(find.byKey(k('new_loan_page_amount')), findsOneWidget);
 
     // Exactly the principal: one period.
     await typeInto(tester, 'principal_per_period_field', '10000');
@@ -157,6 +173,7 @@ void main() {
   ) async {
     await _pump(tester);
     await _tapKind(tester, 'Interest per period');
+    await showStep(tester, 'schedule');
     await _tapKey(tester, 'frequency_custom');
     await _tapKey(tester, 'every_n_weeks_picker');
     await tester.pumpAndSettle();
@@ -177,6 +194,7 @@ void main() {
     await _tapKind(tester, 'Interest per period');
     await typeInto(tester, 'sanctioned_field', '10000');
     await typeInto(tester, 'interest_rate_field', '2');
+    await showStep(tester, 'schedule');
     await _tapKey(tester, 'frequency_semiMonthly');
 
     // Day 1 → 15 (16 is the other day and is disabled).
@@ -205,6 +223,7 @@ void main() {
     expect(find.text('Fri, 15 Dec'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
+    await showStep(tester, 'review');
     await _tapKey(tester, 'create_contract_submit');
     await pumpFrames(tester);
     final contracts = await tester.runAsync(
@@ -240,7 +259,11 @@ void main() {
     await tester.tap(find.text('Fixed principal + interest'));
     await tester.pump();
     await typeInto(tester, 'principal_per_period_field', '1000');
+    expect(tester.takeException(), isNull);
+    await showStep(tester, 'schedule');
     await _tapKey(tester, 'frequency_semiMonthly');
+    expect(tester.takeException(), isNull);
+    await showStep(tester, 'review');
     expect(tester.takeException(), isNull);
   });
 }

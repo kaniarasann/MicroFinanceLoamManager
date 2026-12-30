@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nordic_ledger/core/widgets/step_flow.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nordic_ledger/core/firebase/converters.dart';
 import 'package:nordic_ledger/core/sync/attachment_outbox.dart';
@@ -16,6 +17,7 @@ import 'package:nordic_ledger/features/contracts/presentation/screens/create_con
     show loanAttachmentsHelper;
 
 import '../../core/sync/outbox_test_support.dart';
+import '../../helpers/step_flow_driver.dart';
 import 'contract_test_support.dart';
 import 'contract_widget_harness.dart';
 
@@ -82,6 +84,11 @@ Future<void> _addPdf(WidgetTester t) async {
   await _tapKey(t, 'attachment_confirm');
 }
 
+/// Shows the step flow's optional details page (where the field lives).
+Future<void> _toDetails(WidgetTester t) async {
+  if (find.byType(StepFlow).evaluate().isNotEmpty) await showStep(t, 'details');
+}
+
 String _count(WidgetTester t) =>
     t.widget<Text>(find.byKey(k('pending_attachment_count'))).data!;
 
@@ -111,6 +118,7 @@ void main() {
             seed: _seed(),
             extraOverrides: fakes(),
           );
+          await _toDetails(t);
           final field = find.byKey(k('pending_attachments'));
           // The form is a lazy list: scroll until the field is built.
           await t.scrollUntilVisible(
@@ -147,6 +155,7 @@ void main() {
         seed: _seed(),
         extraOverrides: fakes(),
       );
+      await _toDetails(t);
       for (var i = 0; i < 10; i++) {
         await _addPdf(t);
       }
@@ -168,6 +177,7 @@ void main() {
         seed: _seed(),
         extraOverrides: fakes(),
       );
+      await _toDetails(t);
       await _addPdf(t);
       await _addPdf(t);
       await _addPdf(t);
@@ -217,9 +227,13 @@ void main() {
         attachmentOutboxProvider.overrideWith((Ref ref) async => outbox),
       ],
     );
+    await showStep(t, 'amount');
     await typeInto(t, 'sanctioned_field', '30000');
+    await showStep(t, 'schedule');
     await typeInto(t, 'installment_field', '10000');
+    await showStep(t, 'details');
     await _addPdf(t);
+    await showStep(t, 'review');
     await t.ensureVisible(find.byKey(k('create_contract_submit')));
     await t.tap(find.byKey(k('create_contract_submit')));
     for (var i = 0; i < 30; i++) {
@@ -228,7 +242,7 @@ void main() {
       );
       await t.pump(const Duration(milliseconds: 200));
     }
-    final err = find.byKey(k('create_contract_error'));
+    final err = find.byKey(k('step_flow_error'));
     if (err.evaluate().isNotEmpty) fail(t.widget<Text>(err).data!);
     final docs = await t.runAsync(() => TypedRefs(db).attachments(kCid).get());
     expect(docs!.docs, hasLength(1));

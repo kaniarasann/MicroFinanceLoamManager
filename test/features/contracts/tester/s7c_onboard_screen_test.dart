@@ -20,6 +20,7 @@ import 'package:nordic_ledger/features/contracts/presentation/screens/create_con
 import 'package:nordic_ledger/features/contracts/presentation/screens/onboard_contract_screen.dart';
 import 'package:nordic_ledger/features/dashboard/presentation/screens/dashboard_screen.dart';
 
+import '../../../helpers/step_flow_driver.dart';
 import '../contract_test_support.dart';
 import '../contract_widget_harness.dart' show k, pumpFrames, typeInto;
 import '../../borrowers/profile_test_helpers.dart';
@@ -167,10 +168,20 @@ Future<void> _weeklyTerms(
   WidgetTester tester, {
   String upfront = '5000',
 }) async {
+  await showStep(tester, 'original');
   await typeInto(tester, 'sanctioned_field', '100000');
   await typeInto(tester, 'upfront_flat_field', upfront);
-  await typeInto(tester, 'installment_field', '10000');
   await _pickDate(tester, 'disbursed_on_field', _disbursed);
+  await showStep(tester, 'schedule');
+  await typeInto(tester, 'installment_field', '10000');
+  await showStep(tester, 'collected');
+}
+
+/// The "As of today" preview: the side pane when expanded, else its page.
+Future<void> _showPreview(WidgetTester tester) async {
+  if (find.byKey(k('onboard_preview_pane')).evaluate().isEmpty) {
+    await showStep(tester, 'today');
+  }
 }
 
 Future<void> _itemisedMode(WidgetTester tester) async {
@@ -180,6 +191,7 @@ Future<void> _itemisedMode(WidgetTester tester) async {
 }
 
 Future<void> _submit(WidgetTester tester) async {
+  await showStep(tester, 'review');
   await tester.ensureVisible(find.byKey(k('onboard_submit')));
   await tester.tap(find.byKey(k('onboard_submit')));
   await pumpFrames(tester);
@@ -231,7 +243,9 @@ void main() {
     ) async {
       final (:db, :router) = await _pump(tester, initial: _onboard);
       await _weeklyTerms(tester);
+      await showStep(tester, 'details');
       await typeInto(tester, 'previous_ref_field', 'Book 3 / 117');
+      await showStep(tester, 'collected');
       await typeInto(tester, 'opening_total_field', '55000');
       await tester.pumpAndSettle();
       // Rows 1–9 are before today; ₹55,000 covers 1–5 and part of 6.
@@ -242,6 +256,7 @@ void main() {
         ),
         findsOneWidget,
       );
+      await _showPreview(tester);
       expect(
         find.text('4 installments · highest 28 days late'),
         findsOneWidget,
@@ -371,6 +386,7 @@ void main() {
       await _weeklyTerms(tester);
       await typeInto(tester, 'opening_total_field', '55000');
       await tester.pumpAndSettle();
+      await showStep(tester, 'review');
       await tester.ensureVisible(find.byKey(k('onboard_submit')));
       await tester.tap(find.byKey(k('onboard_submit')));
       await pumpFrames(tester);
@@ -449,13 +465,16 @@ void main() {
       await tester.tap(find.byKey(k('past_payment_save')));
       await tester.pumpAndSettle();
       expect(find.byKey(k('past_payment_error_0')), findsNothing);
+      await showStep(tester, 'original');
       await _pickDate(tester, 'disbursed_on_field', d(2023, 9, 1));
+      await showStep(tester, 'collected');
       expect(
         find.text('A payment cannot be dated before the disbursement date.'),
         findsOneWidget,
       );
       await _submit(tester);
-      expect(find.byKey(k('onboard_fix_fields')), findsOneWidget);
+      // Save jumped back to the page with the row error.
+      expect(find.byKey(k('existing_loan_page_collected')), findsOneWidget);
       expect(await _docs(tester, db, 'contracts'), isEmpty);
     });
 
@@ -504,6 +523,7 @@ void main() {
     testWidgets('Disbursed on: the picker spans exactly [today − 3y, today] '
         'and rejects an earlier date', (WidgetTester tester) async {
       await _pump(tester, initial: _onboard);
+      await showStep(tester, 'original');
       await _tap(tester, 'disbursed_on_field');
       final picker = tester.widget<DatePickerDialog>(
         find.byType(DatePickerDialog),
@@ -528,6 +548,7 @@ void main() {
     ) async {
       await _pump(tester, initial: _onboard);
       await _weeklyTerms(tester);
+      await showStep(tester, 'schedule');
       await _tap(tester, 'first_due_field');
       final picker = tester.widget<DatePickerDialog>(
         find.byType(DatePickerDialog),
@@ -547,6 +568,7 @@ void main() {
     ) async {
       final (:db, router: _) = await _pump(tester, initial: _onboard);
       await _weeklyTerms(tester);
+      await showStep(tester, 'details');
       await typeInto(tester, 'previous_ref_field', 'R' * 45);
       final field = tester.widget<TextField>(
         find.byKey(k('previous_ref_field')),
@@ -566,7 +588,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('already fully repaid'), findsOneWidget);
       await _submit(tester);
-      expect(find.byKey(k('onboard_fix_fields')), findsOneWidget);
+      expect(find.byKey(k('existing_loan_page_collected')), findsOneWidget);
       expect(await _docs(tester, db, 'contracts'), isEmpty);
       expect(await _docs(tester, db, 'transactions'), isEmpty);
     });
@@ -574,6 +596,7 @@ void main() {
     testWidgets('upfront ₹0 shows the helper and is accepted (net = '
         'sanctioned)', (WidgetTester tester) async {
       final (:db, router: _) = await _pump(tester, initial: _onboard);
+      await showStep(tester, 'original');
       expect(
         find.text(
           'Enter what was deducted at disbursement. Unknown? Enter ₹0.',
@@ -597,20 +620,28 @@ void main() {
   });
 
   group('entry points', () {
-    testWidgets('owner: borrower profile "Existing loan" opens onboarding '
-        'with the borrower preselected; the toggle keeps it', (
+    testWidgets('Add loan from a profile opens page 1 with the borrower', (
       WidgetTester tester,
     ) async {
       await _pump(tester, initial: '/borrowers/b1');
-      // Sprint 6 Task 14: Onboard existing loan is in the ⋮ menu.
-      await tapProfileMenuItem(tester, 'borrower_existing_loan');
+      // One entry: page 1 asks new or existing.
+      await openProfileMenu(tester);
+      expect(find.byKey(k('borrower_existing_loan')), findsNothing);
+      await tester.tapAt(Offset.zero);
+      await pumpFrames(tester);
+      await tapProfileAction(tester, 'borrower_new_loan');
       await tester.pumpAndSettle();
-      expect(find.text('Onboard existing loan'), findsOneWidget);
-      expect(find.text('Anita Sharma'), findsWidgets);
-      await tester.tap(find.text('New loan').first);
+      expect(find.byKey(k('new_loan_page_type')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(k('loan_type_borrower')),
+          matching: find.text('Anita Sharma'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(k('loan_type_existing')));
       await tester.pumpAndSettle();
-      expect(find.text('New loan contract'), findsOneWidget);
-      expect(find.byKey(k('loan_kind_toggle')), findsOneWidget);
+      expect(find.byKey(k('existing_loan_page_type')), findsOneWidget);
       expect(find.text('Anita Sharma'), findsWidgets);
     });
 
@@ -638,7 +669,7 @@ void main() {
         role: Role.collector,
       );
       await tester.pumpAndSettle();
-      expect(find.byKey(k('loan_kind_toggle')), findsNothing);
+      expect(find.byKey(k('loan_type_new')), findsNothing);
     });
 
     testWidgets('collector opening /contracts/onboard directly: told, sent '
@@ -664,8 +695,10 @@ void main() {
       await _weeklyTerms(tester);
       await typeInto(tester, 'opening_total_field', '55000');
       await tester.pumpAndSettle();
+      await _showPreview(tester);
       expect(find.byKey(k('onboarding_preview')), findsOneWidget);
       expect(tester.takeException(), isNull);
+      await showStep(tester, 'collected');
       await _itemisedMode(tester);
       await _tap(tester, 'fill_from_schedule');
       await _enterPickerDate(tester, d(2023, 10, 31));
@@ -678,7 +711,7 @@ void main() {
     testWidgets('1024: 7/5 two-pane layout and the row editor is a dialog '
         '(≤ 560 wide)', (WidgetTester tester) async {
       await _pump(tester, initial: _onboard, width: 1024, height: 1400);
-      final form = find.byKey(k('onboard_form'));
+      final form = find.byKey(k('existing_loan_page_type'));
       final pane = find.byKey(k('onboard_preview_pane'));
       expect(form, findsOneWidget);
       expect(pane, findsOneWidget);

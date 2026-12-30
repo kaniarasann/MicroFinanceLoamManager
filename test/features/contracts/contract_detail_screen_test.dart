@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nordic_ledger/features/contracts/presentation/widgets/dashed_border_card.dart';
 import 'package:nordic_ledger/features/contracts/presentation/widgets/loan_key_terms.dart';
 
+import '../../helpers/step_flow_driver.dart';
 import 'contract_test_support.dart';
 import 'contract_widget_harness.dart';
 import 'loan_detail_test_helpers.dart';
@@ -185,9 +186,18 @@ void main() {
       seed: stitchSeed(),
       textScale: 1.3,
     );
+    for (final page in <String>['type', 'kind', 'amount']) {
+      await showStep(tester, page);
+      expect(tester.takeException(), isNull);
+    }
     await typeInto(tester, 'sanctioned_field', '100000');
+    await showStep(tester, 'schedule');
     await typeInto(tester, 'installment_field', '10000');
     expect(find.byKey(k('schedule_preview')), findsOneWidget);
     expect(tester.takeException(), isNull);
+    for (final page in <String>['details', 'review']) {
+      await showStep(tester, page);
+      expect(tester.takeException(), isNull);
+    }
   });
 }

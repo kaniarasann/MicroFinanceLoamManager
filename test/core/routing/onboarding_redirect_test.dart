@@ -53,7 +53,6 @@ void main() {
       expect(go(AppRoutes.onboardingRegister), isNull);
     });
 
-
     test('auth stages still win over the company guard', () {
       expect(
         go(AppRoutes.onboardingRegister, stage: AuthStage.locked),

@@ -77,7 +77,7 @@ class _CombinedPaymentSheetState extends ConsumerState<CombinedPaymentSheet> {
   final Map<String, Money> _shares = <String, Money>{};
   Money? _amount;
   CivilDate? _date;
-  PaymentMode _mode = PaymentMode.upi;
+  PaymentMode _mode = PaymentMode.cash;
 
   /// The owner's Vault account pick for the whole payment (null =
   /// untouched: the mode's default). Copied onto every loan's share.

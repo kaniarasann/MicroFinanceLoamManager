@@ -9,11 +9,13 @@ import 'package:nordic_ledger/core/money/money.dart';
 import 'package:nordic_ledger/core/theme/app_theme.dart';
 import 'package:nordic_ledger/domain/ledger/vault_ledger.dart';
 import 'package:nordic_ledger/domain/models/models.dart';
+import 'package:nordic_ledger/features/contracts/presentation/widgets/loan_review_card.dart';
 import 'package:nordic_ledger/features/payments/presentation/screens/combined_payment_sheet.dart';
 import 'package:nordic_ledger/features/vault/application/vault_providers.dart'
     hide vaultSettings;
 
 import '../../domain/vault/vault_fixtures.dart' show vaultAccount;
+import '../../helpers/step_flow_driver.dart';
 import '../contracts/contract_widget_harness.dart' show pumpContracts;
 import '../payments/payment_widget_harness.dart';
 import '../payments/payment_test_support.dart';
@@ -39,6 +41,16 @@ List<Override> _accounts() => <Override>[
 ];
 
 final Finder _picker = find.byKey(const ValueKey<String>('account_picker'));
+
+/// A Review card with the row "Paid out from" = [value] (null: no such row).
+Finder _paidFrom(String? value) => find.byWidgetPredicate(
+  (Widget w) =>
+      w is LoanReviewCard &&
+      w.rows.any(
+        ((String, String?) r) =>
+            r.$1 == 'Paid out from' && (value == null || r.$2 == value),
+      ),
+);
 
 String? _shown(WidgetTester t) => t
     .widget<DropdownButtonFormField<String>>(
@@ -145,6 +157,9 @@ void main() {
         findsOneWidget,
       );
       expect(_picker, findsOneWidget);
+      // Cash (the sheet's default mode) → Cash; UPI → the default bank.
+      expect(_shown(t), 'cash');
+      await tapKey(t, 'mode_upi');
       expect(_shown(t), _hdfc);
       await _pick(t, 'SBI');
       await tapKey(t, 'combined_save');
@@ -181,6 +196,7 @@ void main() {
         role: Role.collector,
       );
       expect(_picker, findsNothing);
+      await tapKey(t, 'mode_upi');
       await tapKey(t, 'combined_save');
       await settleWrites(t);
       expect(
@@ -226,11 +242,12 @@ void main() {
         await openMoreOptions(t);
         expect(_picker, findsOneWidget);
         expect(find.text('Into account'), findsOneWidget);
-        // UPI (the sheet's default mode) → the default bank, marked.
+        // Cash (the sheet's default mode) → Cash; UPI → the default bank,
+        // marked.
+        expect(_shown(t), 'cash');
+        await tapKey(t, 'mode_upi');
         expect(_shown(t), _hdfc);
         expect(find.text('Default'), findsWidgets);
-        await tapKey(t, 'mode_cash');
-        expect(_shown(t), 'cash');
         await tapKey(t, 'mode_bank');
         expect(_shown(t), _hdfc);
         // Open the list: unarchived accounts only.
@@ -268,6 +285,7 @@ void main() {
         extraOverrides: _accounts(),
       );
       expect(_picker, findsNothing);
+      await tapKey(t, 'mode_upi');
       await tapKey(t, 'pay_confirm');
       await settleWrites(t);
       final pays = await _payments(t, db);
@@ -299,6 +317,7 @@ void main() {
         company: _vault(),
         extraOverrides: _accounts(),
       );
+      await showStep(t, 'terms');
       // Prefilled ₹1,00,000 over ₹64,000 outstanding → ₹36,000 net.
       expect(_picker, findsOneWidget);
       expect(find.text('Paid out from'), findsOneWidget);
@@ -315,7 +334,27 @@ void main() {
         initial: '/contracts/c1/rollover',
         extraOverrides: _accounts(),
       );
+      await showStep(t, 'terms');
       expect(_picker, findsNothing);
+      await showStep(t, 'review');
+      expect(_paidFrom(null), findsNothing);
+    });
+
+    testWidgets('Review shows the picked "Paid out from" account', (
+      WidgetTester t,
+    ) async {
+      await pumpPayments(
+        t,
+        initial: '/contracts/c1/rollover',
+        company: _vault(),
+        extraOverrides: _accounts(),
+      );
+      await showStep(t, 'review');
+      expect(_paidFrom('Cash'), findsOneWidget);
+      await showStep(t, 'terms');
+      await _pick(t, 'SBI');
+      await showStep(t, 'review');
+      expect(_paidFrom('SBI'), findsOneWidget);
     });
   });
 
@@ -332,6 +371,7 @@ void main() {
           company: _vault(),
           extraOverrides: _accounts(),
         );
+        await showStep(t, 'amount');
         expect(_picker, findsOneWidget);
         expect(find.text('Paid out from'), findsOneWidget);
         expect(_shown(t), 'cash');
@@ -344,7 +384,29 @@ void main() {
         initial: '/contracts/new',
         extraOverrides: _accounts(),
       );
+      await showStep(t, 'amount');
       expect(_picker, findsNothing);
+      await showStep(t, 'review');
+      expect(_paidFrom(null), findsNothing);
+    });
+
+    testWidgets('Review shows the picked "Paid out from" account', (
+      WidgetTester t,
+    ) async {
+      await pumpContracts(
+        t,
+        initial: '/contracts/new',
+        company: _vault(),
+        extraOverrides: _accounts(),
+      );
+      await showStep(t, 'amount');
+      await typeInto(t, 'sanctioned_field', '50000');
+      await showStep(t, 'review');
+      expect(_paidFrom('Cash'), findsOneWidget);
+      await showStep(t, 'amount');
+      await _pick(t, 'SBI');
+      await showStep(t, 'review');
+      expect(_paidFrom('SBI'), findsOneWidget);
     });
   });
 }
@@ -384,6 +446,7 @@ void _payoutWarningTests() {
         company: _vault(),
         extraOverrides: <Override>[..._accounts(), ..._flows()],
       );
+      await showStep(t, 'terms');
       // Prefilled ₹36,000 net out of Cash (₹10,000) → −₹26,000.
       expect(_warning, findsOneWidget);
       expect(find.textContaining('Cash has ₹10,000'), findsOneWidget);
@@ -402,6 +465,7 @@ void _payoutWarningTests() {
         company: _vault(),
         extraOverrides: <Override>[..._accounts(), ..._flows()],
       );
+      await showStep(t, 'amount');
       expect(_warning, findsNothing);
       await typeInto(t, 'sanctioned_field', '5000');
       expect(_warning, findsNothing);
@@ -418,6 +482,7 @@ void _payoutWarningTests() {
         initial: '/contracts/c1/rollover',
         extraOverrides: <Override>[..._accounts(), ..._flows()],
       );
+      await showStep(t, 'terms');
       // Without a Vault there is no picker, so no warning either.
       expect(_warning, findsNothing);
     });

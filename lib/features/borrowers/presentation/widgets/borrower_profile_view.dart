@@ -53,8 +53,8 @@ abstract final class ContactCopy {
 abstract final class ProfileCopy {
   static const String recordPayment = 'Record payment';
   static String recordCombined(int loans) => 'Record payment · $loans loans';
-  static const String newLoan = 'New loan';
-  static const String onboard = 'Onboard existing loan';
+  /// The one loan entry: page 1 asks new or existing.
+  static const String newLoan = 'Add loan';
   static const String promise = 'Promise to pay';
   static const String edit = 'Edit details';
   static const String archive = 'Archive borrower';
@@ -87,11 +87,11 @@ abstract final class ProfileCopy {
 ///   standing pill, and the Reliability row (expands in place);
 /// - [DetailTabs]: Loans, Promises, Files, Details;
 /// - a sticky [PrimaryActionBar] at the bottom: Record payment (the
-///   combined payment with 2+ eligible loans; New loan for an owner with
+///   combined payment with 2+ eligible loans; Add loan for an owner with
 ///   no active loan) and the one ⋮ overflow (Onboard existing loan, Promise
 ///   to pay, Edit details, Archive, Directions, Add attachment, each with
 ///   its role gate);
-/// - for owners only, an extended "New loan" FAB over the bottom-right.
+/// - for owners only, an extended "Add loan" FAB over the bottom-right.
 class BorrowerProfileView extends ConsumerStatefulWidget {
   const BorrowerProfileView({
     required this.borrowerId,
@@ -265,7 +265,7 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
   // ---- Actions -------------------------------------------------------------
 
   /// Record payment (combined with 2+ eligible loans; asks which loan when
-  /// several are active but fewer than 2 can be combined); New loan for an
+  /// several are active but fewer than 2 can be combined); Add loan for an
   /// owner with no active loan; null for a collector with no active loan.
   BarAction? _primaryAction(
     Borrower borrower,
@@ -316,17 +316,6 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
     final active = attachments.where((Attachment a) => a.isActive).toList();
     final full = remainingAttachmentSlots(active.length) == 0;
     return <BarAction>[
-      if (isOwner)
-        BarAction(
-          key: const ValueKey<String>('borrower_existing_loan'),
-          icon: Icons.history,
-          label: ProfileCopy.onboard,
-          onPressed: () => unawaited(
-            context.push<void>(
-              AppRoutes.onboardContract(borrowerId: borrower.id),
-            ),
-          ),
-        ),
       if (promisable.isNotEmpty)
         BarAction(
           key: const ValueKey<String>('borrower_promise'),
@@ -375,7 +364,7 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
     ];
   }
 
-  /// The FAB holds New loan only (owner): a single extended FAB. Collectors
+  /// The FAB holds Add loan only (owner): a single extended FAB. Collectors
   /// get none. Call and WhatsApp are icon buttons in the header.
   List<SpeedDialAction> _fabActions(Borrower borrower, bool isOwner) =>
       <SpeedDialAction>[

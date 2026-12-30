@@ -74,6 +74,9 @@ void main() {
     test('window helpers', () {
       expect(earliestOnboardDisbursal(_today), d(2023, 11, 24));
       expect(latestOnboardFirstDue(d(2026, 1, 1)), d(2027, 1, 2));
+      // A new loan entered late: up to 30 days back.
+      expect(maxNewLoanBackdateDays, 30);
+      expect(earliestNewLoanStart(d(2026, 12, 30)), d(2026, 11, 30));
     });
 
     test('pastPaymentsTotal sums the amounts', () {

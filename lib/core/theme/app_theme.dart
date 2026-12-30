@@ -229,6 +229,10 @@ abstract final class AppSizes {
   static const double splashProgressWidth = 160;
   static const double progressBarHeight = 4;
 
+  /// Step flows: a choice card's minimum height and its selected border.
+  static const double choiceCardMinHeight = 96;
+  static const double choiceCardSelectedBorder = 2;
+
   /// Google "G" mark inside the sign-in button.
   static const double googleMark = 20;
 
@@ -260,6 +264,12 @@ abstract final class AppSizes {
 
   /// Contract timeline: overdue left rail width.
   static const double timelineRail = 4;
+
+  /// Loan timeline (activity list): the status dot, the rail line behind
+  /// the dots and the column that holds them.
+  static const double timelineDot = 12;
+  static const double timelineLine = 2;
+  static const double timelineDotColumn = 24;
 
   /// Dashed border of auto-extension rows: dash and gap length.
   static const double dashLength = 6;

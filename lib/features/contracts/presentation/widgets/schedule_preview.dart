@@ -6,19 +6,16 @@ import '../../../../core/widgets/money_text.dart';
 import '../../../../domain/ledger/ledger.dart';
 import '../../application/contract_draft.dart';
 
-/// First [visible] rows of a planned schedule, then
-/// "+N more · Maturity d MMM yyyy". A fixed tenure's larger last row is
-/// called out on top ("7 instalments: 6 × ₹20,000 + last ₹30,000").
+/// Every row of a planned schedule, as a list. A fixed tenure's larger last
+/// row is called out on top ("7 instalments: 6 × ₹20,000 + last ₹30,000").
+/// The maturity date is shown by the fields above, so it is not repeated.
 class SchedulePreview extends StatelessWidget {
-  const SchedulePreview({required this.schedule, this.visible = 3, super.key});
+  const SchedulePreview({required this.schedule, super.key});
 
   final List<PlannedInstallment> schedule;
-  final int visible;
 
   @override
   Widget build(BuildContext context) {
-    final shown = schedule.take(visible).toList();
-    final more = schedule.length - shown.length;
     final breakdown = scheduleBreakdown(schedule);
     return DecoratedBox(
       key: const ValueKey<String>('schedule_preview'),
@@ -49,38 +46,48 @@ class SchedulePreview extends StatelessWidget {
                   ),
                 ),
               ),
-            for (final row in shown)
-              Padding(
-                key: ValueKey<String>('preview_row_${row.seq}'),
-                padding: AppInsets.listRow,
-                child: Row(
-                  children: <Widget>[
-                    Text('${row.seq}', style: AppTextStyles.labelLgTabular),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Text(
-                        '${formatCivilDateWithWeekday(row.dueDate)} '
-                        '${row.dueDate.year}',
-                        style: AppTextStyles.bodyMdTabular,
+            // A table, so the number column is as wide as its widest
+            // number and every date starts at the same x (rows 9 → 10 → 100).
+            Table(
+              columnWidths: const <int, TableColumnWidth>{
+                0: IntrinsicColumnWidth(),
+                1: FlexColumnWidth(),
+                2: IntrinsicColumnWidth(),
+              },
+              defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+              children: <TableRow>[
+                for (final row in schedule)
+                  TableRow(
+                    children: <Widget>[
+                      Padding(
+                        key: ValueKey<String>('preview_row_${row.seq}'),
+                        padding: AppInsets.listRow.copyWith(
+                          right: AppSpacing.md,
+                        ),
+                        child: Text(
+                          '${row.seq}',
+                          style: AppTextStyles.labelLgTabular,
+                        ),
                       ),
-                    ),
-                    MoneyText(row.amount),
-                  ],
-                ),
-              ),
-            if (more > 0)
-              Text(
-                '+$more more · Maturity '
-                '${formatCivilDate(schedule.last.dueDate)}',
-                key: const ValueKey<String>('preview_more'),
-                style: AppTextStyles.bodySmTabular,
-              )
-            else if (schedule.isNotEmpty)
-              Text(
-                'Maturity ${formatCivilDate(schedule.last.dueDate)}',
-                key: const ValueKey<String>('preview_more'),
-                style: AppTextStyles.bodySmTabular,
-              ),
+                      Padding(
+                        padding: AppInsets.listRow,
+                        child: Text(
+                          '${formatCivilDateWithWeekday(row.dueDate)} '
+                          '${row.dueDate.year}',
+                          style: AppTextStyles.bodyMdTabular,
+                        ),
+                      ),
+                      Padding(
+                        padding: AppInsets.listRow,
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: MoneyText(row.amount),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
           ],
         ),
       ),

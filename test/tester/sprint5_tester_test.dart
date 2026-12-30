@@ -137,7 +137,9 @@ void main() {
     }
 
     testWidgets('T2 owner compact: overview collapsed; KPI strip equals '
-        'PortfolioMetrics / PromiseDashboardStats', (WidgetTester tester) async {
+        'PortfolioMetrics / PromiseDashboardStats', (
+      WidgetTester tester,
+    ) async {
       final seed = aggregatesFixture();
       seed.promises.add(
         promiseDoc(
@@ -252,18 +254,16 @@ void main() {
 
   group('Loan detail (Task 12)', () {
     testWidgets('T7 ranking: overdue + rolled over to/from → overdue inline, '
-        '"2 more notices", ranked order on expand', (WidgetTester tester) async {
+        '"2 more notices", ranked order on expand', (
+      WidgetTester tester,
+    ) async {
       final c = lf.makeContract().copyWith(
         rolledOverToContractId: 'c-next',
         rolledOverFromContractId: 'c-prev',
       );
       final today = lf.d(2023, 12, 20);
       final view = _view(c, const <LedgerTransaction>[], today);
-      final notices = contractNoticesFor(
-        view,
-        role: Role.owner,
-        today: today,
-      );
+      final notices = contractNoticesFor(view, role: Role.owner, today: today);
       expect(
         notices.map((ContractNotice n) => n.kind).toList(),
         <ContractNoticeKind>[
@@ -438,7 +438,12 @@ void main() {
           today: cs.kStitchToday,
         );
         expect(tester.takeException(), isNull);
-        for (final tab in <String>['Schedule', 'History', 'Files', 'Overview']) {
+        for (final tab in <String>[
+          'Schedule',
+          'History',
+          'Files',
+          'Overview',
+        ]) {
           await openLoanTab(tester, tab);
           expect(tester.takeException(), isNull, reason: '${role.name} $tab');
         }
@@ -464,7 +469,9 @@ void main() {
       expect(find.byKey(k('timeline_pane')), findsOneWidget);
       expect(
         tester.getTopLeft(find.byKey(k('timeline_pane'))).dx,
-        greaterThan(tester.getTopLeft(find.byKey(k('contract_summary_pane'))).dx),
+        greaterThan(
+          tester.getTopLeft(find.byKey(k('contract_summary_pane'))).dx,
+        ),
       );
       // History hides its own link while the pane is open.
       await openLoanTab(tester, 'History');

@@ -12,9 +12,11 @@ import '../../application/timeline_copy.dart';
 import '../../application/timeline_providers.dart';
 import 'timeline_balance_card.dart';
 import 'timeline_entry_tile.dart';
+import 'timeline_month_header.dart';
 
 /// A loan's timeline body (C-1, C-2, G-1): the balance chart, then the
-/// entries grouped by date, newest first. Tapping a chart marker or an
+/// entries newest first, in one card per month under a month header, on
+/// a rail of status dots (the day label leads each day's first row). Tapping a chart marker or an
 /// entry selects it (tooltip on the chart, highlight in the list) and
 /// scrolls the list to it; "See reversal →" / "See undo →" jump to the
 /// linked entry. Used full screen (compact / medium) and in the loan
@@ -93,6 +95,22 @@ class _LoanTimelineViewState extends ConsumerState<LoanTimelineView> {
     );
   }
 
+  /// [days] (newest first) split into calendar months, newest first.
+  static List<List<TimelineDay>> _byMonth(List<TimelineDay> days) {
+    final months = <List<TimelineDay>>[];
+    for (final day in days) {
+      final last = months.isEmpty ? null : months.last.first.date;
+      if (last == null ||
+          last.year != day.date.year ||
+          last.month != day.date.month) {
+        months.add(<TimelineDay>[day]);
+      } else {
+        months.last.add(day);
+      }
+    }
+    return months;
+  }
+
   Widget _content(LoanTimeline timeline) {
     final today = ref.watch(todayProvider);
     final days = timeline.days;
@@ -117,35 +135,32 @@ class _LoanTimelineViewState extends ConsumerState<LoanTimelineView> {
               message: 'Payments, promises and changes show up here.',
               icon: Icons.history,
             ),
-          for (final day in days) ...<Widget>[
-            Padding(
-              padding: AppInsets.sectionHeader,
-              child: Semantics(
-                header: true,
-                child: Text(
-                  timelineDayLabel(day.date, today),
-                  key: ValueKey<String>('day_${day.date}'),
-                  style: AppTextStyles.labelMdStrongTabular.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-              ),
-            ),
+          for (final month in _byMonth(days)) ...<Widget>[
+            TimelineMonthHeader(month: month.first.date),
             AppCard(
               child: Column(
+                key: ValueKey<String>(
+                  'timeline_rail_${TimelineMonthHeader.keyOf(month.first.date)}',
+                ),
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  for (var i = 0; i < day.entries.length; i++) ...<Widget>[
-                    if (i > 0) const Divider(height: AppSizes.borderWidth),
-                    TimelineEntryTile(
-                      key: _keyOf(day.entries[i].id),
-                      entry: day.entries[i],
-                      today: today,
-                      highlighted: day.entries[i].id == _selected,
-                      onTap: () => _select(timeline, day.entries[i].id),
-                      onLink: (String id) => _select(timeline, id),
-                    ),
-                  ],
+                  for (final (int di, TimelineDay day) in month.indexed)
+                    for (final (int i, TimelineEntry e) in day.entries.indexed)
+                      TimelineEntryTile(
+                        key: _keyOf(e.id),
+                        entry: e,
+                        today: today,
+                        dayLabel: i == 0
+                            ? timelineDayLabel(day.date, today)
+                            : null,
+                        dayKey: i == 0 ? 'day_${day.date}' : null,
+                        railAbove: di > 0 || i > 0,
+                        railBelow:
+                            di < month.length - 1 || i < day.entries.length - 1,
+                        highlighted: e.id == _selected,
+                        onTap: () => _select(timeline, e.id),
+                        onLink: (String id) => _select(timeline, id),
+                      ),
                 ],
               ),
             ),

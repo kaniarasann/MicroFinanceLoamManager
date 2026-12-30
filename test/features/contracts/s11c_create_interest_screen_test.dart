@@ -1,7 +1,9 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nordic_ledger/features/contracts/presentation/widgets/loan_review_card.dart';
 
+import '../../helpers/step_flow_driver.dart';
 import 'contract_test_support.dart';
 import 'contract_widget_harness.dart';
 
@@ -34,15 +36,37 @@ Future<FakeFirebaseFirestore> _pumpInterest(
   return db;
 }
 
+/// Picks the interest kind on its page, then shows the amount page.
 Future<void> _tapKind(WidgetTester tester, String label) async {
+  await showStep(tester, 'kind');
   await tester.tap(
     find.descendant(
-      of: find.byKey(k('contract_kind_toggle')),
+      of: find.byKey(k('contract_kind_choice')),
       matching: find.text(label),
     ),
   );
   await tester.pump();
+  await showStep(tester, 'amount');
 }
+
+/// Walks to the Review and taps Create & disburse.
+Future<void> _submit(WidgetTester tester) async {
+  await showStep(tester, 'review');
+  await _tapKey(tester, 'create_contract_submit');
+}
+
+/// A Review card holding both [label] and [value].
+Finder _reviewRow(String label, String value) => find.byWidgetPredicate(
+  (Widget w) =>
+      w is LoanReviewCard &&
+      w.rows.any(((String, String?) r) => r.$1 == label && r.$2 == value),
+);
+
+/// A Review card with a row labelled [label].
+Finder _reviewLabel(String label) => find.byWidgetPredicate(
+  (Widget w) =>
+      w is LoanReviewCard && w.rows.any(((String, String?) r) => r.$1 == label),
+);
 
 /// [text] inside the upfront schedule preview card.
 Finder _inPreview(String text) => find.descendant(
@@ -71,6 +95,35 @@ String _split(int seq, WidgetTester tester) =>
     tester.widget<Text>(find.byKey(k('interest_preview_split_$seq'))).data!;
 
 void main() {
+  testWidgets('interest Review: the input labels and the repayment terms', (
+    WidgetTester tester,
+  ) async {
+    await _pumpInterest(tester);
+    await typeInto(tester, 'sanctioned_field', '10000');
+    await typeInto(tester, 'interest_rate_field', '2');
+    await typeInto(tester, 'upfront_flat_field', '200');
+    await showStep(tester, 'review');
+    expect(_reviewRow('Principal', '₹10,000'), findsOneWidget);
+    expect(_reviewRow('Processing fee', '₹200'), findsOneWidget);
+    expect(_reviewRow('Repayment style', 'Open-ended'), findsOneWidget);
+    expect(_reviewLabel('Principal per period'), findsNothing);
+    expect(_reviewLabel('Sanctioned'), findsNothing);
+    expect(_reviewLabel('Fee'), findsNothing);
+    expect(_reviewLabel('Interest'), findsNothing); // the kind sits on page 2
+
+    await showStep(tester, 'amount');
+    await tester.ensureVisible(find.text('Fixed principal + interest'));
+    await tester.tap(find.text('Fixed principal + interest'));
+    await tester.pump();
+    await typeInto(tester, 'principal_per_period_field', '1000');
+    await showStep(tester, 'review');
+    expect(
+      _reviewRow('Repayment style', 'Fixed principal + interest'),
+      findsOneWidget,
+    );
+    expect(_reviewRow('Principal per period', '₹1,000'), findsOneWidget);
+  });
+
   for (final (width, scale) in _variants) {
     final tag = '@${width.toInt()} ×$scale';
 
@@ -88,6 +141,7 @@ void main() {
       );
       expect(find.text('Net cash handover ₹10,000'), findsOneWidget);
 
+      await showStep(tester, 'schedule');
       // The 3-period preview: Tue 14, 21, 28 Nov; ₹200 interest each.
       expect(find.byKey(k('interest_preview')), findsOneWidget);
       for (var i = 1; i <= 3; i++) {
@@ -100,7 +154,7 @@ void main() {
       expect(find.text('Principal repaid any time'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await _tapKey(tester, 'create_contract_submit');
+      await _submit(tester);
       await pumpFrames(tester);
 
       final c = await _onlyContract(tester, db);
@@ -126,9 +180,12 @@ void main() {
       await tester.pump();
       await typeInto(tester, 'principal_per_period_field', '1000');
       // 10 Tuesdays from 14 Nov 2023: the last is 16 Jan 2024.
-      expect(find.text('10 periods · last due 16 Jan 2024'), findsNWidgets(2));
+      expect(find.text('10 periods · last due 16 Jan 2024'), findsOneWidget);
       await typeInto(tester, 'upfront_flat_field', '200');
       expect(find.text('Net cash handover ₹9,800'), findsOneWidget);
+
+      await showStep(tester, 'schedule');
+      expect(find.text('10 periods · last due 16 Jan 2024'), findsOneWidget);
 
       expect(_split(1, tester), '₹200 interest · ₹1,000 principal');
       expect(_split(2, tester), '₹180 interest · ₹1,000 principal');
@@ -140,7 +197,7 @@ void main() {
       expect(find.text('Outflow ₹9,800 · first due ₹1,200'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await _tapKey(tester, 'create_contract_submit');
+      await _submit(tester);
       await pumpFrames(tester);
       final c = await _onlyContract(tester, db);
       expect(c['kind'], 'interest');
@@ -156,7 +213,10 @@ void main() {
     WidgetTester tester,
   ) async {
     final db = await _pumpInterest(tester);
-    await _tapKey(tester, 'create_contract_submit');
+    // Save on the Review jumps back to the first page with an error.
+    await _submit(tester);
+    await tester.pumpAndSettle();
+    expect(find.byKey(k('new_loan_page_amount')), findsOneWidget);
     expect(find.text('Principal must be more than ₹0.'), findsOneWidget);
     expect(
       find.text('Enter a rate between 0.01% and 50% per period.'),
@@ -188,7 +248,7 @@ void main() {
       find.text('Processing fee must be less than the principal.'),
       findsOneWidget,
     );
-    await _tapKey(tester, 'create_contract_submit');
+    await _submit(tester);
     await pumpFrames(tester);
     final snap = await tester.runAsync(
       () => db.collection('companies/$kCid/contracts').get(),
@@ -202,17 +262,21 @@ void main() {
     await _pumpInterest(tester);
     await typeInto(tester, 'sanctioned_field', '10000');
     await typeInto(tester, 'interest_rate_field', '2');
+    await showStep(tester, 'schedule');
     await _tapKey(tester, 'frequency_semiMonthly');
-    expect(
-      find.text('₹200 interest due twice a month · principal repaid any time'),
-      findsOneWidget,
-    );
     // 1st and 16th: 16 Nov, 1 Dec, 16 Dec.
     expect(find.text('Thu, 16 Nov'), findsOneWidget);
     expect(find.text('Fri, 1 Dec'), findsOneWidget);
     expect(find.text('Sat, 16 Dec'), findsOneWidget);
+    await showStep(tester, 'amount');
+    expect(
+      find.text('₹200 interest due twice a month · principal repaid any time'),
+      findsOneWidget,
+    );
 
+    await showStep(tester, 'schedule');
     await _tapKey(tester, 'frequency_custom');
+    await showStep(tester, 'amount');
     expect(
       find.text('₹200 interest due every 2 weeks · principal repaid any time'),
       findsOneWidget,
@@ -224,9 +288,10 @@ void main() {
   ) async {
     await _pumpInterest(tester);
     await _tapKind(tester, 'Upfront interest');
-    expect(find.byKey(k('installment_field')), findsOneWidget);
     expect(find.byKey(k('interest_rate_field')), findsNothing);
     expect(find.text('Deduction method'), findsOneWidget);
+    await showStep(tester, 'schedule');
+    expect(find.byKey(k('installment_field')), findsOneWidget);
   });
 
   for (final (width, scale) in _variants) {
@@ -242,16 +307,18 @@ void main() {
         textScale: scale,
         seed: _oneBorrower(),
       );
+      await showStep(tester, 'amount');
+      await typeInto(tester, 'sanctioned_field', '100000');
+      await showStep(tester, 'schedule');
       await _tapKey(tester, 'frequency_semiMonthly');
       expect(find.text('1st'), findsOneWidget);
       expect(find.text('16th'), findsOneWidget);
-      await typeInto(tester, 'sanctioned_field', '100000');
       await typeInto(tester, 'installment_field', '30000');
       // 1st & 16th after Tue 7 Nov: 16 Nov, 1 Dec, 16 Dec, then 1 Jan.
       expect(_inPreview('Thu, 16 Nov 2023'), findsOneWidget);
       expect(_inPreview('Fri, 1 Dec 2023'), findsOneWidget);
       expect(_inPreview('Sat, 16 Dec 2023'), findsOneWidget);
-      expect(find.text('+1 more · Maturity 1 Jan 2024'), findsOneWidget);
+      expect(_inPreview('Mon, 1 Jan 2024'), findsOneWidget);
 
       // Move the 1st to the 5th: 16 Nov, 5 Dec, 16 Dec, then 5 Jan.
       await _tapKey(tester, 'semi_day_0');
@@ -265,10 +332,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('5th'), findsOneWidget);
       expect(_inPreview('Tue, 5 Dec 2023'), findsOneWidget);
-      expect(find.text('+1 more · Maturity 5 Jan 2024'), findsOneWidget);
+      expect(_inPreview('Fri, 5 Jan 2024'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await _tapKey(tester, 'create_contract_submit');
+      await _submit(tester);
       await pumpFrames(tester);
       final c = await _onlyContract(tester, db);
       expect(c.containsKey('kind'), isFalse);
@@ -288,17 +355,19 @@ void main() {
         textScale: scale,
         seed: _oneBorrower(),
       );
+      await showStep(tester, 'amount');
+      await typeInto(tester, 'sanctioned_field', '100000');
+      await showStep(tester, 'schedule');
       await _tapKey(tester, 'frequency_custom');
       expect(find.byKey(k('every_n_weeks_picker')), findsOneWidget);
       expect(find.text('Every 2 weeks'), findsOneWidget); // default
       await _tapKey(tester, 'weekday_1');
-      await typeInto(tester, 'sanctioned_field', '100000');
       await typeInto(tester, 'installment_field', '30000');
       // Mondays every 2 weeks from Mon 13 Nov: 27 Nov, 11 Dec, 25 Dec.
       expect(_inPreview('Mon, 13 Nov 2023'), findsOneWidget);
       expect(_inPreview('Mon, 27 Nov 2023'), findsOneWidget);
       expect(_inPreview('Mon, 11 Dec 2023'), findsOneWidget);
-      expect(find.text('+1 more · Maturity 25 Dec 2023'), findsOneWidget);
+      expect(_inPreview('Mon, 25 Dec 2023'), findsOneWidget);
 
       await _tapKey(tester, 'every_n_weeks_picker');
       await tester.pumpAndSettle();
@@ -306,10 +375,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(_inPreview('Mon, 4 Dec 2023'), findsOneWidget);
       expect(_inPreview('Mon, 25 Dec 2023'), findsOneWidget);
-      expect(find.text('+1 more · Maturity 15 Jan 2024'), findsOneWidget);
+      expect(_inPreview('Mon, 15 Jan 2024'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await _tapKey(tester, 'create_contract_submit');
+      await _submit(tester);
       await pumpFrames(tester);
       final c = await _onlyContract(tester, db);
       expect(c['frequency'], 'custom');
@@ -328,6 +397,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await pumpContracts(tester, initial: _newLoan, seed: _oneBorrower());
+    await showStep(tester, 'amount');
     TextField principal() => tester.widget<TextField>(
       find.descendant(
         of: find.byKey(k('sanctioned_field')),

@@ -117,9 +117,10 @@ void main() {
     WidgetTester t,
   ) async {
     await pumpPayments(t);
-    expect(moreSummary(t), 'Today · UPI');
-    await tapKey(t, 'mode_cash');
+    // Owner, 2026-12-30: Cash is the default mode.
     expect(moreSummary(t), 'Today · Cash');
+    await tapKey(t, 'mode_upi');
+    expect(moreSummary(t), 'Today · UPI');
     await tapKey(t, 'mode_bank');
     expect(moreSummary(t), 'Today · Bank');
     expect(confirmLabel(t), 'Save ₹4,000');
@@ -304,7 +305,7 @@ void main() {
     expect(
       find.text(
         'Received ₹4,000 from Anita Sharma for Loan #04 on 3 Dec 2023 via '
-        'UPI. Balance: ₹60,000. — Sri Lakshmi Finance',
+        'Cash. Balance: ₹60,000. — Sri Lakshmi Finance',
       ),
       findsOneWidget,
     );

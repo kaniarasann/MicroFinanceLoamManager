@@ -95,8 +95,8 @@ mindmap
         BO20["BO-20 Get directions to the borrower [O+C]"]
     LO["Loans - upfront and interest"]
       LOS0["Create a loan"]
-        LO01["LO-01 Start a new loan [O]"]
-        LO02["LO-02 Switch between New loan and Existing loan [O]"]
+        LO01["LO-01 Add a loan: one entry, step-by-step pages [O]"]
+        LO02["LO-02 Page 1: New loan or Existing loan [O]"]
         LO03["LO-03 Choose Upfront or Interest loan [O]"]
         LO04["LO-04 Choose / change / create the borrower in the loan form [O]"]
         LO05["LO-05 Enter the upfront terms [O]"]
@@ -106,7 +106,7 @@ mindmap
         LO09["LO-09 Name the loan, choose a purpose chip, add notes [O]"]
         LO10["LO-10 Create and disburse the loan [O]"]
       LOS1["Onboard an existing loan"]
-        LO11["LO-11 Onboard an existing loan [O]"]
+        LO11["LO-11 Onboard an existing loan (Add loan › Existing loan) [O]"]
         LO12["LO-12 Add / edit / remove past payments while onboarding, Fill from schedule, confirm Replace the payments? [O]"]
         LO26["LO-26 Add the missing onboarding payment [O]"]
       LOS2["Loan detail and timeline"]
@@ -307,8 +307,8 @@ The planned navigation: bottom nav **Today · Calendar · Borrowers · More**. T
 |---|---:|---|
 | Get started / access | 17 | Unchanged: sign-in, MPIN set-up and unlock, register or join a company, splash |
 | Today's collections | 15 | Bottom nav Today: KPI strip Due today · Collected today · Overdue · Promised, due-today list; owner-only Business overview card for Net disbursed, Sanctioned receivable, Total collected, Interest earned, Collections chart, Receivable breakdown and the Vault card |
-| Borrowers | 21 | Bottom nav Borrowers: list (a small reliability score pill per row), then the profile: header, reliability score card (score, band, last 5 outcomes, "How is this calculated?"), a speed-dial FAB (Call, WhatsApp; New loan for owners) and tabs Loans / Promises / Files / Details; owner actions in the list header and profile overflow |
-| Loans (upfront & interest) | 36 | New loan from the Today header, the expanded rail FAB and the Borrower profile speed-dial FAB (owner); Loan detail SummaryHeader, NoticeStack and tabs Overview / Schedule / History / Files, owner actions in the overflow |
+| Borrowers | 21 | Bottom nav Borrowers: list (a small reliability score pill per row), then the profile: header, reliability score card (score, band, last 5 outcomes, "How is this calculated?"), a FAB (Add loan, owners only) and tabs Loans / Promises / Files / Details; owner actions in the list header and profile overflow |
+| Loans (upfront & interest) | 36 | Add loan (new or existing, step-by-step pages) from the Today header, the expanded rail FAB and the Borrower profile FAB (owner); Loan detail SummaryHeader, NoticeStack and tabs Overview / Schedule / History / Files, owner actions in the overflow |
 | Payments | 19 | Record payment from the Loan detail PrimaryActionBar, Today / Calendar due row, Overdue row and the Borrower profile primary (Record payment · n loans, combined, when 2+ loans are active): amount first, sticky Save, More options; ledger and reversal in Loan detail › History |
 | Promises | 8 | Loan overflow › Promise to pay; open promise in the Loan NoticeStack and Borrower profile › Promises tab; Today / Calendar due row and Overdue row; KPI tile Promised today |
 | Overdue & calendar | 14 | Bottom nav Calendar; Overdue tracker from the Today KPI Overdue and the Calendar header |

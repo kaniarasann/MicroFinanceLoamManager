@@ -89,7 +89,6 @@ void main() {
 
       await openProfileMenu(tester);
       for (final key in <String>[
-        'borrower_existing_loan',
         'borrower_promise',
         'borrower_edit',
         'borrower_archive',
@@ -133,7 +132,7 @@ void main() {
       }
     });
 
-    testWidgets('owner: the FAB is New loan only, sits in the profile pane '
+    testWidgets('owner: the FAB is Add loan only, sits in the profile pane '
         'above the bar and never covers the last card @$w', (
       WidgetTester tester,
     ) async {
@@ -145,7 +144,7 @@ void main() {
       final fabFinder = find.byKey(k('borrower_new_loan'));
       expect(fabFinder, findsOneWidget);
       expect(
-        find.descendant(of: fabFinder, matching: find.text('New loan')),
+        find.descendant(of: fabFinder, matching: find.text('Add loan')),
         findsOneWidget,
       );
       expect(find.byKey(k('speed_dial_scrim')), findsNothing);
@@ -386,4 +385,19 @@ void headerAlignmentTests() {
       expect(tester.takeException(), isNull);
     });
   }
+  testWidgets('the profile shows one Add loan action and no Existing loan '
+      'item', (WidgetTester tester) async {
+    await pumpBorrowers(tester, width: 400, seed: listFixture());
+    await _open(tester, 'b1');
+    final fab = find.byKey(k('borrower_new_loan'));
+    expect(
+      find.descendant(of: fab, matching: find.text('Add loan')),
+      findsOneWidget,
+    );
+    expect(find.text('New loan'), findsNothing);
+    await openProfileMenu(tester);
+    expect(find.byKey(k('borrower_existing_loan')), findsNothing);
+    expect(find.text('Onboard existing loan'), findsNothing);
+    await _closeMenu(tester);
+  });
 }

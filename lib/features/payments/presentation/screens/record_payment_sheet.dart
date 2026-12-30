@@ -91,7 +91,7 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
   /// Owner: "Settle for less (waive the rest)" is on.
   bool _waive = false;
   CivilDate? _date;
-  PaymentMode _mode = PaymentMode.upi;
+  PaymentMode _mode = PaymentMode.cash;
 
   /// "More options" is open (null until the first build picks the
   /// default: closed on phones, open in a roomy dialog).

@@ -525,12 +525,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(BorrowerForm), findsOneWidget);
 
+      // Existing loans start from Add loan's page 1 now, not the ⋮ menu.
       await bs.pumpBorrowers(tester, width: 400, seed: bt.listFixture());
       await _openProfile(tester, 'b2');
-      await tapProfileMenuItem(tester, 'borrower_existing_loan');
-      await tester.pumpAndSettle();
-      // /contracts/onboard?borrowerId=b2 (the harness's :id placeholder).
-      expect(find.byKey(k('contract_detail_onboard')), findsOneWidget);
+      await openProfileMenu(tester);
+      expect(find.byKey(k('borrower_existing_loan')), findsNothing);
 
       await bs.pumpBorrowers(tester, width: 400, seed: bt.listFixture());
       // b3 has no loans (b2's active loan blocks archiving, as before).
@@ -563,11 +562,7 @@ void main() {
         );
         expect(add.onPressed, isNotNull, reason: role.name);
         final owner = role == Role.owner;
-        for (final key in <String>[
-          'borrower_existing_loan',
-          'borrower_edit',
-          'borrower_archive',
-        ]) {
+        for (final key in <String>['borrower_edit', 'borrower_archive']) {
           expect(
             find.byKey(k(key)),
             owner ? findsOneWidget : findsNothing,
@@ -954,7 +949,6 @@ void main() {
       await openProfileMenu(tester);
       final order = menuOrder();
       expect(order, <String>[
-        'borrower_existing_loan',
         'borrower_promise',
         'borrower_edit',
         'borrower_archive',
