@@ -46,25 +46,48 @@ class SchedulePreview extends StatelessWidget {
                   ),
                 ),
               ),
-            for (final row in schedule)
-              Padding(
-                key: ValueKey<String>('preview_row_${row.seq}'),
-                padding: AppInsets.listRow,
-                child: Row(
-                  children: <Widget>[
-                    Text('${row.seq}', style: AppTextStyles.labelLgTabular),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Text(
-                        '${formatCivilDateWithWeekday(row.dueDate)} '
-                        '${row.dueDate.year}',
-                        style: AppTextStyles.bodyMdTabular,
+            // A table, so the number column is as wide as its widest
+            // number and every date starts at the same x (rows 9 → 10 → 100).
+            Table(
+              columnWidths: const <int, TableColumnWidth>{
+                0: IntrinsicColumnWidth(),
+                1: FlexColumnWidth(),
+                2: IntrinsicColumnWidth(),
+              },
+              defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+              children: <TableRow>[
+                for (final row in schedule)
+                  TableRow(
+                    children: <Widget>[
+                      Padding(
+                        key: ValueKey<String>('preview_row_${row.seq}'),
+                        padding: AppInsets.listRow.copyWith(
+                          right: AppSpacing.md,
+                        ),
+                        child: Text(
+                          '${row.seq}',
+                          style: AppTextStyles.labelLgTabular,
+                        ),
                       ),
-                    ),
-                    MoneyText(row.amount),
-                  ],
-                ),
-              ),
+                      Padding(
+                        padding: AppInsets.listRow,
+                        child: Text(
+                          '${formatCivilDateWithWeekday(row.dueDate)} '
+                          '${row.dueDate.year}',
+                          style: AppTextStyles.bodyMdTabular,
+                        ),
+                      ),
+                      Padding(
+                        padding: AppInsets.listRow,
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: MoneyText(row.amount),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
           ],
         ),
       ),
