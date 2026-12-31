@@ -112,7 +112,7 @@ void main() {
       expect(a, hasLength(1));
       expect(a.single['type'], 'borrowerEdited');
       final change = changesOf(a.single).single as Map<String, dynamic>;
-      expect(change['field'], 'Location');
+      expect(change['field'], 'Home location');
       expect(change['before'], 'none');
       expect(change['after'], 'set (±12 m)');
       // Raw coordinates never go into the feed.
@@ -190,7 +190,7 @@ void main() {
       expect(a.single['type'], 'borrowerLocationSet');
       expect(a.single['actorUid'], 'uid-collector');
       final change = changesOf(a.single).single as Map<String, dynamic>;
-      expect(change['field'], 'Location');
+      expect(change['field'], 'Home location');
       expect(change['before'], 'none');
       expect(change['after'], 'set (±12 m)');
     });
