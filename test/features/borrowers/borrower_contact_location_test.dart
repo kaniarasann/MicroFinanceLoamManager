@@ -472,13 +472,13 @@ void main() {
         await tester.pumpAndSettle();
         await frames(tester);
         await openProfileTab(tester, 'Details');
-        expect(find.text(LocationCopy.noLocation), findsOneWidget);
-        expect(find.byKey(k('borrower_directions')), findsNothing);
+        expect(find.text(LocationCopy.noPlaces), findsOneWidget);
+        expect(find.byKey(k('place_directions_home')), findsNothing);
         expect(find.text(LocationCopy.setLocation), findsOneWidget);
-        await tapKey(tester, 'borrower_set_location');
+        await tapKey(tester, 'place_capture_home');
         await frames(tester);
         expect(find.text(LocationCopy.saved), findsOneWidget);
-        expect(find.text('Saved 7 Nov 2023 · ±13 m · by Ravi'), findsOneWidget);
+        expect(find.text('Location ±13 m · captured 7 Nov 2023'), findsOneWidget);
         expect(find.text(LocationCopy.updateLocation), findsOneWidget);
         expect(await activityCount(tester, h), 1);
       });
@@ -495,8 +495,11 @@ void main() {
         await tester.pumpAndSettle();
         await frames(tester);
         await openProfileTab(tester, 'Details');
-        expect(find.text('Saved 1 Nov 2023 · ±9 m · by Kumar'), findsOneWidget);
-        await tapKey(tester, 'borrower_directions');
+        expect(
+          find.text('Location ±9 m · captured 1 Nov 2023'),
+          findsOneWidget,
+        );
+        await tapKey(tester, 'place_directions_home');
         expect(
           h.maps.single.toString(),
           'https://www.google.com/maps/dir/?api=1&destination=13.08%2C80.27',
@@ -520,8 +523,8 @@ void main() {
       await tester.tapAt(Offset.zero);
       await frames(tester);
       await openProfileTab(tester, 'Details');
-      expect(find.byKey(k('borrower_set_location')), findsOneWidget);
-      await tapKey(tester, 'borrower_set_location');
+      expect(find.byKey(k('place_capture_home')), findsOneWidget);
+      await tapKey(tester, 'place_capture_home');
       await frames(tester);
       expect(await activityCount(tester, h), 1);
       final doc = await tester.runAsync(
@@ -539,7 +542,7 @@ void main() {
       await tester.pumpAndSettle();
       await frames(tester);
       await openProfileTab(tester, 'Details');
-      await tapKey(tester, 'borrower_set_location');
+      await tapKey(tester, 'place_capture_home');
       expect(find.text(LocationCopy.denied), findsOneWidget);
       await tester.tap(find.text(LocationCopy.openSettings));
       await tester.pumpAndSettle();
@@ -556,7 +559,7 @@ void main() {
       await tester.pumpAndSettle();
       await frames(tester);
       await openProfileTab(tester, 'Details');
-      await tapKey(tester, 'borrower_set_location');
+      await tapKey(tester, 'place_capture_home');
       await frames(tester);
       expect(
         find.text(
@@ -564,7 +567,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.byKey(k('borrower_location_low_accuracy')), findsOneWidget);
+      expect(find.byKey(k('place_low_accuracy_home')), findsOneWidget);
     });
   });
 
@@ -583,8 +586,8 @@ void main() {
         await tester.pumpAndSettle();
         await frames(tester);
         await openProfileTab(tester, 'Details');
-        expect(find.byKey(k('borrower_location_row')), findsOneWidget);
-        expect(find.byKey(k('borrower_directions')), findsOneWidget);
+        expect(find.byKey(k('places_card')), findsOneWidget);
+        expect(find.byKey(k('place_directions_home')), findsOneWidget);
         expect(tester.takeException(), isNull);
         if (width < 600) {
           await tester.pageBack();
