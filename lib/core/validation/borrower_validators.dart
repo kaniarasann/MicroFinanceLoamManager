@@ -7,6 +7,16 @@ abstract final class BorrowerValidators {
   static const int nameMax = 80;
   static const int localityMax = 80;
   static const int notesMax = 500;
+  static const int addressMax = 200;
+
+  /// A place address: optional; at most [addressMax] characters after trim.
+  static String? address(String? value) {
+    final v = value?.trim() ?? '';
+    if (v.length > addressMax) {
+      return 'Address must be at most $addressMax characters.';
+    }
+    return null;
+  }
 
   static String? name(String? value) {
     final v = value?.trim() ?? '';

@@ -7,6 +7,7 @@ export 'attachment.dart';
 export 'borrower.dart';
 export 'borrower_location.dart';
 export 'borrower_phone.dart';
+export 'borrower_place.dart';
 export 'company.dart';
 export 'contract.dart';
 export 'contract_event.dart';
