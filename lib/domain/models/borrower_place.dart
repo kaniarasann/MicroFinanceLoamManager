@@ -145,3 +145,22 @@ BorrowerLocation? directionsTarget(Borrower b) {
   }
   return b.location ?? b.officeLocation;
 }
+
+/// The office / other / primary values the borrower form saves. Home's
+/// GPS travels separately as the borrower's `location`. Passed to
+/// create / update as the **full new values** (null = absent); passing no
+/// [PlacesEdit] at all keeps the stored places.
+@immutable
+class PlacesEdit {
+  const PlacesEdit({
+    this.officeAddress,
+    this.officeLocation,
+    this.otherAddress,
+    this.primaryPlace,
+  });
+
+  final String? officeAddress;
+  final BorrowerLocation? officeLocation;
+  final String? otherAddress;
+  final PlaceKind? primaryPlace;
+}

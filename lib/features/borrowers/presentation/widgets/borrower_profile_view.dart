@@ -53,6 +53,7 @@ abstract final class ContactCopy {
 abstract final class ProfileCopy {
   static const String recordPayment = 'Record payment';
   static String recordCombined(int loans) => 'Record payment · $loans loans';
+
   /// The one loan entry: page 1 asks new or existing.
   static const String newLoan = 'Add loan';
   static const String promise = 'Promise to pay';
