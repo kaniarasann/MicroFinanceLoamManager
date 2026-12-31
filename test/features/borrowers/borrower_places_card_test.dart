@@ -157,6 +157,17 @@ void main() {
     expect(find.byKey(k('place_capture_home')), findsOneWidget);
   });
 
+  testWidgets('no places: a collector can capture the office on site', (
+    WidgetTester tester,
+  ) async {
+    final h = await pumpCard(tester, _ravi(), role: Role.collector);
+    await tapKey(tester, 'place_capture_office');
+    await frames(tester);
+    final m = await h.raw(tester, 'b9');
+    expect((m['officeLocation'] as Map)['accuracyM'], 8);
+    expect(m.containsKey('location'), isFalse);
+  });
+
   testWidgets('1.3x text scale: no overflow', (WidgetTester tester) async {
     await pumpCard(
       tester,

@@ -474,11 +474,15 @@ void main() {
         await openProfileTab(tester, 'Details');
         expect(find.text(LocationCopy.noPlaces), findsOneWidget);
         expect(find.byKey(k('place_directions_home')), findsNothing);
-        expect(find.text(LocationCopy.setLocation), findsOneWidget);
+        expect(find.byKey(k('place_capture_home')), findsOneWidget);
+        expect(find.byKey(k('place_capture_office')), findsOneWidget);
         await tapKey(tester, 'place_capture_home');
         await frames(tester);
         expect(find.text(LocationCopy.saved), findsOneWidget);
-        expect(find.text('Location ±13 m · captured 7 Nov 2023'), findsOneWidget);
+        expect(
+          find.text('Location ±13 m · captured 7 Nov 2023'),
+          findsOneWidget,
+        );
         expect(find.text(LocationCopy.updateLocation), findsOneWidget);
         expect(await activityCount(tester, h), 1);
       });

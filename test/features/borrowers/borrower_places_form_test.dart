@@ -75,6 +75,25 @@ void main() {
     expect(primaryOn(PlaceKind.home), isTrue);
   });
 
+  testWidgets('retyping the chosen primary keeps it primary', (
+    WidgetTester tester,
+  ) async {
+    final h = await pumpForm(
+      tester,
+      existing: borrowerDoc('b9', 'Ravi Kumar', '+919900112233').copyWith(
+        location: placesLoc(),
+        otherAddress: 'Weekly market',
+        primaryPlace: PlaceKind.other,
+      ),
+    );
+    await typeKey(tester, 'place_address_other', '');
+    expect(primaryOn(PlaceKind.home), isTrue);
+    await typeKey(tester, 'place_address_other', 'Weekly market, Gate 2');
+    expect(primaryOn(PlaceKind.other), isTrue);
+    await save(tester);
+    expect((await h.raw(tester, 'b9'))['primaryPlace'], 'other');
+  });
+
   testWidgets('empty card shows neither pill nor Make primary', (
     WidgetTester tester,
   ) async {

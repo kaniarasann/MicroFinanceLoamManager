@@ -113,6 +113,11 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
   /// step as places are filled in or emptied ([_reconcilePrimary]).
   PlaceKind? _primary;
 
+  /// The place the user chose (the stored primary, "Make primary", or the
+  /// first place filled in). It wins again whenever it exists, so emptying
+  /// its field for a moment and retyping keeps the choice.
+  PlaceKind? _preferred;
+
   /// Whether the user tapped "Make primary".
   bool _primaryTouched = false;
 
@@ -156,6 +161,7 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
     _otherAddress = TextEditingController(text: b?.otherAddress ?? '')
       ..addListener(_onPlacesChanged);
     _primary = b == null ? null : primaryPlaceOf(b);
+    _preferred = b?.primaryPlace;
     _gate
       ..touch(_officeAddressField)
       ..touch(_otherAddressField);
@@ -194,14 +200,23 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
     if (_otherAddress.text.trim().isNotEmpty) PlaceKind.other,
   };
 
-  /// Keeps [_primary] on an existing place: the first place filled in
-  /// becomes primary; an emptied primary moves home, office, other.
+  /// Keeps [_primary] on an existing place: the chosen place ([_preferred])
+  /// whenever it exists; else the first place filled in becomes primary
+  /// (and the choice); an emptied primary moves home, office, other.
   void _reconcilePrimary() {
     final existing = _existingPlaces();
+    final preferred = _preferred;
+    if (preferred != null && existing.contains(preferred)) {
+      _primary = preferred;
+      return;
+    }
     if (_primary != null && existing.contains(_primary)) return;
-    _primary = existing.length == 1
-        ? existing.single
-        : fallbackPrimary(existing);
+    if (existing.length == 1) {
+      _primary = existing.single;
+      _preferred ??= _primary;
+      return;
+    }
+    _primary = fallbackPrimary(existing);
   }
 
   void _onPlacesChanged() => setState(_reconcilePrimary);
@@ -621,7 +636,7 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
             existing: _existingPlaces(),
             primary: _primary,
             onMakePrimary: (PlaceKind kind) => setState(() {
-              _primary = kind;
+              _primary = _preferred = kind;
               _primaryTouched = true;
             }),
             officeError: _gate.errorFor(errors, _officeAddressField),

@@ -348,12 +348,23 @@ class _BorrowerPlacesCardState extends ConsumerState<BorrowerPlacesCard> {
                 color: AppColors.textSecondary,
               ),
             ),
+            // Office and Home rows so a collector on site saves the point
+            // as the right place (a shop is not a home).
+            if (isMember) ...<Widget>[
+              const SizedBox(height: AppSpacing.sm),
+              for (final k in emptyGps)
+                _row(
+                  kind: k,
+                  subtitle: LocationCopy.noLocationYet,
+                  muted: true,
+                  trailing: <Widget>[_captureIcon(k, null)],
+                ),
+            ],
             const SizedBox(height: AppSpacing.sm),
             Wrap(
               spacing: AppSpacing.sm,
               runSpacing: AppSpacing.sm,
               children: <Widget>[
-                if (isMember) _captureButton(PlaceKind.home, null),
                 if (isOwner)
                   TextButton.icon(
                     key: const ValueKey<String>('places_add'),
