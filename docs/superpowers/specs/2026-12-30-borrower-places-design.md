@@ -7,7 +7,7 @@ Stitch (project `486838724538681405`, design system Nordic Ledger v2):
 
 - P3 Tablet (expanded) Borrowers list-detail, Details tab with the Places card: `dfb1da7eae164bb687c3703b90add0b8` (`docs/kani/stitch/places/P3-tablet-profile-places.png`). On the tablet, **Directions stays a secondary button**: P3 drew it filled navy, but the screen keeps one primary action. The borrower form on tablet is the existing form layout with the same Places section.
 
-Owner approved P1 and P2 on 2026-12-30 ("places screens look good") and the design doc on 2026-12-31. P3 was added on 2026-12-31 at the owner's request ("places screens look good").
+Owner approved P1 and P2 on 2026-12-30 ("places screens look good") and the design doc on 2026-12-31. P3 was added on 2026-12-31 at the owner's request.
 
 ## Why
 
@@ -113,7 +113,7 @@ These reuse existing types, so no new `ActivityType` is needed.
   - "Updated …" / "Removed …".
 
   `firestore.rules` already allows `borrowerLocationSet` for members. Check whether the rules validate the change label; if they do, allow both labels.
-- `borrowerAdded` carries the places as change rows, the same way it carries the location today.
+- `borrowerAdded` is unchanged. It carries no change rows today, and it gets none for places.
 
 ## Screens
 
