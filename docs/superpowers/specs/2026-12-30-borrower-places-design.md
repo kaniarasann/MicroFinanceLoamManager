@@ -5,7 +5,9 @@ Stitch (project `486838724538681405`, design system Nordic Ledger v2):
 - P1 Edit borrower, Places section: `e41725a3c44145bb9c607b1d77e9dc6f` (`docs/kani/stitch/places/P1-edit-borrower-places.png`)
 - P2 Borrower profile, Places card: `4147da6d63f54a7785664a6f8778a110` (`docs/kani/stitch/places/P2-profile-places-card.png`)
 
-Owner approved both screens on 2026-12-30 ("places screens look good").
+- P3 Tablet (expanded) Borrowers list-detail, Details tab with the Places card: `dfb1da7eae164bb687c3703b90add0b8` (`docs/kani/stitch/places/P3-tablet-profile-places.png`). On the tablet, **Directions stays a secondary button**: P3 drew it filled navy, but the screen keeps one primary action. The borrower form on tablet is the existing form layout with the same Places section.
+
+Owner approved P1 and P2 on 2026-12-30 ("places screens look good") and the design doc on 2026-12-31. P3 was added on 2026-12-31 at the owner's request ("places screens look good").
 
 ## Why
 
