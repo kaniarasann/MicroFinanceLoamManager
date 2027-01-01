@@ -285,7 +285,7 @@ void main() {
       expect(find.byKey(k('borrower_call')), findsOneWidget);
       // Set location stays in Details for every member.
       await openProfileTab(tester, 'Details');
-      expect(find.byKey(k('borrower_set_location')), findsOneWidget);
+      expect(find.byKey(k('place_capture_home')), findsOneWidget);
     });
   }
 

@@ -122,7 +122,7 @@ void main() {
 
     test('none → set', () {
       final ch = borrowerLocationChange(null, _loc(12))!;
-      expect(ch.field, 'Location');
+      expect(ch.field, 'Home location');
       expect(ch.before, 'none');
       expect(ch.after, 'set (±12 m)');
     });
@@ -151,14 +151,14 @@ void main() {
     });
   });
 
-  test('borrowerDiff includes Location last', () {
+  test('borrowerDiff includes Home location after Notes', () {
     final changes = borrowerDiff(
       _borrower(),
       _borrower(notes: 'Stall', location: _loc(12)),
     );
     expect(changes.map((ActivityChange c) => c.field), <String>[
       'Notes',
-      'Location',
+      'Home location',
     ]);
     expect(
       borrowerDiff(_borrower(location: _loc(5)), _borrower(location: _loc(5))),
@@ -182,9 +182,13 @@ void main() {
       expect(e.borrowerId, 'b1');
       expect(e.actorRole, Role.collector);
       expect(e.changes, const <ActivityChange>[
-        ActivityChange(field: 'Location', before: 'none', after: 'set (±12 m)'),
+        ActivityChange(
+          field: 'Home location',
+          before: 'none',
+          after: 'set (±12 m)',
+        ),
       ]);
-      expect(activitySummary(e), 'Saved the location of Meena S.');
+      expect(activitySummary(e), 'Saved the home location of Meena S.');
     });
 
     test('update and remove summaries', () {
@@ -195,7 +199,7 @@ void main() {
         actor: owner,
         now: now,
       )!;
-      expect(activitySummary(updated), 'Updated the location of Meena S.');
+      expect(activitySummary(updated), 'Updated the home location of Meena S.');
       final removed = ActivityBuilder.borrowerLocationSet(
         id: 'a3',
         borrower: _borrower(location: _loc(12)),
@@ -203,7 +207,7 @@ void main() {
         actor: owner,
         now: now,
       )!;
-      expect(activitySummary(removed), 'Removed the location of Meena S.');
+      expect(activitySummary(removed), 'Removed the home location of Meena S.');
     });
 
     test('no change writes nothing', () {

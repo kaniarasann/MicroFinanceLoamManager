@@ -2,6 +2,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'borrower_location.dart';
 import 'borrower_phone.dart';
+import 'borrower_place.dart';
 
 part 'borrower.freezed.dart';
 part 'borrower.g.dart';
@@ -24,6 +25,14 @@ abstract class Borrower with _$Borrower {
     /// omitted from the written doc rather than stored as null, so
     /// `schemaVersion` stays 1.
     @JsonKey(includeIfNull: false) BorrowerLocation? location,
+
+    /// Borrower places (2026-12-30): [location] above is Home's GPS. Office
+    /// has an address and/or GPS, Other an address. All optional and
+    /// omitted when absent; the primary is computed by `primaryPlaceOf`.
+    @JsonKey(includeIfNull: false) String? officeAddress,
+    @JsonKey(includeIfNull: false) BorrowerLocation? officeLocation,
+    @JsonKey(includeIfNull: false) String? otherAddress,
+    @JsonKey(includeIfNull: false) PlaceKind? primaryPlace,
 
     /// Up to 3 extra numbers (extra phones, 2026-12-15). Older docs read as
     /// null; the repository normalises an empty list to null, and null is

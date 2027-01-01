@@ -124,7 +124,8 @@ ActivityChange? activityChange(String field, String? before, String? after) {
   );
 }
 
-/// The "Location" change between two borrower locations, as display
+/// The [field] change ("Home location" by default, or "Office location")
+/// between two borrower locations, as display
 /// strings only (never raw coordinates):
 /// - none → `set (±12 m)`;
 /// - `set (±12 m)` → `updated (±8 m)`;
@@ -133,43 +134,59 @@ ActivityChange? activityChange(String field, String? before, String? after) {
 /// Null when nothing changed.
 ActivityChange? borrowerLocationChange(
   BorrowerLocation? before,
-  BorrowerLocation? after,
-) {
+  BorrowerLocation? after, {
+  String field = 'Home location',
+}) {
   if (before == after) return null;
   if (before == null) {
     return ActivityChange(
-      field: 'Location',
+      field: field,
       before: 'none',
       after: 'set (${after!.accuracyLabel})',
     );
   }
   return ActivityChange(
-    field: 'Location',
+    field: field,
     before: 'set (${before.accuracyLabel})',
     after: after == null ? 'removed' : 'updated (${after.accuracyLabel})',
   );
 }
 
 /// Before → after for a borrower edit: name, phone (formatted), locality,
-/// notes, location (accuracy only). Empty when nothing changed (then
+/// notes, places (addresses as text, GPS as accuracy only, the primary
+/// place), other numbers. Empty when nothing changed (then
 /// nothing is written).
-List<ActivityChange> borrowerDiff(Borrower before, Borrower after) =>
-    <ActivityChange>[
-      ?activityChange('Name', before.name, after.name),
-      ?activityChange(
-        'Phone',
-        activityPhone(before.phoneE164),
-        activityPhone(after.phoneE164),
-      ),
-      ?activityChange('Locality', before.locality, after.locality),
-      ?activityChange('Notes', before.notes, after.notes),
-      ?borrowerLocationChange(before.location, after.location),
-      ?activityChange(
-        'Other numbers',
-        otherPhonesLabel(before.otherPhones),
-        otherPhonesLabel(after.otherPhones),
-      ),
-    ];
+List<ActivityChange> borrowerDiff(
+  Borrower before,
+  Borrower after,
+) => <ActivityChange>[
+  ?activityChange('Name', before.name, after.name),
+  ?activityChange(
+    'Phone',
+    activityPhone(before.phoneE164),
+    activityPhone(after.phoneE164),
+  ),
+  ?activityChange('Locality', before.locality, after.locality),
+  ?activityChange('Notes', before.notes, after.notes),
+  ?activityChange('Office address', before.officeAddress, after.officeAddress),
+  ?borrowerLocationChange(
+    before.officeLocation,
+    after.officeLocation,
+    field: 'Office location',
+  ),
+  ?borrowerLocationChange(before.location, after.location),
+  ?activityChange('Other place', before.otherAddress, after.otherAddress),
+  ?activityChange(
+    'Primary place',
+    before.primaryPlace?.label ?? 'None',
+    after.primaryPlace?.label ?? 'None',
+  ),
+  ?activityChange(
+    'Other numbers',
+    otherPhonesLabel(before.otherPhones),
+    otherPhonesLabel(after.otherPhones),
+  ),
+];
 
 /// Extra numbers as activity text: `+91 98450 12890 (Shop), +91 …`, or
 /// `None` when there are none.
@@ -1022,17 +1039,25 @@ abstract final class ActivityBuilder {
     },
   );
 
-  /// A member set, updated or cleared ([location] null) a borrower's
-  /// location. [borrower] is the state before the write. Null when the
+  /// A member set, updated or cleared ([location] null) the GPS point of
+  /// [place] (home: `location`, office: `officeLocation`). [borrower] is
+  /// the state before the write. Null when the
   /// location did not change (nothing is written).
   static ActivityEvent? borrowerLocationSet({
     required String id,
     required Borrower borrower,
     required BorrowerLocation? location,
+    PlaceKind place = PlaceKind.home,
     required ActivityActor actor,
     required DateTime now,
   }) {
-    final change = borrowerLocationChange(borrower.location, location);
+    final change = place == PlaceKind.office
+        ? borrowerLocationChange(
+            borrower.officeLocation,
+            location,
+            field: 'Office location',
+          )
+        : borrowerLocationChange(borrower.location, location);
     if (change == null) return null;
     return _onBorrower(
       id: id,
@@ -1766,11 +1791,7 @@ String activitySummary(ActivityEvent e) {
     ActivityType.attachmentAdded => _attachmentAddedSummary(e),
     ActivityType.attachmentRemoved =>
       'Removed attachment ${e.meta?['fileName'] ?? ''} from $label',
-    ActivityType.borrowerLocationSet => switch (e.changes?.first.after) {
-      'removed' => 'Removed the location of $label',
-      final String a when a.startsWith('set') => 'Saved the location of $label',
-      _ => 'Updated the location of $label',
-    },
+    ActivityType.borrowerLocationSet => _locationSetSummary(e, label),
     ActivityType.interestRateChanged =>
       '${reversal ? 'Reversed rate change' : 'Changed rate'} on $label'
           '${(e.changes?.isEmpty ?? true) ? '' : ' · ${e.changes!.first.before} → ${e.changes!.first.after}'}',
@@ -1837,6 +1858,24 @@ String _combinedSummary(ActivityEvent e, String amount) {
       ? ' · 1 loan closed'
       : ' · $closed loans closed';
   return '$amount across $loans · ${e.subjectLabel}$closedText';
+}
+
+/// "Saved the home location of Ravi", "Updated the office location of …",
+/// "Removed …". Entries written before borrower places (field
+/// "Location") keep "the location".
+String _locationSetSummary(ActivityEvent e, String label) {
+  final change = e.changes?.first;
+  final place = switch (change?.field) {
+    'Home location' => 'home ',
+    'Office location' => 'office ',
+    _ => '',
+  };
+  return switch (change?.after) {
+    'removed' => 'Removed the ${place}location of $label',
+    final String a when a.startsWith('set') =>
+      'Saved the ${place}location of $label',
+    _ => 'Updated the ${place}location of $label',
+  };
 }
 
 String _attachmentAddedSummary(ActivityEvent e) {

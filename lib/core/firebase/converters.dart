@@ -133,6 +133,7 @@ abstract final class ModelCodecs {
       'createdAt',
       'updatedAt',
       'location.capturedAt',
+      'officeLocation.capturedAt',
     },
   );
 

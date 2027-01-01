@@ -491,25 +491,59 @@ service cloud.firestore {
         }
         function newLocation() { return request.resource.data.get('location', null); }
         function oldLocation() { return resource.data.get('location', null); }
+        function newOffice() { return request.resource.data.get('officeLocation', null); }
+        function oldOffice() { return resource.data.get('officeLocation', null); }
+
+        // Borrower places (2026-12-30): `location` is Home's GPS; Office has
+        // `officeAddress` and/or `officeLocation`; Other has `otherAddress`;
+        // `primaryPlace` names one of them. All optional, absent when empty.
+        function validAddress(d, key) {
+          return !(key in d) || (d[key] is string && d[key].size() >= 1 && d[key].size() <= 200);
+        }
+        function validPlaces(d) {
+          return validAddress(d, 'officeAddress')
+              && validAddress(d, 'otherAddress')
+              && (!('primaryPlace' in d) || d.primaryPlace in ['office', 'home', 'other']);
+        }
+        function primaryExists(d) {
+          return !('primaryPlace' in d)
+              || (d.primaryPlace == 'office' && ('officeAddress' in d || 'officeLocation' in d))
+              || (d.primaryPlace == 'home' && 'location' in d)
+              || (d.primaryPlace == 'other' && 'otherAddress' in d);
+        }
 
         allow read: if member(cid);
         allow create: if owner(cid)
           && validBorrower(request.resource.data)
           && validOtherPhones(request.resource.data)
           && request.resource.data.createdBy == request.auth.uid
-          && validLocation(newLocation(), null);
+          && validLocation(newLocation(), null)
+          && validLocation(newOffice(), null)
+          && validPlaces(request.resource.data)
+          && primaryExists(request.resource.data);
         allow update: if
           (owner(cid)
             && validBorrower(request.resource.data)
             && validOtherPhones(request.resource.data)
             && !affectedKeys().hasAny(['createdBy', 'createdAt'])
-            && validLocation(newLocation(), oldLocation()))
+            && validLocation(newLocation(), oldLocation())
+            && validLocation(newOffice(), oldOffice())
+            && validPlaces(request.resource.data)
+            // A stale primary (its place since removed) never blocks an
+            // unrelated write; it is checked only when it changes.
+            && (!affectedKeys().hasAny(['primaryPlace'])
+                || primaryExists(request.resource.data)))
           ||
           // Sprint 10: any member (collectors included) may set, update or
-          // clear the location, and nothing else.
+          // clear one GPS point (Home's `location` or `officeLocation`), and
+          // nothing else.
           (member(cid)
             && onlyChanged(['location', 'updatedAt'])
-            && validLocation(newLocation(), oldLocation()));
+            && validLocation(newLocation(), oldLocation()))
+          ||
+          (member(cid)
+            && onlyChanged(['officeLocation', 'updatedAt'])
+            && validLocation(newOffice(), oldOffice()));
         allow delete: if false;
       }
 

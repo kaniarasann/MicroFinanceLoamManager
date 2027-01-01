@@ -268,6 +268,7 @@ class BorrowerActions {
     String? notes,
     BorrowerLocation? location,
     List<BorrowerPhone>? otherPhones,
+    PlacesEdit? places,
   }) async {
     final cid = _cid;
     final actor = await readActivityActor(_ref);
@@ -282,6 +283,7 @@ class BorrowerActions {
           notes: notes,
           location: location,
           otherPhones: otherPhones,
+          places: places,
           actor: actor,
         );
   }
@@ -299,6 +301,7 @@ class BorrowerActions {
     BorrowerLocation? location,
     bool clearLocation = false,
     List<BorrowerPhone>? otherPhones,
+    PlacesEdit? places,
   }) async {
     final cid = _cid;
     final actor = await readActivityActor(_ref);
@@ -314,6 +317,7 @@ class BorrowerActions {
           location: location,
           clearLocation: clearLocation,
           otherPhones: otherPhones,
+          places: places,
           actor: actor,
         );
   }
@@ -336,11 +340,13 @@ class BorrowerActions {
     return LocationCapture(result, location);
   }
 
-  /// Sets or replaces [borrower]'s location from the profile (any member).
+  /// Sets, replaces or clears the GPS point of [place] (home or office)
+  /// from the profile (any member).
   Future<WriteOutcome> setLocation(
     Borrower borrower,
-    BorrowerLocation? location,
-  ) async {
+    BorrowerLocation? location, {
+    PlaceKind place = PlaceKind.home,
+  }) async {
     final cid = _cid;
     final actor = await readActivityActor(_ref);
     return _ref
@@ -349,6 +355,7 @@ class BorrowerActions {
           cid: cid,
           borrower: borrower,
           location: location,
+          place: place,
           actor: actor,
         );
   }

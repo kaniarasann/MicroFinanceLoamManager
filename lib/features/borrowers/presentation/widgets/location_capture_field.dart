@@ -20,6 +20,9 @@ class LocationCaptureField extends ConsumerStatefulWidget {
     required this.initial,
     required this.onChanged,
     this.enabled = true,
+    this.keyPrefix = '',
+    this.label = LocationCopy.fieldLabel,
+    this.framed = true,
     super.key,
   });
 
@@ -31,6 +34,16 @@ class LocationCaptureField extends ConsumerStatefulWidget {
 
   /// False while the form saves.
   final bool enabled;
+
+  /// Prefix of every key inside (`office_` → `office_location_use_current`),
+  /// so two fields can sit in one form. Empty keeps the original keys.
+  final String keyPrefix;
+
+  /// The label above the field; null shows none (a place card titles it).
+  final String? label;
+
+  /// False inside a card that already frames it (a borrower place card).
+  final bool framed;
 
   @override
   ConsumerState<LocationCaptureField> createState() =>
@@ -91,21 +104,21 @@ class _LocationCaptureFieldState extends ConsumerState<LocationCaptureField> {
     final buttons = <Widget>[
       if (value == null && failure == null)
         OutlinedButton.icon(
-          key: const ValueKey<String>('location_use_current'),
+          key: ValueKey<String>('${widget.keyPrefix}location_use_current'),
           onPressed: enabled ? () => unawaited(_capture()) : null,
           icon: const Icon(Icons.my_location),
           label: const Text(LocationCopy.useCurrent),
         ),
       if (failure != null)
         OutlinedButton.icon(
-          key: const ValueKey<String>('location_try_again'),
+          key: ValueKey<String>('${widget.keyPrefix}location_try_again'),
           onPressed: enabled ? () => unawaited(_capture()) : null,
           icon: const Icon(Icons.refresh),
           label: const Text(LocationCopy.tryAgain),
         ),
       if (failure is LocationDeniedForever)
         TextButton(
-          key: const ValueKey<String>('location_open_settings'),
+          key: ValueKey<String>('${widget.keyPrefix}location_open_settings'),
           onPressed: enabled
               ? () => unawaited(actions.openAppSettings())
               : null,
@@ -113,7 +126,9 @@ class _LocationCaptureFieldState extends ConsumerState<LocationCaptureField> {
         ),
       if (failure is LocationServicesOff)
         TextButton(
-          key: const ValueKey<String>('location_open_location_settings'),
+          key: ValueKey<String>(
+            '${widget.keyPrefix}location_open_location_settings',
+          ),
           onPressed: enabled
               ? () => unawaited(actions.openLocationSettings())
               : null,
@@ -121,7 +136,7 @@ class _LocationCaptureFieldState extends ConsumerState<LocationCaptureField> {
         ),
       if (value != null && failure == null)
         OutlinedButton.icon(
-          key: const ValueKey<String>('location_recapture'),
+          key: ValueKey<String>('${widget.keyPrefix}location_recapture'),
           onPressed: enabled ? () => unawaited(_capture()) : null,
           icon: const Icon(Icons.refresh),
           label: Text(
@@ -132,30 +147,37 @@ class _LocationCaptureFieldState extends ConsumerState<LocationCaptureField> {
         ),
       if (value != null)
         TextButton(
-          key: const ValueKey<String>('location_clear'),
+          key: ValueKey<String>('${widget.keyPrefix}location_clear'),
           onPressed: enabled ? _clear : null,
           child: const Text(LocationCopy.clear),
         ),
     ];
 
+    Widget frame(Widget child) =>
+        widget.framed ? AppCard(child: child) : child;
+
     return Column(
-      key: const ValueKey<String>('location_capture_field'),
+      key: ValueKey<String>('${widget.keyPrefix}location_capture_field'),
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Text(
-          LocationCopy.fieldLabel,
-          style: AppTextStyles.labelMd.copyWith(color: AppColors.textSecondary),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        AppCard(
-          child: Column(
+        if (widget.label != null) ...<Widget>[
+          Text(
+            widget.label!,
+            style: AppTextStyles.labelMd.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+        ],
+        frame(
+          Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               if (value != null) ...<Widget>[
                 Row(
-                  key: const ValueKey<String>('location_status'),
+                  key: ValueKey<String>('${widget.keyPrefix}location_status'),
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     const Icon(
@@ -188,7 +210,9 @@ class _LocationCaptureFieldState extends ConsumerState<LocationCaptureField> {
                 if (value.isPoorAccuracy) ...<Widget>[
                   const SizedBox(height: AppSpacing.sm),
                   LocationNotice(
-                    key: const ValueKey<String>('location_low_accuracy'),
+                    key: ValueKey<String>(
+                      '${widget.keyPrefix}location_low_accuracy',
+                    ),
                     icon: Icons.warning_amber_rounded,
                     color: AppColors.upcoming,
                     textColor: AppColors.textPrimary,
@@ -198,9 +222,9 @@ class _LocationCaptureFieldState extends ConsumerState<LocationCaptureField> {
               ],
               if (_busy) ...<Widget>[
                 if (value != null) const SizedBox(height: AppSpacing.sm),
-                const Row(
-                  key: ValueKey<String>('location_busy'),
-                  children: <Widget>[
+                Row(
+                  key: ValueKey<String>('${widget.keyPrefix}location_busy'),
+                  children: const <Widget>[
                     SizedBox.square(
                       dimension: AppSizes.iconSm,
                       child: CircularProgressIndicator(strokeWidth: 2),
@@ -218,7 +242,7 @@ class _LocationCaptureFieldState extends ConsumerState<LocationCaptureField> {
               if (failureText != null) ...<Widget>[
                 if (value != null) const SizedBox(height: AppSpacing.sm),
                 LocationNotice(
-                  key: const ValueKey<String>('location_error'),
+                  key: ValueKey<String>('${widget.keyPrefix}location_error'),
                   icon: Icons.location_off_outlined,
                   color: AppColors.overdue,
                   text: failureText,

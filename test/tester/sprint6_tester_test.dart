@@ -10,7 +10,7 @@ import 'package:flutter/services.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nordic_ledger/domain/models/models.dart';
 import 'package:nordic_ledger/features/borrowers/presentation/widgets/borrower_form.dart';
-import 'package:nordic_ledger/features/borrowers/presentation/widgets/borrower_location_row.dart';
+import 'package:nordic_ledger/features/borrowers/presentation/widgets/borrower_places_card.dart';
 
 import '../features/borrowers/borrower_test_support.dart' as bt;
 import '../features/borrowers/borrowers_screen_test.dart'
@@ -426,7 +426,7 @@ void main() {
         final tabsTop = tester.getTopLeft(find.byKey(k('profile_tabs'))).dy;
         for (final e
             in find
-                .byType(BorrowerLocationRow, skipOffstage: false)
+                .byType(BorrowerPlacesCard, skipOffstage: false)
                 .evaluate()) {
           final box = e.renderObject! as RenderBox;
           if (!box.hasSize || !box.attached) continue;
@@ -571,8 +571,8 @@ void main() {
         }
         await _closePopup(tester);
         await openProfileTab(tester, 'Details');
-        expect(find.byKey(k('borrower_directions')), findsOneWidget);
-        expect(find.byKey(k('borrower_set_location')), findsOneWidget);
+        expect(find.byKey(k('place_directions_home')), findsOneWidget);
+        expect(find.byKey(k('place_capture_home')), findsOneWidget);
         expect(find.text('Update location'), findsOneWidget);
         await openProfileTab(tester, 'Files');
         expect(

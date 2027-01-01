@@ -89,10 +89,12 @@ class BorrowerRepository {
     String? notes,
     BorrowerLocation? location,
     List<BorrowerPhone>? otherPhones,
+    PlacesEdit? places,
     required ActivityActor actor,
   }) async {
     final fields = _validated(name, phone);
     final others = _validatedOthers(fields.phoneE164, otherPhones);
+    final p = _validatedPlaces(places ?? const PlacesEdit());
     final borrowerId = id ?? _uuid.v4();
     final now = _clock.nowIst().toUtc();
     final borrower = Borrower(
@@ -103,6 +105,10 @@ class BorrowerRepository {
       locality: _optional(locality),
       notes: _optional(notes),
       location: location,
+      officeAddress: p.officeAddress,
+      officeLocation: p.officeLocation,
+      otherAddress: p.otherAddress,
+      primaryPlace: p.primaryPlace,
       otherPhones: others,
       createdBy: actor.uid,
       createdAt: now,
@@ -132,6 +138,10 @@ class BorrowerRepository {
   /// [clearLocation] removes it (`FieldValue.delete()`); otherwise it is
   /// kept. A location change shows in the entry as "Location".
   ///
+  /// Places: null [places] keeps the stored office / other / primary; a
+  /// [PlacesEdit] holds their full new values (absent ones are deleted).
+  /// Only changed fields are written.
+  ///
   /// Other numbers: null [otherPhones] keeps the stored list (still
   /// re-checked against a changed main number); a list replaces it, and an
   /// empty list removes the field (`FieldValue.delete()`). A change shows
@@ -146,9 +156,18 @@ class BorrowerRepository {
     BorrowerLocation? location,
     bool clearLocation = false,
     List<BorrowerPhone>? otherPhones,
+    PlacesEdit? places,
     required ActivityActor actor,
   }) async {
     final fields = _validated(name, phone);
+    final p = places == null
+        ? PlacesEdit(
+            officeAddress: before.officeAddress,
+            officeLocation: before.officeLocation,
+            otherAddress: before.otherAddress,
+            primaryPlace: before.primaryPlace,
+          )
+        : _validatedPlaces(places);
     final others = _validatedOthers(
       fields.phoneE164,
       otherPhones ?? before.otherPhones,
@@ -161,6 +180,10 @@ class BorrowerRepository {
       locality: _optional(locality),
       notes: _optional(notes),
       location: clearLocation ? null : (location ?? before.location),
+      officeAddress: p.officeAddress,
+      officeLocation: p.officeLocation,
+      otherAddress: p.otherAddress,
+      primaryPlace: p.primaryPlace,
       otherPhones: others,
     );
     final event = ActivityBuilder.borrowerEdited(
@@ -180,6 +203,14 @@ class BorrowerRepository {
         'notes': after.notes,
         if (after.location != before.location)
           'location': locationValue(after.location),
+        if (after.officeAddress != before.officeAddress)
+          'officeAddress': after.officeAddress ?? FieldValue.delete(),
+        if (after.officeLocation != before.officeLocation)
+          'officeLocation': locationValue(after.officeLocation),
+        if (after.otherAddress != before.otherAddress)
+          'otherAddress': after.otherAddress ?? FieldValue.delete(),
+        if (after.primaryPlace != before.primaryPlace)
+          'primaryPlace': after.primaryPlace?.name ?? FieldValue.delete(),
         if (!_samePhones(after.otherPhones, before.otherPhones))
           'otherPhones': otherPhonesValue(after.otherPhones),
         'updatedAt': Timestamp.fromDate(now),
@@ -188,7 +219,8 @@ class BorrowerRepository {
     return _commit(batch, 'borrower update');
   }
 
-  /// Sets, replaces or (with null) clears [borrower]'s location, plus one
+  /// Sets, replaces or (with null) clears the GPS point of [place] (home:
+  /// `location`, office: `officeLocation`), plus one
   /// `borrowerLocationSet` activity entry, in one batch. Any member may do
   /// this; it is the only borrower write a collector can make (the rules
   /// allow a member update that changes only `location` and `updatedAt`,
@@ -198,20 +230,26 @@ class BorrowerRepository {
     required String cid,
     required Borrower borrower,
     required BorrowerLocation? location,
+    PlaceKind place = PlaceKind.home,
     required ActivityActor actor,
   }) async {
+    if (place == PlaceKind.other) {
+      throw ArgumentError.value(place, 'place', 'Other place has no GPS');
+    }
     final now = _clock.nowIst().toUtc();
     final event = ActivityBuilder.borrowerLocationSet(
       id: _uuid.v4(),
       borrower: borrower,
       location: location,
+      place: place,
       actor: actor,
       now: now,
     );
     if (event == null) return WriteOutcome.synced;
     final batch = _db.batch()
       ..update(_refs.borrower(cid, borrower.id), <String, Object?>{
-        'location': locationValue(location),
+        place == PlaceKind.office ? 'officeLocation' : 'location':
+            locationValue(location),
         'updatedAt': Timestamp.fromDate(now),
       });
     _activity.addTo(batch, cid, event);
@@ -302,6 +340,25 @@ class BorrowerRepository {
       throw ValidationFailure(errors.first.field, errors.first.message);
     }
     return normalised;
+  }
+
+  /// [p] with addresses trimmed (blank → null). Throws
+  /// [ValidationFailure] (field `officeAddress` / `otherAddress`) for an
+  /// address over [BorrowerValidators.addressMax].
+  static PlacesEdit _validatedPlaces(PlacesEdit p) {
+    for (final (field, value) in <(String, String?)>[
+      ('officeAddress', p.officeAddress),
+      ('otherAddress', p.otherAddress),
+    ]) {
+      final error = BorrowerValidators.address(value);
+      if (error != null) throw ValidationFailure(field, error);
+    }
+    return PlacesEdit(
+      officeAddress: _optional(p.officeAddress),
+      officeLocation: p.officeLocation,
+      otherAddress: _optional(p.otherAddress),
+      primaryPlace: p.primaryPlace,
+    );
   }
 
   static String? _optional(String? value) {

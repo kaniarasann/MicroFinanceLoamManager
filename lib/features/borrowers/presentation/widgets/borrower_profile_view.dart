@@ -53,6 +53,7 @@ abstract final class ContactCopy {
 abstract final class ProfileCopy {
   static const String recordPayment = 'Record payment';
   static String recordCombined(int loans) => 'Record payment · $loans loans';
+
   /// The one loan entry: page 1 asks new or existing.
   static const String newLoan = 'Add loan';
   static const String promise = 'Promise to pay';
@@ -312,7 +313,8 @@ class _BorrowerProfileViewState extends ConsumerState<BorrowerProfileView> {
     List<Attachment> attachments,
   ) {
     final promisable = _promisable(summary);
-    final location = borrower.location;
+    // The primary place's GPS, else Home's, else Office's (borrower places).
+    final location = directionsTarget(borrower);
     final active = attachments.where((Attachment a) => a.isActive).toList();
     final full = remainingAttachmentSlots(active.length) == 0;
     return <BarAction>[

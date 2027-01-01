@@ -13,11 +13,11 @@ import '../../../../domain/ledger/ledger.dart';
 import '../../../../domain/models/models.dart';
 import '../../application/reliability_providers.dart';
 import '../reliability_visuals.dart';
-import 'borrower_location_row.dart';
+import 'borrower_places_card.dart';
 import 'reliability_explainer.dart';
 
-/// The profile's Details tab: the Location card (Directions, Set / Update
-/// location for every member), the contact rows (main number, the extra
+/// The profile's Details tab: the Places card (Directions, Copy address,
+/// GPS capture for every member), the contact rows (main number, the extra
 /// numbers, locality, notes), the lifetime figures (Lifetime lent and
 /// Collected) and "How is this calculated?" for the reliability score.
 class BorrowerDetailsTab extends ConsumerWidget {
@@ -46,7 +46,7 @@ class BorrowerDetailsTab extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        BorrowerLocationRow(borrower: borrower),
+        BorrowerPlacesCard(borrower: borrower),
         const SizedBox(height: AppSpacing.md),
         AppCard(
           key: const ValueKey<String>('borrower_contact_card'),

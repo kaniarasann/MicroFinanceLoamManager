@@ -117,6 +117,6 @@ void main() {
     expect(events[0].changes!.single.after, 'set (±12 m)');
     expect(events[1].changes!.single.after, 'updated (±150 m)');
     expect(events[2].changes!.single.after, 'removed');
-    expect(events[3].changes!.single.field, 'Location');
+    expect(events[3].changes!.single.field, 'Home location');
   });
 }

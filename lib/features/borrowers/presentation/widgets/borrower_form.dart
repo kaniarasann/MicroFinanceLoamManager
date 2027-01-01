@@ -16,7 +16,7 @@ import '../../../../domain/ledger/validators.dart'
 import '../../../../domain/models/models.dart';
 import '../../application/borrower_providers.dart';
 import '../../data/borrower_repository.dart';
-import 'location_capture_field.dart';
+import 'places_form_section.dart';
 
 /// User-facing copy for borrower writes.
 abstract final class BorrowerCopy {
@@ -101,8 +101,28 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
   /// a duplicate of itself.
   late final String _selfId;
 
-  /// The location to save (null = none); starts as the stored one.
+  /// Home's GPS point to save (null = none); starts as the stored one.
   BorrowerLocation? _location;
+
+  /// Office's GPS point to save (null = none).
+  BorrowerLocation? _officeLocation;
+  late final TextEditingController _officeAddress;
+  late final TextEditingController _otherAddress;
+
+  /// The primary place on screen: the stored one (computed), then kept in
+  /// step as places are filled in or emptied ([_reconcilePrimary]).
+  PlaceKind? _primary;
+
+  /// The place the user chose (the stored primary, "Make primary", or the
+  /// first place filled in). It wins again whenever it exists, so emptying
+  /// its field for a moment and retyping keeps the choice.
+  PlaceKind? _preferred;
+
+  /// Whether the user tapped "Make primary".
+  bool _primaryTouched = false;
+
+  static const String _officeAddressField = 'officeAddress';
+  static const String _otherAddressField = 'otherAddress';
 
   /// Set after a contact pick so a picked number's error shows at once.
   AutovalidateMode? _phoneAutovalidate;
@@ -135,7 +155,18 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
       );
     }
     _location = b?.location;
-    _name = TextEditingController(text: b?.name ?? '');
+    _officeLocation = b?.officeLocation;
+    _officeAddress = TextEditingController(text: b?.officeAddress ?? '')
+      ..addListener(_onPlacesChanged);
+    _otherAddress = TextEditingController(text: b?.otherAddress ?? '')
+      ..addListener(_onPlacesChanged);
+    _primary = b == null ? null : primaryPlaceOf(b);
+    _preferred = b?.primaryPlace;
+    _gate
+      ..touch(_officeAddressField)
+      ..touch(_otherAddressField);
+    _name = TextEditingController(text: b?.name ?? '')
+      ..addListener(_onPhoneChanged);
     _phone = TextEditingController(
       text: IndianPhone.nationalDisplay(b?.phoneE164),
     );
@@ -148,6 +179,8 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
   void dispose() {
     _phone.removeListener(_onPhoneChanged);
     _name.dispose();
+    _officeAddress.dispose();
+    _otherAddress.dispose();
     _phone.dispose();
     _locality.dispose();
     _notes.dispose();
@@ -158,6 +191,64 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
   }
 
   void _onPhoneChanged() => setState(() {});
+
+  /// The places that hold something right now.
+  Set<PlaceKind> _existingPlaces() => <PlaceKind>{
+    if (_officeAddress.text.trim().isNotEmpty || _officeLocation != null)
+      PlaceKind.office,
+    if (_location != null) PlaceKind.home,
+    if (_otherAddress.text.trim().isNotEmpty) PlaceKind.other,
+  };
+
+  /// Keeps [_primary] on an existing place: the chosen place ([_preferred])
+  /// whenever it exists; else the first place filled in becomes primary
+  /// (and the choice); an emptied primary moves home, office, other.
+  void _reconcilePrimary() {
+    final existing = _existingPlaces();
+    final preferred = _preferred;
+    if (preferred != null && existing.contains(preferred)) {
+      _primary = preferred;
+      return;
+    }
+    if (_primary != null && existing.contains(_primary)) return;
+    if (existing.length == 1) {
+      _primary = existing.single;
+      _preferred ??= _primary;
+      return;
+    }
+    _primary = fallbackPrimary(existing);
+  }
+
+  void _onPlacesChanged() => setState(_reconcilePrimary);
+
+  /// The places to save: null (keep the stored ones) when editing and no
+  /// place or the primary changed, so a name edit never writes places.
+  PlacesEdit? _placesEdit() {
+    final b = widget.existing;
+    final office = _officeAddress.text.trim();
+    final other = _otherAddress.text.trim();
+    final changed =
+        b == null ||
+        _primaryTouched ||
+        office != (b.officeAddress?.trim() ?? '') ||
+        other != (b.otherAddress?.trim() ?? '') ||
+        _officeLocation != b.officeLocation ||
+        _location != b.location;
+    if (!changed) return null;
+    final existing = _existingPlaces();
+    return PlacesEdit(
+      officeAddress: office,
+      officeLocation: _officeLocation,
+      otherAddress: other,
+      primaryPlace: existing.isEmpty ? null : _primary,
+    );
+  }
+
+  /// The first word of the name field.
+  String get _firstName {
+    final t = _name.text.trim();
+    return t.isEmpty ? '' : t.split(RegExp(r'\s+')).first;
+  }
 
   void _addRow(_OtherPhoneRow row) {
     row.phone.addListener(_onPhoneChanged);
@@ -243,6 +334,12 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
         BorrowerValidators.duplicatePhone(duplicate.name),
       ),
     ..._otherErrors(),
+    for (final (field, value) in <(String, String)>[
+      (_officeAddressField, _officeAddress.text),
+      (_otherAddressField, _otherAddress.text),
+    ])
+      if (BorrowerValidators.address(value) case final String message)
+        FieldError(field, message),
   ];
 
   /// The other numbers to save: every row with a number, as E.164 (as
@@ -301,6 +398,7 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final otherPhones = _otherPhones();
+    final places = _placesEdit();
     try {
       final existing = widget.existing;
       final String id;
@@ -314,6 +412,7 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
           notes: _notes.text,
           location: _location,
           otherPhones: otherPhones,
+          places: places,
         );
         id = created.id;
         text = BorrowerCopy.saved(created.outcome, BorrowerCopy.added);
@@ -328,6 +427,7 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
           clearLocation: _location == null,
           // The full list: [] removes every stored extra number.
           otherPhones: otherPhones,
+          places: places,
         );
         id = existing.id;
         text = BorrowerCopy.saved(outcome, BorrowerCopy.updated);
@@ -518,10 +618,32 @@ class _BorrowerFormState extends ConsumerState<BorrowerForm> {
             ),
           ),
           const SizedBox(height: AppSpacing.md),
-          LocationCaptureField(
-            initial: widget.existing?.location,
+          const SizedBox(height: AppSpacing.sm),
+          PlacesFormSection(
+            firstName: _firstName,
+            officeAddress: _officeAddress,
+            otherAddress: _otherAddress,
+            initialOfficeLocation: widget.existing?.officeLocation,
+            initialHomeLocation: widget.existing?.location,
+            onOfficeLocation: (BorrowerLocation? l) {
+              _officeLocation = l;
+              _onPlacesChanged();
+            },
+            onHomeLocation: (BorrowerLocation? l) {
+              _location = l;
+              _onPlacesChanged();
+            },
+            existing: _existingPlaces(),
+            primary: _primary,
+            onMakePrimary: (PlaceKind kind) => setState(() {
+              _primary = _preferred = kind;
+              _primaryTouched = true;
+            }),
+            officeError: _gate.errorFor(errors, _officeAddressField),
+            otherError: _gate.errorFor(errors, _otherAddressField),
+            officeAnchor: _gate.anchor(_officeAddressField),
+            otherAnchor: _gate.anchor(_otherAddressField),
             enabled: !busy,
-            onChanged: (BorrowerLocation? l) => _location = l,
           ),
           if (_error != null) ...<Widget>[
             const SizedBox(height: AppSpacing.md),
