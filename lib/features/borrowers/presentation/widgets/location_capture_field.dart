@@ -22,6 +22,7 @@ class LocationCaptureField extends ConsumerStatefulWidget {
     this.enabled = true,
     this.keyPrefix = '',
     this.label = LocationCopy.fieldLabel,
+    this.framed = true,
     super.key,
   });
 
@@ -40,6 +41,9 @@ class LocationCaptureField extends ConsumerStatefulWidget {
 
   /// The label above the field; null shows none (a place card titles it).
   final String? label;
+
+  /// False inside a card that already frames it (a borrower place card).
+  final bool framed;
 
   @override
   ConsumerState<LocationCaptureField> createState() =>
@@ -149,6 +153,9 @@ class _LocationCaptureFieldState extends ConsumerState<LocationCaptureField> {
         ),
     ];
 
+    Widget frame(Widget child) =>
+        widget.framed ? AppCard(child: child) : child;
+
     return Column(
       key: ValueKey<String>('${widget.keyPrefix}location_capture_field'),
       mainAxisSize: MainAxisSize.min,
@@ -163,8 +170,8 @@ class _LocationCaptureFieldState extends ConsumerState<LocationCaptureField> {
           ),
           const SizedBox(height: AppSpacing.xs),
         ],
-        AppCard(
-          child: Column(
+        frame(
+          Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[

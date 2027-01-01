@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nordic_ledger/core/widgets/app_card.dart';
 import 'package:nordic_ledger/domain/models/models.dart';
 import 'package:nordic_ledger/features/borrowers/presentation/widgets/borrower_form.dart';
 
@@ -102,6 +103,18 @@ void main() {
       expect(find.byKey(k('place_card_${kind.name}')), findsOneWidget);
       expect(primaryOn(kind), isFalse);
       expect(find.byKey(k('place_make_primary_${kind.name}')), findsNothing);
+    }
+  });
+
+  testWidgets('GPS fields are not a card inside the place card', (
+    WidgetTester tester,
+  ) async {
+    await pumpForm(tester);
+    for (final key in <String>['place_gps_office', 'place_gps_home']) {
+      expect(
+        find.descendant(of: find.byKey(k(key)), matching: find.byType(AppCard)),
+        findsNothing,
+      );
     }
   });
 

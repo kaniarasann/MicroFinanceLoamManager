@@ -121,6 +121,7 @@ class PlacesFormSection extends StatelessWidget {
               key: const ValueKey<String>('place_gps_office'),
               keyPrefix: 'office_',
               label: null,
+              framed: false,
               initial: initialOfficeLocation,
               enabled: enabled,
               onChanged: onOfficeLocation,
@@ -134,6 +135,7 @@ class PlacesFormSection extends StatelessWidget {
         LocationCaptureField(
           key: const ValueKey<String>('place_gps_home'),
           label: null,
+          framed: false,
           initial: initialHomeLocation,
           enabled: enabled,
           onChanged: onHomeLocation,
